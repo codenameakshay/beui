@@ -413,103 +413,102 @@ class _BeuiSwipeDeckState<T extends BeuiSwipeDeckItem>
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 240),
           child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: EdgeInsets.only(bottom: _depthOffset * (visible - 1)),
-              child: AspectRatio(
-                aspectRatio: 3 / 4,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Positioned.fill(
-                      child: ExcludeSemantics(
-                        excluding: top != null,
-                        child: CustomPaint(
-                          painter: _DashedRoundedPainter(
-                            color: colors.border,
-                            radius: 16,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Center(
-                              child:
-                                  widget.empty ??
-                                  Text(
-                                    t('empty'),
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      color: colors.mutedForeground,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(bottom: _depthOffset * (visible - 1)),
+                child: AspectRatio(
+                  aspectRatio: 3 / 4,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned.fill(
+                        child: ExcludeSemantics(
+                          excluding: top != null,
+                          child: CustomPaint(
+                            painter: _DashedRoundedPainter(
+                              color: colors.border,
+                              radius: 16,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Center(
+                                child:
+                                    widget.empty ??
+                                    Text(
+                                      t('empty'),
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: colors.mutedForeground,
+                                      ),
                                     ),
-                                  ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    ...cards,
-                  ],
+                      ...cards,
+                    ],
+                  ),
                 ),
               ),
-            ),
-            if (widget.controls)
-              Padding(
-                padding: const EdgeInsets.only(top: 20),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _DeckButton(
-                      label: t('left'),
-                      size: 48,
-                      iconSize: 20,
-                      hoverColor: colors.destructive,
-                      restColor: colors.mutedForeground,
-                      background: colors.background,
-                      border: colors.border,
-                      enabled: top != null,
-                      reduce: reduce,
-                      onPressed: () =>
-                          _swipe(BeuiSwipeDirection.left, 0),
-                      child: widget.leftIcon ?? const Icon(LucideIcons.x),
-                    ),
-                    const SizedBox(width: 12),
-                    _DeckButton(
-                      label: t('undo'),
-                      size: 36,
-                      iconSize: 16,
-                      hoverColor: colors.foreground,
-                      restColor: colors.mutedForeground,
-                      background: colors.background,
-                      border: colors.border,
-                      enabled: last != null,
-                      reduce: reduce,
-                      onPressed: _undo,
-                      child: Icon(LucideIcons.rotate_ccw),
-                    ),
-                    const SizedBox(width: 12),
-                    _DeckButton(
-                      label: t('right'),
-                      size: 48,
-                      iconSize: 20,
-                      hoverColor: colors.success,
-                      restColor: colors.mutedForeground,
-                      background: colors.background,
-                      border: colors.border,
-                      enabled: top != null,
-                      reduce: reduce,
-                      onPressed: () =>
-                          _swipe(BeuiSwipeDirection.right, 0),
-                      child: widget.rightIcon ?? const Icon(LucideIcons.heart),
-                    ),
-                  ],
+              if (widget.controls)
+                Padding(
+                  padding: const EdgeInsets.only(top: 20),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _DeckButton(
+                        label: t('left'),
+                        size: 48,
+                        iconSize: 20,
+                        hoverColor: colors.destructive,
+                        restColor: colors.mutedForeground,
+                        background: colors.background,
+                        border: colors.border,
+                        enabled: top != null,
+                        reduce: reduce,
+                        onPressed: () => _swipe(BeuiSwipeDirection.left, 0),
+                        child: widget.leftIcon ?? const Icon(LucideIcons.x),
+                      ),
+                      const SizedBox(width: 12),
+                      _DeckButton(
+                        label: t('undo'),
+                        size: 36,
+                        iconSize: 16,
+                        hoverColor: colors.foreground,
+                        restColor: colors.mutedForeground,
+                        background: colors.background,
+                        border: colors.border,
+                        enabled: last != null,
+                        reduce: reduce,
+                        onPressed: _undo,
+                        child: Icon(LucideIcons.rotate_ccw),
+                      ),
+                      const SizedBox(width: 12),
+                      _DeckButton(
+                        label: t('right'),
+                        size: 48,
+                        iconSize: 20,
+                        hoverColor: colors.success,
+                        restColor: colors.mutedForeground,
+                        background: colors.background,
+                        border: colors.border,
+                        enabled: top != null,
+                        reduce: reduce,
+                        onPressed: () => _swipe(BeuiSwipeDirection.right, 0),
+                        child:
+                            widget.rightIcon ?? const Icon(LucideIcons.heart),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            BeuiAnnouncer(_announcement),
-          ],
-        ),
+              BeuiAnnouncer(_announcement),
+            ],
+          ),
         ),
       ),
     );
@@ -565,6 +564,9 @@ class _DeckCard extends StatefulWidget {
 
 class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   late final SingleMotionController _x;
+  // The raw vertical pull. It is drawn rubber-banded.
+  late final SingleMotionController _y;
+  double _startY = 0;
   late final SingleMotionController _rotate;
   late final SingleMotionController _skew;
   late final SingleMotionController _opacity;
@@ -583,6 +585,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _x = SingleMotionController(motion: _springBack, vsync: this);
+    _y = SingleMotionController(motion: _springBack, vsync: this);
     _rotate = SingleMotionController(motion: _wobbleSpring, vsync: this);
     _skew = SingleMotionController(motion: _wobbleSpring, vsync: this);
     _opacity = SingleMotionController(
@@ -640,6 +643,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     _hold?.cancel();
     _x.removeListener(_onX);
     _x.dispose();
+    _y.dispose();
     _rotate.dispose();
     _skew.dispose();
     _opacity.dispose();
@@ -679,6 +683,9 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
           ? exit.velocity
           : sign * _buttonThrowSpeed,
     );
+    // With a little lift, as a flicked card would leave.
+    _y.motion = _flingSpring;
+    _y.animateTo(_y.value - span * 0.08);
     _skew.motion = _wobbleSpring;
     _skew.animateTo(0);
     _hold = Timer(_exitHold, () {
@@ -698,9 +705,12 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     _hold?.cancel();
     if (widget.reduce) {
       _x.value = 0;
+      _y.value = 0;
     } else {
       _x.motion = _springBack;
       _x.animateTo(0);
+      _y.motion = _springBack;
+      _y.animateTo(0);
     }
     _opacity.motion = _mountFade;
     _opacity.animateTo(1);
@@ -714,6 +724,8 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   void _onDragStart(DragStartDetails details) {
     // Assigning the value stops any motion in flight and keeps where it is.
     _x.value = _x.value;
+    _y.value = _y.value;
+    _startY = details.globalPosition.dy - _y.value;
     _skew.value = _skew.value;
     _lastMicros = _clock.elapsedMicroseconds;
     _dragVelocity = 0;
@@ -726,6 +738,8 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     final delta = details.primaryDelta ?? 0;
     _dragVelocity = delta / seconds;
     _x.value = _x.value + delta;
+    // Once a sideways drag is under way the card follows the finger freely.
+    _y.value = details.globalPosition.dy - _startY;
     if (widget.reduce) return;
     final pull = (_dragVelocity / _shearSpeed).clamp(-1.0, 1.0);
     _skew.animateTo(-pull * _maxShear * _grab, withVelocity: _skew.velocity);
@@ -752,6 +766,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     }
     if (widget.reduce) {
       _x.value = 0;
+      _y.value = 0;
       _skew.value = 0;
       return;
     }
@@ -759,6 +774,8 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     _skew.animateTo(0);
     _x.motion = _springBack;
     _x.animateTo(0, withVelocity: velocity);
+    _y.motion = _springBack;
+    _y.animateTo(0);
   }
 
   @override
@@ -829,17 +846,22 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     // The inner layer: the drag's position, the elastic tilt and shear, and the
     // fade. Only the transform repaints per frame; the card is not rebuilt.
     final body = AnimatedBuilder(
-      animation: Listenable.merge([_x, _rotate, _skew, _opacity]),
+      animation: Listenable.merge([_x, _y, _rotate, _skew, _opacity]),
       child: frame,
       builder: (context, child) => Opacity(
         opacity: _opacity.value.clamp(0.0, 1.0),
         child: Transform(
           alignment: Alignment.center,
           transform: Matrix4.identity()
-            ..translateByDouble(_x.value, 0, 0, 1)
+            ..translateByDouble(
+              _x.value,
+              widget.reduce ? _y.value : _rubber(_y.value),
+              0,
+              1,
+            )
             ..rotateZ(_rotate.value * math.pi / 180)
             // A horizontal skew: x' = x + tan(angle) * y, as CSS skewX.
-            ..setEntry(0, 1, math.tan(_skew.value * math.pi / 180)),
+            ..multiply(Matrix4.skewX(_skew.value * math.pi / 180)),
           child: child,
         ),
       ),
@@ -925,6 +947,13 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     );
   }
 }
+
+// Vertical drag rubber-bands: the card gives less the further it is pulled, and
+// never travels more than this, in px.
+const double _maxLift = 90;
+
+double _rubber(double value) =>
+    value.sign * _maxLift * (1 - 1 / (1 + value.abs() * 0.55 / _maxLift));
 
 /// Linear interpolation of [x] from [inFrom]..[inTo] onto [outFrom]..[outTo],
 /// clamped at both ends.

@@ -93,6 +93,9 @@ flutter:
     - shaders/beui_grain_gradient.frag
     - shaders/beui_water.frag
     - shaders/beui_voice_orb.frag
+    # The front of BeuiWaveReveal.
+    - shaders/beui_wave_lens.frag
+    - shaders/beui_wave_color.frag
 
   # To add assets to your package, add an assets section, like this:
   # assets:

@@ -1,6 +1,4 @@
-// Until BeuiSwipeDeck is exported from beui.dart, the demo reaches into src.
-// ignore: implementation_imports
-import 'package:beui/src/motion/swipe_deck.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiSwipeDeck], mirroring `swipe-deck.preview.tsx`: four
@@ -109,10 +107,7 @@ Widget _stayCard(BuildContext context, _Stay stay) => Stack(
               ),
               Text(
                 '${stay.place} · ${stay.price}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xCCFFFFFF),
-                ),
+                style: const TextStyle(fontSize: 12, color: Color(0xCCFFFFFF)),
               ),
             ],
           ),

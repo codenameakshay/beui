@@ -6,6 +6,9 @@
 import 'package:flutter/widgets.dart';
 
 import '../demos/split_flap_demo.dart';
+import '../demos/liquid_action_menu_demo.dart';
+import '../demos/swipe_deck_demo.dart';
+import '../demos/wave_reveal_demo.dart';
 import '../demos/before_after_slider_demo.dart';
 import '../demos/qr_code_demo.dart';
 import '../demos/action_rails_demo.dart';
@@ -228,6 +231,15 @@ class _StackedDemos extends StatelessWidget {
 
 /// Components ("motion") — same order as beui.dev/components/motion (All).
 const List<ExploreEntry> kComponents = [
+  ExploreEntry(
+    title: 'Wave Reveal',
+    slug: 'wave-reveal',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A colourful wave carries one screen into the next, bending it as it passes.',
+    builder: waveRevealDemo,
+  ),
   ExploreEntry(
     title: 'Before After Slider',
     slug: 'before-after-slider',
@@ -703,6 +715,22 @@ const List<ExploreEntry> kComponents = [
 
 /// Blocks available in the gallery.
 const List<ExploreEntry> kBlocks = [
+  ExploreEntry(
+    title: 'Liquid Action Menu',
+    slug: 'liquid-action-menu',
+    section: ExploreSection.blocks,
+    isNew: true,
+    blurb: 'Actions bud off a round button like drops of liquid.',
+    builder: liquidActionMenuDemo,
+  ),
+  ExploreEntry(
+    title: 'Swipe Deck',
+    slug: 'swipe-deck',
+    section: ExploreSection.blocks,
+    isNew: true,
+    blurb: 'A stack of cards to like or pass, by swipe, button or key.',
+    builder: swipeDeckDemo,
+  ),
   ExploreEntry(
     title: 'Infinite Masonry',
     slug: 'infinite-masonry',

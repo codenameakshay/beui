@@ -246,6 +246,20 @@ export 'src/motion/smooth_scroll.dart'
         beuiEaseScroll;
 export 'src/motion/split_flap.dart'
     show BeuiSplitFlap, BeuiSplitFlapAlign, beuiSplitFlapCharacters;
+export 'src/motion/liquid_action_menu.dart'
+    show
+        BeuiLiquidActionAlign,
+        BeuiLiquidActionItem,
+        BeuiLiquidActionMenu,
+        BeuiLiquidActionSide;
+export 'src/motion/swipe_deck.dart'
+    show
+        BeuiSwipeDeck,
+        BeuiSwipeDeckItem,
+        BeuiSwipeDecision,
+        BeuiSwipeDirection;
+export 'src/motion/wave_reveal.dart'
+    show BeuiWaveReveal, BeuiWaveRevealType, beuiWaveRevealColors;
 export 'src/motion/swap/swap.dart'
     show
         BeuiChain,

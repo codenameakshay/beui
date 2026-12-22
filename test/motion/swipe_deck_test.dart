@@ -28,8 +28,7 @@ Future<void> _run(WidgetTester tester, int ms) async {
   }
 }
 
-bool _spoken(String text) =>
-    find.bySemanticsLabel(text).evaluate().isNotEmpty;
+bool _spoken(String text) => find.bySemanticsLabel(text).evaluate().isNotEmpty;
 
 Widget _deck({
   List<_Item> items = _items,
@@ -52,65 +51,64 @@ Widget _deck({
     threshold: threshold,
     labels: labels,
     sound: sound,
-    cardBuilder: (context, item) => Center(
-      child: Text(item.label, style: const TextStyle(fontSize: 18)),
-    ),
+    cardBuilder: (context, item) =>
+        Center(child: Text(item.label, style: const TextStyle(fontSize: 18))),
   );
 }
 
 void main() {
-  testWidgets(
-    'a button swipes the top card and the result is spoken',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      final swiped = <String>[];
-      await tester.pumpWidget(
-        beuiTestApp(
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 300),
-            child: _deck(
-              onSwipe: (item, direction) =>
-                  swiped.add('${item.id} ${direction.name}'),
-            ),
-          ),
-        ),
-      );
-      await _run(tester, 400);
-      expect(_spoken('Card 1 of 3'), isTrue);
-      await tester.tap(find.bySemanticsLabel('Like'));
-      await _run(tester, 2400);
-      expect(swiped, ['lake right']);
-      expect(_spoken('Liked Lake Cabin'), isTrue);
-      expect(_spoken('Card 2 of 3'), isTrue);
-      expect(_spoken('Lake Cabin'), isFalse, reason: 'the card has left');
-      handle.dispose();
-    },
-  );
-
-  testWidgets('keyboard alone: Tab to Pass, press Enter, and the value is left', (
+  testWidgets('a button swipes the top card and the result is spoken', (
     tester,
   ) async {
     final handle = tester.ensureSemantics();
-    final values = <List<BeuiSwipeDecision>>[];
+    final swiped = <String>[];
     await tester.pumpWidget(
       beuiTestApp(
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 300),
-          child: _deck(onValueChanged: values.add),
+          child: _deck(
+            onSwipe: (item, direction) =>
+                swiped.add('${item.id} ${direction.name}'),
+          ),
         ),
       ),
     );
     await _run(tester, 400);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await _run(tester, 100);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(_spoken('Card 1 of 3'), isTrue);
+    await tester.tap(find.bySemanticsLabel('Like'));
     await _run(tester, 2400);
-    expect(values.last, const [
-      BeuiSwipeDecision(id: 'lake', direction: BeuiSwipeDirection.left),
-    ]);
-    expect(_spoken('Passed on Lake Cabin'), isTrue);
+    expect(swiped, ['lake right']);
+    expect(_spoken('Liked Lake Cabin'), isTrue);
+    expect(_spoken('Card 2 of 3'), isTrue);
+    expect(_spoken('Lake Cabin'), isFalse, reason: 'the card has left');
     handle.dispose();
   });
+
+  testWidgets(
+    'keyboard alone: Tab to Pass, press Enter, and the value is left',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      final values = <List<BeuiSwipeDecision>>[];
+      await tester.pumpWidget(
+        beuiTestApp(
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: _deck(onValueChanged: values.add),
+          ),
+        ),
+      );
+      await _run(tester, 400);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await _run(tester, 100);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _run(tester, 2400);
+      expect(values.last, const [
+        BeuiSwipeDecision(id: 'lake', direction: BeuiSwipeDirection.left),
+      ]);
+      expect(_spoken('Passed on Lake Cabin'), isTrue);
+      handle.dispose();
+    },
+  );
 
   testWidgets('a sideways drag past the threshold swipes right', (
     tester,
@@ -179,7 +177,9 @@ void main() {
                 const SizedBox(height: 80),
                 SizedBox(
                   height: 420,
-                  child: _deck(onSwipe: (_, direction) => swiped.add(direction)),
+                  child: _deck(
+                    onSwipe: (_, direction) => swiped.add(direction),
+                  ),
                 ),
                 const SizedBox(height: 900),
               ],
@@ -249,54 +249,65 @@ void main() {
     expect(find.text('Lake Cabin'), findsOneWidget);
   });
 
-  testWidgets('once every card is swiped, the empty message shows and the buttons stop', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final swiped = <BeuiSwipeDirection>[];
-    await tester.pumpWidget(
-      beuiTestApp(
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 300),
-          child: _deck(
-            defaultValue: const [
-              BeuiSwipeDecision(id: 'lake', direction: BeuiSwipeDirection.left),
-              BeuiSwipeDecision(id: 'loft', direction: BeuiSwipeDirection.right),
-              BeuiSwipeDecision(id: 'house', direction: BeuiSwipeDirection.right),
-            ],
-            onSwipe: (_, direction) => swiped.add(direction),
-          ),
-        ),
-      ),
-    );
-    await _run(tester, 400);
-    expect(find.text('No more cards'), findsOneWidget);
-    expect(_spoken('No more cards'), isTrue);
-    await tester.tap(find.bySemanticsLabel('Like'), warnIfMissed: false);
-    await _run(tester, 400);
-    expect(swiped, isEmpty);
-    handle.dispose();
-  });
-
-  testWidgets('hugs its content at 240px in a loose parent and never exceeds it', (
-    tester,
-  ) async {
-    Future<double> widthIn(double maxWidth) async {
+  testWidgets(
+    'once every card is swiped, the empty message shows and the buttons stop',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      final swiped = <BeuiSwipeDirection>[];
       await tester.pumpWidget(
         beuiTestApp(
           ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: _deck(),
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: _deck(
+              defaultValue: const [
+                BeuiSwipeDecision(
+                  id: 'lake',
+                  direction: BeuiSwipeDirection.left,
+                ),
+                BeuiSwipeDecision(
+                  id: 'loft',
+                  direction: BeuiSwipeDirection.right,
+                ),
+                BeuiSwipeDecision(
+                  id: 'house',
+                  direction: BeuiSwipeDirection.right,
+                ),
+              ],
+              onSwipe: (_, direction) => swiped.add(direction),
+            ),
           ),
         ),
       );
-      await _run(tester, 100);
-      return tester.getSize(find.byType(BeuiSwipeDeck<_Item>)).width;
-    }
+      await _run(tester, 400);
+      expect(find.text('No more cards'), findsOneWidget);
+      expect(_spoken('No more cards'), isTrue);
+      await tester.tap(find.bySemanticsLabel('Like'), warnIfMissed: false);
+      await _run(tester, 400);
+      expect(swiped, isEmpty);
+      handle.dispose();
+    },
+  );
 
-    expect(await widthIn(300), 240);
-    expect(await widthIn(180), 180);
-  });
+  testWidgets(
+    'hugs its content at 240px in a loose parent and never exceeds it',
+    (tester) async {
+      Future<double> widthIn(double maxWidth) async {
+        await tester.pumpWidget(
+          beuiTestApp(
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: _deck(),
+            ),
+          ),
+        );
+        await _run(tester, 100);
+        return tester.getSize(find.byType(BeuiSwipeDeck<_Item>)).width;
+      }
+
+      expect(await widthIn(300), 240);
+      expect(await widthIn(180), 180);
+    },
+  );
 
   testWidgets('reduced motion swipes in place, with no fling', (tester) async {
     final swiped = <BeuiSwipeDirection>[];
@@ -318,10 +329,12 @@ void main() {
 
   testWidgets('disposing mid swipe is clean', (tester) async {
     await tester.pumpWidget(
-      beuiTestApp(ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 300),
-        child: _deck(),
-      )),
+      beuiTestApp(
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 300),
+          child: _deck(),
+        ),
+      ),
     );
     await _run(tester, 400);
     await tester.drag(find.text('Lake Cabin'), const Offset(150, 0));
@@ -333,10 +346,12 @@ void main() {
 
   testWidgets('changing every prop mid swipe is safe', (tester) async {
     await tester.pumpWidget(
-      beuiTestApp(ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 300),
-        child: _deck(),
-      )),
+      beuiTestApp(
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 300),
+          child: _deck(),
+        ),
+      ),
     );
     await _run(tester, 400);
     await tester.tap(find.bySemanticsLabel('Like'));
@@ -352,10 +367,7 @@ void main() {
     );
     await _run(tester, 400);
     await tester.pumpWidget(
-      beuiTestApp(
-        reduce: true,
-        _deck(items: const [], threshold: 200),
-      ),
+      beuiTestApp(reduce: true, _deck(items: const [], threshold: 200)),
     );
     await _run(tester, 600);
     expect(tester.takeException(), isNull);
@@ -393,7 +405,9 @@ void main() {
       beuiTestApp(
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 300),
-          child: _deck(labels: const {'right': 'Love', 'swipedRight': 'Loved {label}'}),
+          child: _deck(
+            labels: const {'right': 'Love', 'swipedRight': 'Loved {label}'},
+          ),
         ),
       ),
     );
