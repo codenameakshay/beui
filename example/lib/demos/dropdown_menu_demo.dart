@@ -26,6 +26,8 @@ class _DropdownMenuDemoState extends State<_DropdownMenuDemo> {
       padding: const EdgeInsets.only(top: 64),
       child: BeuiDropdownMenu(
         sound: true,
+        // Source preview: `w-56` (224).
+        width: 224,
         trigger: Container(
           height: 40,
           padding: const EdgeInsets.only(left: 20, right: 16),
