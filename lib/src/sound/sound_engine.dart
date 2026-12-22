@@ -18,6 +18,9 @@ enum BeuiWaveform {
 
   /// A band-limited sawtooth.
   sawtooth,
+
+  /// A band-limited triangle: a sine with a little edge.
+  triangle,
 }
 
 /// Filter shapes a noise burst can use.
@@ -104,7 +107,8 @@ class BeuiSoundVoice {
     final start = (at * _rate).round();
     final length = ((attack + decay) * _rate).ceil();
     final glideTime = math.max(glide ?? attack + decay, _settle);
-    // A sawtooth is its harmonics under Nyquist; a sine is just the first.
+    // The other shapes are their harmonics under Nyquist; a sine is just the
+    // first.
     final harmonics = type == BeuiWaveform.sine
         ? 1
         : math.max(1, (_rate * 0.45 / base).floor());
@@ -122,10 +126,17 @@ class BeuiSoundVoice {
         wave = math.sin(phase);
       } else {
         wave = 0;
-        for (var n = 1; n <= harmonics; n++) {
-          wave += (n.isOdd ? 1 : -1) * math.sin(n * phase) / n;
+        if (type == BeuiWaveform.triangle) {
+          for (var n = 1; n <= harmonics; n += 2) {
+            wave += (n % 4 == 1 ? 1 : -1) * math.sin(n * phase) / (n * n);
+          }
+          wave *= 8 / (math.pi * math.pi);
+        } else {
+          for (var n = 1; n <= harmonics; n++) {
+            wave += (n.isOdd ? 1 : -1) * math.sin(n * phase) / n;
+          }
+          wave *= 2 / math.pi;
         }
-        wave *= 2 / math.pi;
       }
       _out[start + i] += wave * _envelope(t, attack, decay, gain);
       phase += 2 * math.pi * hz / _rate;

@@ -66,6 +66,22 @@ void main() {
     expect(_frequency(_samples(glide.render()), 0.12, 0.27), closeTo(800, 12));
   });
 
+  test('each waveform peaks at full level and keeps its pitch', () {
+    for (final type in BeuiWaveform.values) {
+      final sound = BeuiSound(
+        name: type.name,
+        duration: 0.3,
+        room: 0,
+        build: (v) => v.tone(freq: 220, type: type, decay: 0.3, gain: 1),
+      );
+      final samples = _samples(sound.render());
+      final peak = samples.take(1000).fold(0, (m, s) => math.max(m, s.abs()));
+      // 0.16 is the master gain; a band-limited saw overshoots a little.
+      expect(peak / 32767 / 0.16, closeTo(1, 0.2), reason: type.name);
+      expect(_frequency(samples, 0.02, 0.15), closeTo(220, 10));
+    }
+  });
+
   group('playback', () {
     late _FakeOutput output;
     late BeuiSoundOutput previous;

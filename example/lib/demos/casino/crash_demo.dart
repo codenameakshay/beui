@@ -3,6 +3,9 @@ import 'package:beui/src/motion/casino/crash.dart';
 import 'package:beui/src/theme/beui_colors.dart';
 import 'package:flutter/material.dart';
 
+/// Gallery route for [BeuiCrash].
+Widget crashDemo(BuildContext context) => const CrashDemo();
+
 /// Gallery preview of the Crash game and its best-cash-out counter, matching
 /// components/previews/casino/crash.preview.tsx.
 class CrashDemo extends StatefulWidget {
