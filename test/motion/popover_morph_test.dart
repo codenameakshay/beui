@@ -61,29 +61,29 @@ void main() {
     expect(changes.last, isFalse);
   });
 
-  testWidgets('motion: panel settles at full scale while opening', (
+  testWidgets('motion: the morph scales nothing, the panel keeps its size', (
     tester,
   ) async {
-    // Sampling this mid-flight (before pumpAndSettle) reliably reads 1.0 from
-    // the very first post-open frame in this harness — `motor`'s
-    // MotionController only calls animateTo from a value *change*
-    // (didUpdateWidget), and by the time the panel widget itself first
-    // exists to inspect, that first change has already been fully applied.
-    // What's left to verify for real, matching the reduced-motion sibling
-    // below, is the actual rendered matrix rather than only Transform
-    // presence.
+    // Upstream popover-morph.tsx: "Keep the panel and content at their final
+    // size ... without scaling". The clip carries the morph, so no Transform.
     await tester.pumpWidget(_app(open: true));
     await tester.pumpAndSettle();
-    final transforms = tester.widgetList<Transform>(
+    expect(
       find.descendant(
         of: find.byType(BeuiMorphPopover),
         matching: find.byType(Transform),
       ),
+      findsNothing,
     );
-    expect(transforms, isNotEmpty);
-    for (final t in transforms) {
-      expect(t.transform.entry(0, 0), 1.0);
-      expect(t.transform.entry(1, 1), 1.0);
+    final opacities = tester.widgetList<Opacity>(
+      find.descendant(
+        of: find.byType(BeuiMorphPopover),
+        matching: find.byType(Opacity),
+      ),
+    );
+    expect(opacities, isNotEmpty);
+    for (final o in opacities) {
+      expect(o.opacity, 1.0);
     }
   });
 

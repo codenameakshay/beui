@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show SingleMotionBuilder, SpringMotion;
@@ -57,7 +57,14 @@ const _gooCloseSpring = SpringMotion(
   SpringDescription(mass: 1, stiffness: 895.2, damping: 50.9),
 );
 
+// A pointer crossing the trigger on its way elsewhere should not burst the
+// panel open; one that stops for a moment means it.
+const int _hoverOpenDelayMs = 100;
 const int _hoverCloseDelayMs = 120;
+
+// Reduced motion trades the morph for a plain fade, out faster than in.
+const Duration _fadeInDuration = Duration(milliseconds: 150);
+const Duration _fadeOutDuration = Duration(milliseconds: 120);
 
 /// A popover whose panel **oozes** out of the trigger like liquid — the Flutter
 /// port of beUI's `popover` (gooey variant).
@@ -75,9 +82,10 @@ const int _hoverCloseDelayMs = 120;
 /// the source's context-wired parts.
 ///
 /// Controlled ([open] + [onOpenChange]) or uncontrolled ([defaultOpen]). Closes
-/// on Escape, tap-outside (click mode), or blur (hover mode). Reduced motion
-/// drops the goo filter and the melt — the panel simply appears (the morph runs
-/// briefly, no liquid neck).
+/// on Escape, tap-outside (click mode), or blur (hover mode). A pointer opens a
+/// hover popover after a 100ms intent delay; keyboard focus opens it at once.
+/// Reduced motion drops the goo filter and the melt: the panel holds its full
+/// size and fades in over 150ms, or out over 120ms.
 class BeuiPopover extends StatefulWidget {
   /// Creates a popover around [child].
   const BeuiPopover({
@@ -144,6 +152,27 @@ class _BeuiPopoverState extends State<BeuiPopover> {
   /// mounted across the whole open/close cycle — see the note in [build].
   final FocusNode _focusNode = FocusNode(debugLabel: 'BeuiPopover');
 
+  /// Pending hover-intent open. Cancelled by a close, a focus open, or dispose.
+  Timer? _openTimer;
+
+  /// Reduced motion only: the fade has finished and the panel is folded away.
+  bool _folded = false;
+
+  /// Bounds of the open panel and its neck. A press inside them is not outside:
+  /// a `TapRegion` only counts presses inside its own trigger-sized box.
+  final GlobalKey _layerKey = GlobalKey();
+
+  /// Whether a pointer press lands on the layer (the neck and panel).
+  bool _insideLayer(Offset global) {
+    final box = _layerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return false;
+    return (box.localToGlobal(Offset.zero) & box.size).contains(global);
+  }
+
+  void _outsideTap(PointerDownEvent event) {
+    if (!_insideLayer(event.position)) _setOpen(false);
+  }
+
   bool get _open => widget.open ?? _internalOpen;
 
   @override
@@ -160,6 +189,7 @@ class _BeuiPopoverState extends State<BeuiPopover> {
   @override
   void dispose() {
     _closeTimer?.cancel();
+    _openTimer?.cancel();
     _focusNode.dispose();
     super.dispose();
   }
@@ -192,6 +222,8 @@ class _BeuiPopoverState extends State<BeuiPopover> {
       _closeTimer?.cancel();
       _closeTimer = null;
     }
+    _openTimer?.cancel();
+    _openTimer = null;
     final was = _open;
     if (widget.open == null) {
       setState(() => _internalOpen = next);
@@ -219,6 +251,9 @@ class _BeuiPopoverState extends State<BeuiPopover> {
     });
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    if (_open) _folded = false;
+    // Reduced motion holds the panel at full size while it fades out, then folds it away.
+    final shown = _open || (reduce && !_folded);
 
     final geo = _buildGeo(
       _triggerSize,
@@ -238,7 +273,8 @@ class _BeuiPopoverState extends State<BeuiPopover> {
             child: trigger,
           )
         : FocusableActionDetector(
-            onShowHoverHighlight: (h) => h ? _setOpen(true) : _scheduleClose(),
+            // A pointer waits a beat; keyboard focus is deliberate and opens at once.
+            onShowHoverHighlight: (h) => h ? _scheduleOpen() : _scheduleClose(),
             onFocusChange: (f) => f ? _setOpen(true) : _scheduleClose(),
             child: trigger,
           );
@@ -268,36 +304,46 @@ class _BeuiPopoverState extends State<BeuiPopover> {
           ),
         ),
         SingleMotionBuilder(
-          value: _open ? 1.0 : 0.0,
+          // Under reduced motion the morph is a snap, so `shown` holds the panel
+          // at full size for the whole fade-out (the fade is in [_fadeLayer]).
+          value: shown ? 1.0 : 0.0,
           motion: motionFor(
             context,
             _open ? _gooOpenSpring : _gooCloseSpring,
             isMovement: true,
             reducedFallback: beuiSpringSnap,
           ),
-          builder: (context, p, _) {
+          builder: (context, spring, _) {
+            // Reduced motion has no morph: the panel is wholly there or wholly
+            // gone at once, and the fade carries the change. The spring is
+            // only a settle under normal motion.
+            final p = reduce ? (shown ? 1.0 : 0.0) : spring;
             return Stack(
               clipBehavior: Clip.none,
               children: [
                 // Goo body (behind the trigger): blurred + thresholded blend of
                 // the static trigger pill and the morphing blob.
-                if (geo != null && (p > 0.001 || _open))
+                if (geo != null && (p > 0.001 || shown))
                   Positioned(
                     left: geo.left,
                     top: geo.top,
                     width: geo.layerW,
                     height: geo.layerH,
-                    child: IgnorePointer(
-                      child: _GooBody(
-                        geo: geo,
-                        progress: p,
-                        color: colors.popover,
-                        gooStrength: widget.gooStrength,
-                        reduce: reduce,
+                    child: _fadeLayer(
+                      reduce: reduce,
+                      open: _open,
+                      child: IgnorePointer(
+                        child: _GooBody(
+                          geo: geo,
+                          progress: p,
+                          color: colors.popover,
+                          gooStrength: widget.gooStrength,
+                          reduce: reduce,
+                        ),
                       ),
                     ),
                   ),
-                // Trigger.
+                // Trigger. It never fades: only the panel does.
                 triggerWrapped,
                 // Content, clipped by the same morph.
                 if (geo != null && p > 0.001)
@@ -306,12 +352,17 @@ class _BeuiPopoverState extends State<BeuiPopover> {
                     top: geo.top,
                     width: geo.layerW,
                     height: geo.layerH,
-                    child: _GooContent(
-                      geo: geo,
-                      progress: p,
-                      interactive: _open,
-                      color: colors.popoverForeground,
-                      content: widget.content,
+                    child: _fadeLayer(
+                      reduce: reduce,
+                      open: _open,
+                      boundsKey: _layerKey,
+                      child: _GooContent(
+                        geo: geo,
+                        progress: p,
+                        interactive: _open,
+                        color: colors.popoverForeground,
+                        content: widget.content,
+                      ),
                     ),
                   ),
               ],
@@ -321,35 +372,67 @@ class _BeuiPopoverState extends State<BeuiPopover> {
       ],
     );
 
-    // The dismiss wrapper is mounted **unconditionally** and only its behaviour
-    // is gated on [_open]. Mounting it just while open changes the depth of the
-    // tree above the goo's `SingleMotionBuilder`, so Flutter cannot match the
-    // old element on a toggle: it discards the state and builds a fresh
-    // `MotionController` seeded at `initialValue: value` — i.e. already *at* the
-    // target. The result was that neither goo spring ever ran; the panel snapped
-    // open and snapped shut in a single frame. Keep this structure stable.
-    //
     // `stack` is the inline-flex isolate: it sizes to the trigger.
+    //
+    // Escape goes through BeuiOverlay's shared stack, so it closes only the
+    // innermost open layer: a popover inside a modal closes first, then the modal.
+    // The overlay draws nothing; it only registers the popover as dismissible.
     final isClick = widget.trigger == BeuiPopoverTrigger.click;
-    return CallbackShortcuts(
-      bindings: _open
-          ? {
-              const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  _setOpen(false),
-            }
-          : const <ShortcutActivator, VoidCallback>{},
+    return BeuiOverlay(
+      open: _open,
+      barrier: false,
+      trapFocus: false,
+      onDismiss: () => _setOpen(false),
+      overlayBuilder: (context, animation, link) => const SizedBox.shrink(),
       child: Focus(
         focusNode: _focusNode,
         canRequestFocus: _open && isClick,
         child: TapRegion(
-          onTapOutside: _open && isClick ? (_) => _setOpen(false) : null,
+          onTapOutside: _open && isClick ? _outsideTap : null,
           child: stack,
         ),
       ),
     );
   }
 
+  /// Reduced motion: the panel fades instead of morphing. Only the fade runs
+  /// here; under normal motion [child] is shown as it is.
+  Widget _fadeLayer({
+    required bool reduce,
+    required bool open,
+    required Widget child,
+    GlobalKey? boundsKey,
+  }) {
+    final layer = !reduce
+        ? child
+        : TweenAnimationBuilder<double>(
+            // Begins at 0 so a panel that mounts while opening fades in.
+            tween: Tween<double>(begin: 0, end: open ? 1 : 0),
+            duration: open ? _fadeInDuration : _fadeOutDuration,
+            onEnd: () {
+              if (mounted && !_open) setState(() => _folded = true);
+            },
+            builder: (context, value, child) =>
+                Opacity(opacity: value, child: child),
+            child: child,
+          );
+    return KeyedSubtree(key: boundsKey, child: layer);
+  }
+
+  void _scheduleOpen() {
+    _closeTimer?.cancel();
+    _closeTimer = null;
+    // Already open, or about to be: nothing to schedule.
+    if (_open || _openTimer != null) return;
+    _openTimer = Timer(const Duration(milliseconds: _hoverOpenDelayMs), () {
+      _openTimer = null;
+      if (mounted) _setOpen(true);
+    });
+  }
+
   void _scheduleClose() {
+    _openTimer?.cancel();
+    _openTimer = null;
     _closeTimer?.cancel();
     _closeTimer = Timer(const Duration(milliseconds: _hoverCloseDelayMs), () {
       if (mounted && widget.trigger == BeuiPopoverTrigger.hover) {
