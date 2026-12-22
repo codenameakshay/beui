@@ -170,6 +170,9 @@ class BeuiActionSwapText extends StatelessWidget {
             style: style,
             maxLines: 1,
             softWrap: false,
+            // The source's `truncate`: text too long for its slot ends in an
+            // ellipsis instead of being cut through a letter.
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ),

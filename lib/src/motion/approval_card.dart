@@ -1788,15 +1788,18 @@ class _QuestionNav extends StatelessWidget {
 
     return Row(
       children: [
-        previous,
-        const SizedBox(width: 12),
-        _ProgressDots(
-          current: currentStep,
-          ids: questionIds,
-          colors: colors,
-          reduce: reduce,
-          label: progressLabel,
-        ),
+        // One question has nowhere to step to (source `multipleQuestions`).
+        if (questionCount > 1) ...[
+          previous,
+          const SizedBox(width: 12),
+          _ProgressDots(
+            current: currentStep,
+            ids: questionIds,
+            colors: colors,
+            reduce: reduce,
+            label: progressLabel,
+          ),
+        ],
         const Spacer(),
         // Every step names its button explicitly (upstream's aria-label). The
         // last step has no tooltip: its own text already says what it does.
@@ -2411,7 +2414,8 @@ class _FormPresenceState extends State<_FormPresence>
             child: ExcludeSemantics(
               child: AnimatedBuilder(
                 animation: _exit,
-                child: ghost,
+                // It has gone as far as the keyboard is concerned.
+                child: ExcludeFocus(child: ghost),
                 builder: (context, child) => Opacity(
                   opacity: (1 - _exit.value).clamp(0.0, 1.0),
                   child: child,

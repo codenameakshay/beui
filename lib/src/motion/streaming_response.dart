@@ -713,7 +713,16 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                           ),
                         if (widget.onRetry != null && !_error)
                           _ResponseAction(
-                            label: _resolved(t, 'retry', strings.retry),
+                            label: _resolved(
+                              t,
+                              'retry',
+                              // The theme's own word is shared with other
+                              // widgets. Unless the app changed it, this
+                              // button says what it retries.
+                              strings.retry == const BeuiAgentStrings().retry
+                                  ? t('retry')
+                                  : strings.retry,
+                            ),
                             glyph: (color) =>
                                 Icon(agent.icons.retry, size: 14, color: color),
                             active: false,

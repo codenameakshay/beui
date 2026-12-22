@@ -396,7 +396,8 @@ export 'src/motion/approval_card.dart'
         BeuiApprovalCardAnswers,
         BeuiApprovalCardOption,
         BeuiApprovalCardQuestion,
-        BeuiApprovalCardStatus;
+        BeuiApprovalCardStatus,
+        beuiApprovalCardMessages;
 export 'src/motion/attachment_upload.dart'
     show
         BeuiAttachmentKind,
@@ -492,7 +493,8 @@ export 'src/motion/streaming_response.dart'
     show
         BeuiStreamingResponse,
         BeuiStreamingResponseFeedback,
-        BeuiStreamingResponseStatus;
+        BeuiStreamingResponseStatus,
+        beuiStreamingResponseMessages;
 export 'src/motion/todo_list.dart'
     show BeuiTodoItem, BeuiTodoItemStatus, BeuiTodoList, beuiTodoListMessages;
 export 'src/motion/tool_approval.dart'
@@ -502,7 +504,8 @@ export 'src/motion/tool_approval.dart'
         BeuiToolApprovalGrant,
         BeuiToolApprovalParameter,
         BeuiToolApprovalSeverity,
-        BeuiToolApprovalStatus;
+        BeuiToolApprovalStatus,
+        beuiToolApprovalMessages;
 export 'src/motion/tool_result.dart'
     show
         BeuiToolResult,

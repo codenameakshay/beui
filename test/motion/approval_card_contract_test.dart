@@ -501,4 +501,20 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  testWidgets('one question has no back arrow and no dots', (tester) async {
+    BeuiApprovalCardQuestion question(String id) => BeuiApprovalCardQuestion(
+      id: id,
+      title: 'Which $id?',
+      options: const [BeuiApprovalCardOption(value: 'a', label: 'A')],
+    );
+    Widget card(List<BeuiApprovalCardQuestion> questions) =>
+        beuiTestApp(BeuiApprovalCard(questions: questions), width: 360);
+    await tester.pumpWidget(card([question('one')]));
+    expect(find.byIcon(LucideIcons.arrow_left), findsNothing);
+    expect(find.semantics.byLabel('Question 1 of 1').evaluate(), isEmpty);
+    await tester.pumpWidget(card([question('one'), question('two')]));
+    expect(find.byIcon(LucideIcons.arrow_left), findsOneWidget);
+    expect(find.semantics.byLabel('Question 1 of 2').evaluate(), isNotEmpty);
+  });
 }
