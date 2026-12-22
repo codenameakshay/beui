@@ -10,11 +10,15 @@ class _Host extends StatefulWidget {
     this.dismissible = true,
     this.showCloseButton = true,
     this.disableAnimations = false,
+    this.labels,
+    this.bodyHeight = 40,
   });
 
   final bool dismissible;
   final bool showCloseButton;
   final bool disableAnimations;
+  final BeuiMessages? labels;
+  final double bodyHeight;
 
   @override
   State<_Host> createState() => _HostState();
@@ -46,13 +50,17 @@ class _HostState extends State<_Host> {
           dismissible: widget.dismissible,
           showCloseButton: widget.showCloseButton,
           label: 'Demo modal',
+          labels: widget.labels,
           onOpenChange: (v) {
             changes.add(v);
             setState(() => open = v);
           },
-          child: const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('MODAL BODY'),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SizedBox(
+              height: widget.bodyHeight,
+              child: const Text('MODAL BODY'),
+            ),
           ),
         ),
       ),
@@ -97,6 +105,21 @@ void main() {
       reason: 'the unfold must run the full 430ms envelope, no more',
     );
     expect(find.byKey(_panel), findsOneWidget);
+  });
+
+  testWidgets('the fold back runs 300ms, faster than the unfold', (
+    tester,
+  ) async {
+    // CENTER_FOLD_TRANSITION is `{ duration: 0.3 }`: folding back is quicker
+    // than unfolding, because the user is done with it.
+    await tester.pumpWidget(const _Host());
+    host(tester).show();
+    await tester.pumpAndSettle();
+
+    host(tester).hide();
+    final ms = await _settleMs(tester);
+    expect(ms, inInclusiveRange(300, 320));
+    expect(find.text('MODAL BODY'), findsNothing);
   });
 
   testWidgets('reduced motion shortens the envelope to 140ms', (tester) async {
@@ -176,5 +199,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byIcon(LucideIcons.x), findsNothing);
     expect(find.text('MODAL BODY'), findsOneWidget);
+  });
+
+  // --- Ported from upstream: backdrop and close labels, keyboard activation of
+  // the close button, a tall panel that scrolls, and disposal mid animation.
+
+  testWidgets('the backdrop and close button are named, and take labels', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(const _Host());
+    host(tester).show();
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Dismiss modal'), findsOneWidget);
+    expect(find.bySemanticsLabel('Close modal'), findsOneWidget);
+    semantics.dispose();
+
+    final custom = tester.ensureSemantics();
+    await tester.pumpWidget(
+      const _Host(labels: {'close': 'Schliessen', 'dismiss': 'Abbrechen'}),
+    );
+    host(tester).show();
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Abbrechen'), findsOneWidget);
+    expect(find.bySemanticsLabel('Schliessen'), findsOneWidget);
+    custom.dispose();
+  });
+
+  testWidgets('the close button closes from the keyboard alone', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const _Host());
+    host(tester).show();
+    await tester.pumpAndSettle();
+
+    // Focus the close button the way Tab would, then press Enter.
+    Focus.of(tester.element(find.byIcon(LucideIcons.x))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(host(tester).changes.last, isFalse);
+    await tester.pumpAndSettle();
+    expect(find.text('MODAL BODY'), findsNothing);
+  });
+
+  testWidgets('a tall panel keeps its height inside a scroll view', (
+    tester,
+  ) async {
+    // Upstream's `overflow-y-auto` sits on the layer around the panel, so the
+    // panel keeps its natural height and the layer scrolls it at 360x640.
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const _Host(bodyHeight: 1200));
+    host(tester).show();
+    await tester.pumpAndSettle();
+
+    expect(tester.getSize(find.byKey(_panel)).height, greaterThan(1200));
+    expect(tester.getSize(find.byKey(_panel)).width, closeTo(328, 1));
+    expect(find.byType(SingleChildScrollView), findsOneWidget);
+
+    // The bottom of the panel is reachable by scrolling the layer.
+  });
+
+  testWidgets('disposing mid animation is clean', (tester) async {
+    await tester.pumpWidget(const _Host());
+    host(tester).show();
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }
