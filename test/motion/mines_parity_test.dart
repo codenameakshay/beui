@@ -47,6 +47,24 @@ Future<void> _step(WidgetTester tester, int milliseconds) async {
   }
 }
 
+/// Records every sound played, in place of the speaker.
+class _RecordingSound extends BeuiSoundOutput {
+  final plays = <(BeuiSound, double)>[];
+
+  @override
+  void play(BeuiSound sound, {required double volume, required double pitch}) {
+    plays.add((sound, pitch));
+  }
+}
+
+_RecordingSound _record() {
+  final output = _RecordingSound();
+  final previous = BeuiSoundOutput.instance;
+  BeuiSoundOutput.instance = output;
+  addTearDown(() => BeuiSoundOutput.instance = previous);
+  return output;
+}
+
 void main() {
   setUpAll(_loadFonts);
 
@@ -238,5 +256,109 @@ void main() {
     await _step(tester, 1200);
 
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the header spans the board, and the ticket tint its ticket', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _pumpMines(tester, BeuiMines(random: Random(3)));
+    expect(find.bySemanticsLabel('Mines'), findsOneWidget);
+    final board = tester.getRect(find.byKey(const ValueKey('mines-board')));
+    expect(
+      tester.getRect(find.byType(BeuiAdaptiveStepper)).left,
+      moreOrLessEquals(board.left, epsilon: 0.5),
+    );
+    expect(tester.getSize(find.byKey(const ValueKey('mines-sound'))).width, 40);
+
+    await tester.tap(find.text('Start'));
+    await _step(tester, 600);
+    final mines = _minesFor(3);
+    await tester.tap(
+      find.bySemanticsLabel(
+        'Row ${mines.first ~/ 5 + 1}, column ${mines.first % 5 + 1}, hidden',
+      ),
+    );
+    await _step(tester, 2500);
+    final heading = find.ancestor(
+      of: find.text('MINE HIT'),
+      matching: find.byType(ColoredBox),
+    );
+    expect(tester.getSize(heading.first).width, greaterThan(200));
+    // The notches are cut from the ticket and add nothing outside it.
+    final ticket = find.ancestor(
+      of: find.text('MINE HIT'),
+      matching: find.byType(ClipPath),
+    );
+    final clip = tester.widget<ClipPath>(ticket.first);
+    final size = tester.getSize(ticket.first);
+    final outline = clip.clipper!.getClip(size);
+    expect(outline.getBounds(), Offset.zero & size);
+    expect(outline.contains(const Offset(4, 104)), isFalse);
+    semantics.dispose();
+  });
+
+  testWidgets('sound plays a gem, then the cash out, and nothing when off', (
+    tester,
+  ) async {
+    final output = _record();
+    final semantics = tester.ensureSemantics();
+    for (final on in [true, false]) {
+      output.plays.clear();
+      await _pumpMines(
+        tester,
+        BeuiMines(key: ValueKey(on), random: Random(3), defaultSound: on),
+      );
+      await tester.tap(find.text('Start'));
+      await _step(tester, 600);
+      final gem = _gemTile(_minesFor(3));
+      await tester.tap(
+        find.bySemanticsLabel(
+          'Row ${gem ~/ 5 + 1}, column ${gem % 5 + 1}, hidden',
+        ),
+      );
+      await _step(tester, 600);
+      expect(output.plays, hasLength(on ? 1 : 0));
+      await tester.tap(find.textContaining('Cash out'));
+      await _step(tester, 2500);
+      expect(output.plays, hasLength(on ? 2 : 0));
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('a cleared board pays out even if onReveal removed the game', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    var shown = true;
+    var cashOuts = 0;
+    // 24 mines on 25 tiles: the one gem clears the board.
+    final mines = (MinesRound(size: 5, mineCount: 24)..start(Random(3))).mines;
+    await _pumpMines(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) => shown
+            ? BeuiMines(
+                defaultMines: 24,
+                random: Random(3),
+                onReveal: (_, _, _) => setState(() => shown = false),
+                onCashOut: (_, _) => cashOuts++,
+              )
+            : const SizedBox(),
+      ),
+    );
+    await tester.tap(find.text('Start'));
+    await _step(tester, 600);
+    final gem = _gemTile(mines);
+    await tester.tap(
+      find.bySemanticsLabel(
+        'Row ${gem ~/ 5 + 1}, column ${gem % 5 + 1}, hidden',
+      ),
+    );
+    await _step(tester, 600);
+    expect(cashOuts, 1);
+    expect(find.byType(BeuiMines), findsNothing);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
   });
 }

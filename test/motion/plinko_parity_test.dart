@@ -23,6 +23,24 @@ Future<void> _stepUntil(
   }
 }
 
+/// Records every sound played, in place of the speaker.
+class _RecordingSound extends BeuiSoundOutput {
+  final plays = <(BeuiSound, double)>[];
+
+  @override
+  void play(BeuiSound sound, {required double volume, required double pitch}) {
+    plays.add((sound, pitch));
+  }
+}
+
+_RecordingSound _record() {
+  final output = _RecordingSound();
+  final previous = BeuiSoundOutput.instance;
+  BeuiSoundOutput.instance = output;
+  addTearDown(() => BeuiSoundOutput.instance = previous);
+  return output;
+}
+
 void main() {
   testWidgets('labels override the drop button and the board name', (
     tester,
@@ -193,5 +211,28 @@ void main() {
     await _stepUntil(tester, () => false, 1200);
 
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sound clicks on pegs and lands lower than it clicks', (
+    tester,
+  ) async {
+    final output = _record();
+    var landed = false;
+    await tester.pumpWidget(
+      _app(
+        BeuiPlinko(
+          rows: 4,
+          defaultSound: true,
+          random: math.Random(5),
+          onLand: (_, _) => landed = true,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Drop ball'));
+    await _stepUntil(tester, () => landed, 8000);
+    expect(output.plays.length, 5, reason: 'four pegs and one landing');
+    expect(output.plays.take(4).map((p) => p.$2), everyElement(1));
+    expect(output.plays.last.$2, inInclusiveRange(0.55, 0.95));
+    await tester.pumpAndSettle();
   });
 }

@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../locale/beui_locale.dart';
+import '../sound/sound_engine.dart';
+import '../sound/sound_provider.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
@@ -16,6 +18,7 @@ import 'action_swap.dart';
 import 'adaptive_stepper.dart';
 import 'button/base.dart';
 import 'casino/_game_parts.dart';
+import 'casino/_game_sounds.dart';
 import 'mines_round.dart';
 import 'number_ticker.dart';
 import 'tooltip.dart';
@@ -199,8 +202,8 @@ class BeuiMines extends StatefulWidget {
   /// Called when the player cashes out or clears every safe tile.
   final void Function(double multiplier, int gems)? onCashOut;
 
-  /// Controlled sound preference. Playback is gated on the shared Components
-  /// sound service and is not produced by this widget yet.
+  /// Controlled sound preference: gem chimes, a mine blast and a cash-out
+  /// arpeggio. Null uses [defaultSound].
   final bool? sound;
 
   /// Initial sound preference when [sound] is uncontrolled.
@@ -389,6 +392,9 @@ class _BeuiMinesState extends State<BeuiMines> {
     _report(() => widget.onMinesChange?.call(count));
   }
 
+  void _play(BeuiSound sound) =>
+      beuiPlaySound(context, sound, enabled: _soundOn);
+
   void _start() {
     _cancelTimers();
     _startWaveTiles.clear();
@@ -429,6 +435,7 @@ class _BeuiMinesState extends State<BeuiMines> {
       if (reveal.result == BeuiMinesTile.mine) _shakeSerial++;
     });
     if (reveal.result == BeuiMinesTile.mine) {
+      _play(casinoMineSound);
       _finishRound(cashed: false);
       _report(
         () => widget.onReveal?.call(
@@ -438,6 +445,11 @@ class _BeuiMinesState extends State<BeuiMines> {
         ),
       );
     } else if (reveal.completedRound) {
+      _play(beuiCasinoGemSound(reveal.gems));
+      _play(casinoCashOutSound);
+      // Read first: the reveal callback may unmount the game, and the payout is
+      // still owed.
+      final onCashOut = widget.onCashOut;
       final payout = MinesCashOut(
         multiplier: reveal.multiplier,
         gems: reveal.gems,
@@ -450,11 +462,9 @@ class _BeuiMinesState extends State<BeuiMines> {
           reveal.multiplier,
         ),
       );
-      // A reveal callback may unmount the game; the payout is then dropped.
-      if (mounted) {
-        _report(() => widget.onCashOut?.call(payout.multiplier, payout.gems));
-      }
+      _report(() => onCashOut?.call(payout.multiplier, payout.gems));
     } else {
+      _play(beuiCasinoGemSound(reveal.gems));
       _report(
         () => widget.onReveal?.call(
           reveal.tile,
@@ -474,6 +484,7 @@ class _BeuiMinesState extends State<BeuiMines> {
         'multiplier': beuiFormatMinesMultiplier(payout.multiplier),
       });
     });
+    _play(casinoCashOutSound);
     _finishRound(cashed: true);
     _report(() => widget.onCashOut?.call(payout.multiplier, payout.gems));
   }
@@ -676,61 +687,65 @@ class _BeuiMinesState extends State<BeuiMines> {
                 child: Semantics(
                   container: true,
                   explicitChildNodes: true,
-                  label: widget.semanticLabel,
+                  label: widget.semanticLabel ?? t('label'),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        runSpacing: 12,
-                        spacing: 12,
-                        children: [
-                          BeuiAdaptiveStepper(
-                            value: _chosenMines.toDouble(),
-                            onChanged: _setMines,
-                            min: 1,
-                            max: (_tiles - 1).toDouble(),
-                            disabled: _round.phase == BeuiMinesPhase.playing,
-                            formatValueText: (value) =>
-                                _mineCount(t, value.round()),
-                            semanticLabel: t('mineCount'),
-                            children: [
-                              const BeuiAdaptiveStepperDecrement(),
-                              BeuiAdaptiveStepperValue(
-                                builder: (context, value) => Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    CustomPaint(
-                                      size: const Size(16, 16),
-                                      painter: _MinesIconPainter(
-                                        BeuiColors.resolve(
-                                          context,
-                                        ).mutedForeground,
+                      // Full width, or the two ends have nothing to spread over.
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          runSpacing: 12,
+                          spacing: 12,
+                          children: [
+                            BeuiAdaptiveStepper(
+                              value: _chosenMines.toDouble(),
+                              onChanged: _setMines,
+                              min: 1,
+                              max: (_tiles - 1).toDouble(),
+                              disabled: _round.phase == BeuiMinesPhase.playing,
+                              formatValueText: (value) =>
+                                  _mineCount(t, value.round()),
+                              semanticLabel: t('mineCount'),
+                              children: [
+                                const BeuiAdaptiveStepperDecrement(),
+                                BeuiAdaptiveStepperValue(
+                                  builder: (context, value) => Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CustomPaint(
+                                        size: const Size(16, 16),
+                                        painter: _MinesIconPainter(
+                                          BeuiColors.resolve(
+                                            context,
+                                          ).mutedForeground,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      value == value.roundToDouble()
-                                          ? value.toInt().toString()
-                                          : value.toString(),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        value == value.roundToDouble()
+                                            ? value.toInt().toString()
+                                            : value.toString(),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const BeuiAdaptiveStepperIncrement(),
-                            ],
-                          ),
-                          _MultiplierReadout(
-                            multiplier: multiplier,
-                            busted: _round.phase == BeuiMinesPhase.busted,
-                            phase: _round.phase,
-                            nextMultiplier: _nextMultiplier,
-                            safeChance: safe,
-                            reduce: reduce,
-                            t: t,
-                          ),
-                        ],
+                                const BeuiAdaptiveStepperIncrement(),
+                              ],
+                            ),
+                            _MultiplierReadout(
+                              multiplier: multiplier,
+                              busted: _round.phase == BeuiMinesPhase.busted,
+                              phase: _round.phase,
+                              nextMultiplier: _nextMultiplier,
+                              safeChance: safe,
+                              reduce: reduce,
+                              t: t,
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 16),
                       board,
@@ -791,6 +806,7 @@ class _BeuiMinesState extends State<BeuiMines> {
                                 child: ExcludeSemantics(
                                   child: BeuiButton(
                                     key: const ValueKey('mines-sound'),
+                                    width: 40,
                                     variant: BeuiButtonVariant.secondary,
                                     pressScale: 0.96,
                                     onPressed: _toggleSound,
@@ -1502,6 +1518,8 @@ class _MultiplierReadout extends StatelessWidget {
               color: colors.mutedForeground,
               decoration: TextDecoration.lineThrough,
               decorationThickness: 2,
+              // CSS strikes through in the text's own colour.
+              decorationColor: colors.mutedForeground,
               fontFeatures: const [ui.FontFeature.tabularFigures()],
             ),
           )
@@ -1512,7 +1530,11 @@ class _MultiplierReadout extends StatelessWidget {
             suffix: '×',
             startOnView: false,
             duration: const Duration(milliseconds: 350),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500),
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w500,
+              color: colors.foreground,
+            ),
           );
 
     return Column(
@@ -1911,6 +1933,7 @@ class _MinesResultCard extends StatelessWidget {
                 children: [
                   SizedBox(
                     height: 104,
+                    width: double.infinity,
                     child: ColoredBox(
                       color: (cashed ? colors.primary : mineColor).withValues(
                         alpha: 0.10,
@@ -1949,9 +1972,10 @@ class _MinesResultCard extends StatelessWidget {
                                     startOnView: false,
                                     duration: const Duration(milliseconds: 600),
                                     stagger: const Duration(milliseconds: 50),
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 30,
                                       fontWeight: FontWeight.w600,
+                                      color: colors.foreground,
                                     ),
                                   )
                                 : Text(
@@ -1962,6 +1986,7 @@ class _MinesResultCard extends StatelessWidget {
                                       fontWeight: FontWeight.w600,
                                       decoration: TextDecoration.lineThrough,
                                       decorationThickness: 2,
+                                      decorationColor: colors.mutedForeground,
                                     ),
                                   ),
                           ),
@@ -2054,18 +2079,20 @@ class _TicketShadowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // CSS `drop-shadow` takes the standard deviation, where `box-shadow` takes
+    // twice that.
     final outline = const _TicketClipper().getClip(size);
     canvas.drawPath(
       outline.shift(const Offset(0, 1)),
       Paint()
         ..color = Colors.black.withValues(alpha: 0.12)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.5),
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1),
     );
     canvas.drawPath(
       outline.shift(const Offset(0, 12)),
       Paint()
         ..color = Colors.black.withValues(alpha: 0.3)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
     );
   }
 
@@ -2181,14 +2208,16 @@ class _TicketClipper extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) {
-    final path = Path()
-      ..addRRect(
+    // Cut out, not even-odd: that would add the circles' outer halves.
+    return Path.combine(
+      PathOperation.difference,
+      Path()..addRRect(
         RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
-      )
-      ..addOval(Rect.fromCircle(center: Offset(0, 104), radius: 9))
-      ..addOval(Rect.fromCircle(center: Offset(size.width, 104), radius: 9))
-      ..fillType = PathFillType.evenOdd;
-    return path;
+      ),
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(0, 104), radius: 9))
+        ..addOval(Rect.fromCircle(center: Offset(size.width, 104), radius: 9)),
+    );
   }
 
   @override

@@ -55,6 +55,7 @@ class BeuiButton extends StatefulWidget {
     this.ripple = false,
     this.focusNode,
     this.borderRadius,
+    this.width,
     super.key,
   });
 
@@ -94,6 +95,10 @@ class BeuiButton extends StatefulWidget {
   /// usage overriding the class (e.g. approval-card's circular nav buttons)
   /// pass their own here.
   final BorderRadius? borderRadius;
+
+  /// A fixed width with no side padding, for an icon in a labelled button's
+  /// height (the source's `w-10 px-0`). Null hugs the content.
+  final double? width;
 
   @override
   State<BeuiButton> createState() => _BeuiButtonState();
@@ -162,11 +167,13 @@ class _BeuiButtonState extends State<BeuiButton> {
     // (lerp between a finite and an unbounded constraint).
     Widget box = SizedBox(
       height: spec.height,
-      width: isIcon ? spec.height : null,
+      width: widget.width ?? (isIcon ? spec.height : null),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         curve: Curves.ease,
-        padding: isIcon ? null : EdgeInsets.symmetric(horizontal: spec.padX),
+        padding: isIcon || widget.width != null
+            ? null
+            : EdgeInsets.symmetric(horizontal: spec.padX),
         decoration: BoxDecoration(
           color: palette.background,
           border: palette.border == null

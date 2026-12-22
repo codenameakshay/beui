@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../locale/beui_locale.dart';
+import '../sound/sound_provider.dart';
+import '../sound/sounds.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
@@ -44,8 +46,8 @@ List<num> beuiPlinkoSlots(int rows, {num center = 1, num edge = 100}) =>
 ///
 /// Drops can overlap up to [maxBalls]. [onLand] is called once for every ball
 /// that lands. [pegFlash] and [sound] each support controlled and uncontrolled
-/// ownership. Sound controls only its preference and callback here; audible
-/// playback awaits the shared audio capability.
+/// ownership. With sound on, every peg clicks and a landing thuds, brighter
+/// toward the edge slots.
 ///
 /// One ticker drives every ball and flash. It runs only while something moves,
 /// stops with the tree's [TickerMode], and the board repaints without
@@ -106,7 +108,7 @@ class BeuiPlinko extends StatefulWidget {
   /// Initial sound preference when uncontrolled. Defaults to false.
   final bool defaultSound;
 
-  /// Called when sound preference changes. It does not play audio.
+  /// Called when the sound preference changes.
   final ValueChanged<bool>? onSoundChange;
 
   /// Tooltip and accessible name of the sound control. Defaults to the
@@ -284,8 +286,9 @@ class _BeuiPlinkoState extends State<BeuiPlinko>
       flight.elapsed += dt;
       final y = flight.trajectory.positionAt(flight.progress).dy;
       final hitRow = flight.hitTracker.observe(y);
-      if (_flashOn && hitRow != null) {
-        _pulsePeg(flight.trajectory.pegIds[hitRow]);
+      if (hitRow != null) {
+        if (_flashOn) _pulsePeg(flight.trajectory.pegIds[hitRow]);
+        beuiPlaySound(context, BeuiSounds.tick, enabled: _soundOn);
       }
       if (flight.progress >= 1) arrived.add(flight);
     }
@@ -313,6 +316,13 @@ class _BeuiPlinkoState extends State<BeuiPlinko>
     if (slot < 0 || slot >= labels.length) return;
     final t = _t;
     _landingCount++;
+    // Duller in the centre slot, brighter toward the rarer edges.
+    beuiPlaySound(
+      context,
+      BeuiSounds.tick,
+      enabled: _soundOn,
+      pitch: 0.55 + 0.4 * ((slot - _rows / 2).abs() / (_rows / 2)),
+    );
     _slotPulses[slot] = 0;
     setState(() {
       _lastSlot = slot;
@@ -477,7 +487,7 @@ class _PlinkoToggle extends StatelessWidget {
           content: Text(label),
           child: BeuiButton(
             variant: BeuiButtonVariant.secondary,
-            size: BeuiButtonSize.icon,
+            width: 40,
             onPressed: onToggle,
             pressScale: 0.96,
             child: IconTheme.merge(
