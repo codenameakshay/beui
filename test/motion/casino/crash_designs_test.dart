@@ -2,9 +2,7 @@
 // motion, disposal mid-flight and the starting state.
 import 'dart:async';
 
-import 'package:beui/src/motion/casino/crash.dart';
-import 'package:beui/src/motion/casino/crash_balloon.dart';
-import 'package:beui/src/motion/casino/crash_tower.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +47,14 @@ final Map<String, _Design> _designs = {
       ),
 };
 
+/// Whether the primary focus sits in the crash main action. The sound toggle is
+/// a button too, so a type check alone would match it.
+bool _focusIsMainAction() {
+  final context = FocusManager.instance.primaryFocus?.context;
+  final button = context?.findAncestorWidgetOfExactType<BeuiButton>();
+  return button?.key == const ValueKey('crash-main');
+}
+
 void main() {
   for (final entry in _designs.entries) {
     group(entry.key, () {
@@ -59,7 +65,7 @@ void main() {
       ) async {
         await tester.pumpWidget(host(getCrashPoint: () => 3));
         expect(find.text('READY'), findsOneWidget);
-        await casinoTabUntil(tester, () => casinoFocusIsIn<FilledButton>());
+        await casinoTabUntil(tester, () => _focusIsMainAction());
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await casinoRunFrames(tester, 200);
         expect(find.text('IN FLIGHT'), findsOneWidget);
@@ -77,7 +83,7 @@ void main() {
               onCrash: (crash, _) => crashes.add(crash),
             ),
           );
-          await casinoTabUntil(tester, () => casinoFocusIsIn<FilledButton>());
+          await casinoTabUntil(tester, () => _focusIsMainAction());
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await casinoRunFrames(tester, 300);
           // The press guard reads the wall clock.
@@ -106,15 +112,15 @@ void main() {
             disableAnimations: true,
           ),
         );
-        await tester.tap(find.byType(FilledButton));
+        await tester.tap(find.byKey(const ValueKey('crash-main')));
         await casinoRunFrames(tester, 200);
         expect(find.text('IN FLIGHT'), findsOneWidget);
         // Cash out, wait out the guard, then skip: reduced motion jumps to the
         // crash in a frame or two.
         await casinoRealDelay(tester);
-        await tester.tap(find.byType(FilledButton));
+        await tester.tap(find.byKey(const ValueKey('crash-main')));
         await casinoRealDelay(tester);
-        await tester.tap(find.byType(FilledButton));
+        await tester.tap(find.byKey(const ValueKey('crash-main')));
         await casinoRunFrames(tester, 100);
         expect(crashes, [4.0]);
         expect(tester.takeException(), isNull);
@@ -124,7 +130,7 @@ void main() {
         tester,
       ) async {
         await tester.pumpWidget(host(getCrashPoint: () => 3));
-        await tester.tap(find.byType(FilledButton));
+        await tester.tap(find.byKey(const ValueKey('crash-main')));
         await casinoRunFrames(tester, 300);
         await tester.pumpWidget(const SizedBox());
         await casinoRunFrames(tester, 300);
@@ -140,13 +146,14 @@ void main() {
                   Future<double>.delayed(const Duration(seconds: 1), () => 2),
             ),
           );
-          await tester.tap(find.byType(FilledButton));
+          await tester.tap(find.byKey(const ValueKey('crash-main')));
           await casinoRunFrames(tester, 16);
           expect(find.text('Starting…'), findsOneWidget);
-          expect(
-            tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-            isNull,
-          );
+          // The press is ignored while the crash point is on its way: the
+          // source keeps the click bound and marks the button aria-disabled.
+          await tester.tap(find.byKey(const ValueKey('crash-main')));
+          await casinoRunFrames(tester, 16);
+          expect(find.text('Starting…'), findsOneWidget);
           await casinoRunFrames(tester, 1100);
         },
       );

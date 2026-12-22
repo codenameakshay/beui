@@ -9,6 +9,7 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,9 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../_announcer.dart';
 import '../_svg_path.dart';
+import '../../tokens/motion.dart';
+import '../_engine.dart';
+import '../button/base.dart';
 import '../select.dart';
 import '_game_parts.dart';
 import '_game_sounds.dart';
@@ -588,6 +592,7 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
                               top: 16,
                               child: IgnorePointer(
                                 child: _Readout(
+                                  key: const ValueKey('crash-readout'),
                                   eyebrow: eyebrow,
                                   state: crashed
                                       ? (lost
@@ -704,6 +709,7 @@ class _Readout extends StatelessWidget {
     required this.reduce,
     required this.scale,
     required this.status,
+    super.key,
   });
 
   final String eyebrow;
@@ -720,9 +726,6 @@ class _Readout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lostColor = beuiCasinoJackpotText(brightness);
-    final crashed = controller.isCrashed;
-    final cashed = controller.cashed;
-    final final_ = crashed && cashed != null;
     final scaleFactor = scale.clamp(0.8, 1.2);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: 240 * scaleFactor),
@@ -738,40 +741,28 @@ class _Readout extends StatelessWidget {
             brightness: brightness,
           ),
           const SizedBox(height: 4),
-          ValueListenableBuilder<int>(
-            valueListenable: frame,
-            builder: (context, _, _) {
-              final settled = controller.cashed;
-              final value = settled != null && crashed
-                  ? settled
-                  : controller.multiplier;
-              final heat = beuiCasinoHeat(controller.multiplier);
-              final color = crashed && cashed == null
-                  ? lostColor
-                  : final_
-                  ? colors.primary
-                  : beuiCasinoHeatText(heat, brightness, colors.foreground);
-              return Text(
-                beuiCasinoFormatMultiplier(value),
-                style: TextStyle(
-                  fontSize: 30 * scaleFactor,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.5,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: color,
-                  height: 1.1,
-                ),
-              );
-            },
+          // Keyed by round, so each round starts with a fresh readout, as the
+          // source's `key={round}` does.
+          _CrashMultiplier(
+            key: ValueKey<int>(controller.round),
+            controller: controller,
+            frame: frame,
+            colors: colors,
+            lostColor: lostColor,
+            brightness: brightness,
+            reduce: reduce,
+            fontSize: 30 * scaleFactor,
           ),
           const SizedBox(height: 8),
           SizedBox(
             height: 24,
             child: _StatusPill(
+              key: const ValueKey('crash-status'),
               controller: controller,
               status: status,
               colors: colors,
               text: text,
+              reduce: reduce,
             ),
           ),
         ],
@@ -780,25 +771,353 @@ class _Readout extends StatelessWidget {
   }
 }
 
-class _StatusPill extends StatelessWidget {
+/// The live multiplier. It shakes once on a loss, swells on each milestone and,
+/// when the crash hands the readout your cash out, blurs in. Only the number's
+/// own text rebuilds with the frame clock; the motion wraps it and is not
+/// rebuilt with it.
+class _CrashMultiplier extends StatefulWidget {
+  const _CrashMultiplier({
+    required this.controller,
+    required this.frame,
+    required this.colors,
+    required this.lostColor,
+    required this.brightness,
+    required this.reduce,
+    required this.fontSize,
+    super.key,
+  });
+
+  final BeuiCrashController controller;
+  final ValueListenable<int> frame;
+  final BeuiColors colors;
+  final Color lostColor;
+  final Brightness brightness;
+  final bool reduce;
+  final double fontSize;
+
+  @override
+  State<_CrashMultiplier> createState() => _CrashMultiplierState();
+}
+
+class _CrashMultiplierState extends State<_CrashMultiplier>
+    with TickerProviderStateMixin {
+  // The source's SHAKE keyframes: x 0, -6, 6, -3, 3, 0, each segment on the
+  // ease-out, over 300ms.
+  late final AnimationController _shake;
+  late final Animation<double> _shakeX;
+  // Each milestone restarts a swell from 1.08 to 1 on the pulse spring.
+  late final SingleMotionController _swell;
+  // The cash out handed to the readout: 0 to 1 on the swap spring.
+  late final SingleMotionController _settle;
+
+  int _pulseSeen = 0;
+  bool _lostSeen = false;
+  bool _finalSeen = false;
+  bool _syncQueued = false;
+
+  bool get _lostNow =>
+      widget.controller.isCrashed && widget.controller.cashed == null;
+  bool get _finalNow =>
+      widget.controller.isCrashed && widget.controller.cashed != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _shake = AnimationController(vsync: this, duration: casinoShakeDuration);
+    _shakeX = TweenSequence<double>([
+      for (final (from, to) in const [
+        (0.0, -6.0),
+        (-6.0, 6.0),
+        (6.0, -3.0),
+        (-3.0, 3.0),
+        (3.0, 0.0),
+      ])
+        TweenSequenceItem(
+          tween: Tween<double>(
+            begin: from,
+            end: to,
+          ).chain(CurveTween(curve: beuiEaseOut)),
+          weight: 1,
+        ),
+    ]).animate(_shake);
+    _swell = SingleMotionController(
+      motion: SpringMotion(casinoPulseSpring),
+      vsync: this,
+      initialValue: 1,
+    );
+    _settle = SingleMotionController(
+      motion: SpringMotion(casinoSwapSpring),
+      vsync: this,
+      initialValue: 1,
+    );
+    // The state a round starts in, read without animating.
+    _pulseSeen = widget.controller.pulse;
+    _lostSeen = _lostNow;
+    _finalSeen = _finalNow;
+    widget.frame.addListener(_sync);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CrashMultiplier oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.frame != widget.frame) {
+      oldWidget.frame.removeListener(_sync);
+      widget.frame.addListener(_sync);
+    }
+    _queueSync();
+  }
+
+  @override
+  void dispose() {
+    widget.frame.removeListener(_sync);
+    _shake.dispose();
+    _swell.dispose();
+    _settle.dispose();
+    super.dispose();
+  }
+
+  /// Runs [_sync] after the frame. Starting an animation while the parent is
+  /// building would notify listeners mid-build.
+  void _queueSync() {
+    if (_syncQueued) return;
+    _syncQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncQueued = false;
+      if (mounted) _sync();
+    });
+  }
+
+  /// Plays whatever the round just changed: a loss shakes, a milestone swells,
+  /// and the cash out settles in. Reduced motion moves nothing.
+  void _sync() {
+    if (!mounted) return;
+    final lost = _lostNow;
+    final finalNow = _finalNow;
+    final pulse = widget.controller.pulse;
+    if (!widget.reduce) {
+      if (lost && !_lostSeen) {
+        _shake.forward(from: 0);
+      }
+      if (pulse != _pulseSeen && !finalNow) {
+        _swell.value = 1.08;
+        _swell.animateTo(1).ignore();
+      }
+      if (finalNow && !_finalSeen) {
+        _settle.value = 0;
+        _settle.animateTo(1).ignore();
+      }
+    } else if (finalNow && !_finalSeen) {
+      // Reduced motion only fades the final number in.
+      _settle.value = 0;
+      _settle.animateTo(1).ignore();
+    }
+    _lostSeen = lost;
+    _finalSeen = finalNow;
+    _pulseSeen = pulse;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final number = ValueListenableBuilder<int>(
+      valueListenable: widget.frame,
+      builder: (context, _, _) {
+        final controller = widget.controller;
+        final crashed = controller.isCrashed;
+        final cashed = controller.cashed;
+        final settled = cashed != null && crashed ? cashed : null;
+        final value = settled ?? controller.multiplier;
+        final heat = beuiCasinoHeat(controller.multiplier);
+        final color = crashed && cashed == null
+            ? widget.lostColor
+            : crashed && cashed != null
+            ? widget.colors.primary
+            : beuiCasinoHeatText(
+                heat,
+                widget.brightness,
+                widget.colors.foreground,
+              );
+        // The colour fades over 150ms, as the source's transition-colors does.
+        // Merged with the ambient style: a plain TextStyle here would drop the
+        // app's typeface, since AnimatedDefaultTextStyle replaces it.
+        return AnimatedDefaultTextStyle(
+          duration: const Duration(milliseconds: 150),
+          curve: beuiEaseOut,
+          style: DefaultTextStyle.of(context).style.merge(
+            TextStyle(
+              fontSize: widget.fontSize,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.5,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: color,
+              height: 1.1,
+            ),
+          ),
+          child: Text(beuiCasinoFormatMultiplier(value)),
+        );
+      },
+    );
+    return AnimatedBuilder(
+      animation: Listenable.merge([_shake, _swell, _settle]),
+      child: number,
+      builder: (context, child) {
+        final finalNow = _finalNow;
+        final reduce = widget.reduce;
+        final shakeX = reduce ? 0.0 : _shakeX.value;
+        final t = _settle.value;
+        final swell = finalNow || reduce ? 1.0 : _swell.value;
+        final finalScale = reduce ? 1.0 : 0.96 + 0.04 * t;
+        final blur = finalNow && !reduce ? 2 * (1 - t).clamp(0.0, 1.0) : 0.0;
+        Widget out = Transform.scale(
+          scale: finalNow ? finalScale : swell,
+          child: child,
+        );
+        if (blur > 0.01) {
+          out = ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+            child: out,
+          );
+        }
+        if (finalNow) {
+          out = Opacity(opacity: t.clamp(0.0, 1.0), child: out);
+        }
+        return Transform.translate(offset: Offset(shakeX, 0), child: out);
+      },
+    );
+  }
+}
+
+/// The line under the multiplier: a solid badge from the cash out until the
+/// crash, and the round's status otherwise. A change is the source's
+/// AnimatePresence in popLayout: the outgoing line stays where it was and fades
+/// out over 120ms, while the incoming one enters on the swap spring. The line
+/// on the first build does not animate.
+class _StatusPill extends StatefulWidget {
   const _StatusPill({
     required this.controller,
     required this.status,
     required this.colors,
     required this.text,
+    required this.reduce,
+    super.key,
   });
 
   final BeuiCrashController controller;
   final String status;
   final BeuiColors colors;
   final BeuiTranslator text;
+  final bool reduce;
 
   @override
-  Widget build(BuildContext context) {
-    final cashed = controller.cashed;
-    if (cashed != null && !controller.isCrashed) {
-      return Align(
-        alignment: Alignment.centerLeft,
+  State<_StatusPill> createState() => _StatusPillState();
+}
+
+/// What the status line shows: the cash-out badge, or a status string.
+class _StatusLine {
+  const _StatusLine({required this.badge, required this.text});
+
+  final bool badge;
+  final String text;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _StatusLine && other.badge == badge && other.text == text;
+
+  @override
+  int get hashCode => Object.hash(badge, text);
+}
+
+class _StatusPillState extends State<_StatusPill>
+    with TickerProviderStateMixin {
+  late _StatusLine _line = _lineFor(widget);
+  _StatusLine? _leaving;
+  // The entering line: 0 to 1 on the swap spring.
+  late final SingleMotionController _enter;
+  // The leaving line: 0 to 1 over the exit duration, shown as 1 minus it.
+  late final AnimationController _exit;
+  bool _enterQueued = false;
+  // Counts swaps, so a leaving line's finish only clears its own swap.
+  int _swapId = 0;
+  bool _awaitingEnter = false;
+  bool _awaitingExit = false;
+
+  static _StatusLine _lineFor(_StatusPill widget) {
+    final cashed = widget.controller.cashed;
+    if (cashed != null && !widget.controller.isCrashed) {
+      return _StatusLine(
+        badge: true,
+        text: widget.text('cashedBadge', {
+          'multiplier': beuiCasinoFormatMultiplier(cashed),
+        }),
+      );
+    }
+    return _StatusLine(badge: false, text: widget.status);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _enter = SingleMotionController(
+      motion: SpringMotion(casinoSwapSpring),
+      vsync: this,
+      initialValue: 1,
+    );
+    _exit = AnimationController(
+      vsync: this,
+      duration: casinoExitDuration,
+      value: 1,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _StatusPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _lineFor(widget);
+    if (next == _line) return;
+    _leaving = _line;
+    _line = next;
+    _awaitingEnter = true;
+    _awaitingExit = true;
+    _queueSwap();
+  }
+
+  @override
+  void dispose() {
+    _enter.dispose();
+    _exit.dispose();
+    super.dispose();
+  }
+
+  /// Starts the swap after the frame: the new line is drawn at rest on the
+  /// frame it appears, and the controllers may not change during build.
+  void _queueSwap() {
+    if (_enterQueued) return;
+    _enterQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _enterQueued = false;
+      if (!mounted) return;
+      final id = ++_swapId;
+      setState(() {
+        _awaitingEnter = false;
+        _awaitingExit = false;
+      });
+      _enter.value = 0;
+      _enter.animateTo(1).ignore();
+      if (_leaving != null) {
+        _exit.value = 0;
+        _exit.forward().whenComplete(() {
+          if (mounted && id == _swapId) setState(() => _leaving = null);
+        });
+      }
+    });
+  }
+
+  Widget _lineView(_StatusLine line, double t, {required bool entering}) {
+    final colors = widget.colors;
+    final reduce = widget.reduce;
+    Widget content;
+    if (line.badge) {
+      content = SizedBox(
+        height: 24,
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: colors.primary,
@@ -818,9 +1137,7 @@ class _StatusPill extends StatelessWidget {
                 // Shortens on a narrow stage instead of overflowing the readout.
                 Flexible(
                   child: Text(
-                    text('cashedBadge', {
-                      'multiplier': beuiCasinoFormatMultiplier(cashed),
-                    }),
+                    line.text,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -836,16 +1153,80 @@ class _StatusPill extends StatelessWidget {
           ),
         ),
       );
+    } else {
+      content = Text(
+        line.text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 12,
+          color: colors.mutedForeground,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
     }
-    return Text(
-      status,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: 12,
-        color: colors.mutedForeground,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
+    if (!entering) return content;
+    final p = t.clamp(0.0, 1.0);
+    if (!reduce) {
+      // A badge scales from .96 and a status line rises 4px; both blur 4px out.
+      content = line.badge
+          ? Transform.scale(scale: 0.96 + 0.04 * t, child: content)
+          : Transform.translate(offset: Offset(0, 4 * (1 - t)), child: content);
+      final sigma = 2 * (1 - p);
+      if (sigma > 0.01) {
+        content = ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: content,
+        );
+      }
+    }
+    return Opacity(opacity: p, child: content);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final leaving = _leaving;
+    return Stack(
+      alignment: Alignment.centerLeft,
+      clipBehavior: Clip.none,
+      children: [
+        if (leaving != null)
+          Positioned(
+            top: 0,
+            bottom: 0,
+            left: 0,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: AnimatedBuilder(
+                  animation: _exit,
+                  builder: (context, _) => Align(
+                    alignment: Alignment.centerLeft,
+                    child: Opacity(
+                      opacity: _awaitingExit
+                          ? 1
+                          : (1 - beuiEaseOut.transform(_exit.value)).clamp(
+                              0.0,
+                              1.0,
+                            ),
+                      child: _lineView(leaving, 1, entering: false),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        AnimatedBuilder(
+          animation: _enter,
+          builder: (context, _) => Align(
+            alignment: Alignment.centerLeft,
+            child: _lineView(
+              _line,
+              _awaitingEnter ? 0 : _enter.value,
+              entering: true,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1275,90 +1656,156 @@ class BeuiCrashControls extends StatelessWidget {
             child: Semantics(
               button: true,
               enabled: !busy,
-              child: FilledButton(
-                focusNode: focusNode,
-                onPressed: busy ? null : onAct,
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.primaryForeground,
-                  disabledBackgroundColor: colors.primary.withValues(
-                    alpha: 0.6,
-                  ),
-                  disabledForegroundColor: colors.primaryForeground.withValues(
-                    alpha: 0.6,
-                  ),
-                  minimumSize: const Size.fromHeight(40),
-                  maximumSize: const Size.fromHeight(40),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  shape: const StadiumBorder(),
-                  textStyle: TextStyle(
-                    fontFamily: Theme.of(
-                      context,
-                    ).textTheme.labelLarge?.fontFamily,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    // The cash-out label climbs with the readout, so it is
-                    // rebuilt per frame from the same notifier, and the spoken
-                    // name stays "Cash out" rather than changing every frame.
-                    Semantics(
-                      label: spoken,
-                      excludeSemantics: true,
-                      child: ValueListenableBuilder<int>(
-                        valueListenable: frame,
-                        builder: (context, _, _) {
-                          final shown = liveCashOut
-                              ? text('cashOut', {
-                                  'multiplier': beuiCasinoFormatMultiplier(
-                                    controller.multiplier,
-                                  ),
-                                })
-                              : label;
-                          return Text(
-                            shown,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          );
-                        },
-                      ),
-                    ),
-                    if (target != null)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: -8,
+              child: Stack(
+                // Passes the row's tight width on, so the button fills the rest
+                // of the row as the source's flex-1 does.
+                fit: StackFit.passthrough,
+                children: [
+                  // aria-disabled, not disabled: the button stays bound and keeps
+                  // keyboard focus while the crash point is on its way. The
+                  // controller ignores the press, as the source does.
+                  Opacity(
+                    opacity: busy ? 0.6 : 1,
+                    child: _CrashMainButton(
+                      focusNode: focusNode,
+                      busy: busy,
+                      onAct: onAct,
+                      child: Semantics(
+                        label: spoken,
+                        excludeSemantics: true,
                         child: ValueListenableBuilder<int>(
                           valueListenable: frame,
                           builder: (context, _, _) {
-                            final fraction = (target > 1
-                                ? (beuiCrashLog(controller.multiplier) /
-                                          beuiCrashLog(target))
-                                      .clamp(0.0, 1.0)
-                                : 0.0);
-                            return FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: fraction,
-                              child: Container(
-                                height: 3,
-                                color: colors.primaryForeground.withValues(
-                                  alpha: 0.45,
-                                ),
+                            final shown = liveCashOut
+                                ? text('cashOut', {
+                                    'multiplier': beuiCasinoFormatMultiplier(
+                                      controller.multiplier,
+                                    ),
+                                  })
+                                : label;
+                            return Text(
+                              shown,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             );
                           },
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                  // Progress toward the auto target: the bottom 3px of the pill,
+                  // on the log scale the multiplier grows on.
+                  if (target != null)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: frame,
+                              builder: (context, _, _) {
+                                final fraction = target > 1
+                                    ? (beuiCrashLog(controller.multiplier) /
+                                              beuiCrashLog(target))
+                                          .clamp(0.0, 1.0)
+                                    : 0.0;
+                                return FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: fraction,
+                                  child: Container(
+                                    height: 3,
+                                    color: colors.primaryForeground.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The main action: a [BeuiButton] with the source's press scale, 0.96 when it
+/// can act and no press or hover response while it cannot.
+///
+/// A held Enter does not repeat the action: the source prevents repeated Enter
+/// presses, so the press that starts or cashes out a round is the only one. The
+/// guard sits on [focusNode], which sees a key before the button's own shortcut.
+class _CrashMainButton extends StatefulWidget {
+  const _CrashMainButton({
+    required this.focusNode,
+    required this.busy,
+    required this.onAct,
+    required this.child,
+  });
+
+  final FocusNode focusNode;
+  final bool busy;
+  final VoidCallback onAct;
+  final Widget child;
+
+  @override
+  State<_CrashMainButton> createState() => _CrashMainButtonState();
+}
+
+class _CrashMainButtonState extends State<_CrashMainButton> {
+  @override
+  void initState() {
+    super.initState();
+    widget.focusNode.onKeyEvent = _onKeyEvent;
+  }
+
+  @override
+  void didUpdateWidget(covariant _CrashMainButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      if (oldWidget.focusNode.onKeyEvent == _onKeyEvent) {
+        oldWidget.focusNode.onKeyEvent = null;
+      }
+      widget.focusNode.onKeyEvent = _onKeyEvent;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.focusNode.onKeyEvent == _onKeyEvent) {
+      widget.focusNode.onKeyEvent = null;
+    }
+    super.dispose();
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyRepeatEvent &&
+        event.logicalKey == LogicalKeyboardKey.enter) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = widget.busy;
+    return BeuiButton(
+      key: const ValueKey('crash-main'),
+      focusNode: widget.focusNode,
+      onPressed: widget.onAct,
+      pressScale: busy ? 1 : 0.96,
+      enableHoverScale: !busy,
+      child: widget.child,
     );
   }
 }

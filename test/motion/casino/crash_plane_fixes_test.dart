@@ -15,10 +15,21 @@ String _readout(WidgetTester tester) => tester
 String _buttonText(WidgetTester tester) {
   final text = tester.widget<Text>(
     find
-        .descendant(of: find.byType(FilledButton), matching: find.byType(Text))
+        .descendant(
+          of: find.byKey(const ValueKey('crash-main')),
+          matching: find.byType(Text),
+        )
         .first,
   );
   return text.data!;
+}
+
+/// Whether the primary focus sits in the crash main action. The sound toggle is
+/// a button too, so a type check alone would match it.
+bool _focusIsMainAction() {
+  final context = FocusManager.instance.primaryFocus?.context;
+  final button = context?.findAncestorWidgetOfExactType<BeuiButton>();
+  return button?.key == const ValueKey('crash-main');
 }
 
 void main() {
@@ -28,7 +39,7 @@ void main() {
     await tester.pumpWidget(
       casinoTestHost(const BeuiCrash(getCrashPoint: _ten)),
     );
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byKey(const ValueKey('crash-main')));
     await casinoRunFrames(tester, 1500);
     final first = _readout(tester);
     expect(_buttonText(tester), 'Cash out $first');
@@ -45,7 +56,7 @@ void main() {
     await tester.pumpWidget(
       casinoTestHost(const BeuiCrash(getCrashPoint: _ten)),
     );
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byKey(const ValueKey('crash-main')));
     await casinoRunFrames(tester, 500);
     expect(find.bySemanticsLabel('Cash out'), findsOneWidget);
     // The number is not in the spoken name, so a screen reader does not
@@ -101,7 +112,7 @@ void main() {
     expect(find.bySemanticsLabel('Auto 1.5×'), findsOneWidget);
 
     // Tab to the main button and start the round with Enter.
-    await casinoTabUntil(tester, () => casinoFocusIsIn<FilledButton>());
+    await casinoTabUntil(tester, () => _focusIsMainAction());
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await casinoRunFrames(tester, 200);
     expect(find.text('IN FLIGHT'), findsOneWidget);
