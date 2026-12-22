@@ -322,4 +322,78 @@ void main() {
     expect(host(tester).dismissCount, 0);
     expect(find.byKey(_panel), findsOneWidget);
   });
+
+  testWidgets('a trap takes focus from its opener and hands it back', (
+    tester,
+  ) async {
+    final opener = FocusNode();
+    final inside = FocusNode();
+    addTearDown(opener.dispose);
+    addTearDown(inside.dispose);
+    var open = false;
+    late StateSetter set;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            set = setState;
+            return BeuiOverlay(
+              open: open,
+              onDismiss: () => setState(() => open = false),
+              overlayBuilder: (context, animation, link) => Center(
+                child: Material(
+                  child: TextButton(
+                    focusNode: inside,
+                    onPressed: () {},
+                    child: const Text('inside'),
+                  ),
+                ),
+              ),
+              child: Material(
+                child: TextButton(
+                  focusNode: opener,
+                  onPressed: () => setState(() => open = true),
+                  child: const Text('open'),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    opener.requestFocus();
+    await tester.pump();
+    set(() => open = true);
+    await tester.pumpAndSettle();
+    expect(opener.hasFocus, isFalse, reason: 'focus moved in');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(inside.hasFocus, isTrue, reason: 'Tab stays inside');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('inside'), findsNothing);
+    expect(opener.hasFocus, isTrue, reason: 'focus came back');
+  });
+
+  testWidgets('a labelled barrier is a button that dismisses', (tester) async {
+    final handle = tester.ensureSemantics();
+    var dismissed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BeuiOverlay(
+          open: true,
+          barrierLabel: 'Close',
+          onDismiss: () => dismissed++,
+          overlayBuilder: (context, animation, link) =>
+              const Center(child: Text('panel')),
+          child: const SizedBox(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester.semantics.tap(find.semantics.byLabel('Close'));
+    expect(dismissed, 1);
+    handle.dispose();
+  });
 }

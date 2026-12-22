@@ -42,6 +42,7 @@ class BeuiOverlay extends StatefulWidget {
     this.barrierColor,
     this.barrierBlur = 0,
     this.barrierDismissible = true,
+    this.barrierLabel,
     this.barrierEnterDuration,
     this.barrierExitDuration,
     this.barrierCurve = Curves.linear,
@@ -76,6 +77,10 @@ class BeuiOverlay extends StatefulWidget {
   /// Whether tapping the barrier dismisses.
   final bool barrierDismissible;
 
+  /// What a screen reader calls the barrier, such as "Close". It is then a
+  /// button that dismisses. Null leaves the barrier silent.
+  final String? barrierLabel;
+
   /// How long the barrier fades in. Defaults to [enterDuration] (the barrier
   /// rides the panel's clock).
   final Duration? barrierEnterDuration;
@@ -92,7 +97,8 @@ class BeuiOverlay extends StatefulWidget {
   /// 1 → [barrierSaturation] along the barrier fade. `1` (default) disables it.
   final double barrierSaturation;
 
-  /// Trap focus within the overlay while open.
+  /// Trap focus within the overlay while open. Focus moves in when it opens and
+  /// goes back to whatever had it when it starts to close.
   final bool trapFocus;
 
   /// Enter animation duration.
@@ -116,6 +122,12 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     debugLabel: 'BeuiOverlay',
     skipTraversal: true,
   );
+
+  /// The trap itself. See [_moveFocusIn].
+  final FocusScopeNode _trap = FocusScopeNode(debugLabel: 'BeuiOverlay trap');
+
+  /// What had focus when a focus-trapping overlay opened.
+  FocusNode? _opener;
   // Raw AnimationControllers, not `motor`: `overlayBuilder` hands callers a
   // plain `Animation<double>` to drive their own entrance, which is the
   // framework type these controllers already produce for free.
@@ -165,15 +177,42 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     }
   }
 
+  /// Moves focus into a trapping overlay once its content is built. `autofocus`
+  /// alone does not do it: that gives way when something already has focus,
+  /// which is the usual case, since a focused button opened the overlay.
+  void _moveFocusIn() {
+    if (!widget.trapFocus) return;
+    final primary = FocusManager.instance.primaryFocus;
+    _opener = primary is FocusScopeNode ? null : primary;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.open || _overlayFocus.hasFocus) return;
+      _trap.requestFocus();
+    });
+  }
+
+  /// Hands focus back to what opened the overlay, unless it has already moved
+  /// somewhere else.
+  void _returnFocus() {
+    final opener = _opener;
+    _opener = null;
+    if (!_overlayFocus.hasFocus || opener == null) return;
+    if (opener.context != null && opener.canRequestFocus) {
+      opener.requestFocus();
+    }
+  }
+
   void _scheduleShow({bool jumpToEnd = false}) {
     if (_portal.isShowing) {
+      // Reopened while it was closing.
       _controller.forward();
       _barrier.forward();
+      _moveFocusIn();
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.open) return;
       _portal.show();
+      _moveFocusIn();
       if (jumpToEnd) {
         _controller.value = 1;
         _barrier.value = 1;
@@ -197,6 +236,7 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     } else if (!widget.open && old.open) {
       _controller.reverse();
       _barrier.reverse();
+      _returnFocus();
     }
     // Deregisters as soon as `open` flips false, so Esc never re-dismisses an
     // overlay that is already playing its exit.
@@ -208,6 +248,7 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     _escapeStack.remove(this);
     _uninstallEscapeHandlerIfEmpty();
     _overlayFocus.dispose();
+    _trap.dispose();
     _controller.dispose();
     _barrier.dispose();
     super.dispose();
@@ -331,10 +372,21 @@ class _BeuiOverlayState extends State<BeuiOverlay>
                   }
                   scrim = BackdropFilter(filter: filter, child: scrim);
                 }
-                return GestureDetector(
+                final onTap = widget.barrierDismissible ? _dismiss : null;
+                final label = widget.barrierLabel;
+                final barrier = GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: widget.barrierDismissible ? _dismiss : null,
+                  excludeFromSemantics: label != null,
+                  onTap: onTap,
                   child: scrim,
+                );
+                if (label == null || onTap == null) return barrier;
+                return Semantics(
+                  container: true,
+                  button: true,
+                  label: label,
+                  onTap: onTap,
+                  child: barrier,
                 );
               },
             ),
@@ -344,7 +396,7 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     );
 
     if (widget.trapFocus) {
-      content = FocusScope(autofocus: true, child: content);
+      content = FocusScope(node: _trap, autofocus: true, child: content);
     }
 
     return CallbackShortcuts(
