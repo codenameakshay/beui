@@ -8,6 +8,7 @@ import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_svg_path.dart';
 import '_feedback_button.dart';
 
 const _statusIconMessages = <String, String>{
@@ -159,6 +160,10 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
   @override
   void initState() {
     super.initState();
+    _ticker;
+    _open;
+    _breath;
+    _close;
     _seen = widget.status;
   }
 
@@ -421,39 +426,28 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
             reduce: reduce,
             size: widget.size,
             strokeWidth: 2.2,
-            path: Path()
-              ..moveTo(7.8, 12.3)
-              ..lineTo(10.6, 15.1)
-              ..lineTo(16.2, 9.3),
+            path: beuiSvgPath('M7.8 12.3l2.8 2.8 5.6-5.8'),
           ),
           _Mark(
             shown: status == BeuiStatusIconStatus.warning,
             reduce: reduce,
             size: widget.size,
             strokeWidth: 2.2,
-            path: Path()
-              ..moveTo(12, 7.4)
-              ..lineTo(12, 12.6),
+            path: beuiSvgPath('M12 7.4v5.2'),
           ),
           _Mark(
             shown: status == BeuiStatusIconStatus.warning,
             reduce: reduce,
             size: widget.size,
             strokeWidth: 2.6,
-            path: Path()
-              ..moveTo(12, 16.3)
-              ..lineTo(12, 16.31),
+            path: beuiSvgPath('M12 16.3v.01'),
           ),
           _Mark(
             shown: status == BeuiStatusIconStatus.error,
             reduce: reduce,
             size: widget.size,
             strokeWidth: 2.2,
-            path: Path()
-              ..moveTo(9.2, 9.2)
-              ..lineTo(14.8, 14.8)
-              ..moveTo(14.8, 9.2)
-              ..lineTo(9.2, 14.8),
+            path: beuiSvgPath('M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6'),
           ),
         ],
       ),

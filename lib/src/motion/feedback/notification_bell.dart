@@ -8,6 +8,7 @@ import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_svg_path.dart';
 import '../digit_swap.dart';
 import '_feedback_button.dart';
 
@@ -116,6 +117,10 @@ class _BeuiNotificationBellState extends State<BeuiNotificationBell>
   @override
   void initState() {
     super.initState();
+    _swing;
+    _nodCtl;
+    _wave;
+    _bumpCtl;
     _internal = widget.defaultCount;
     _seen = _count;
   }
@@ -342,16 +347,16 @@ class _Badge extends StatelessWidget {
       height: 18,
       constraints: const BoxConstraints(minWidth: 18),
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: destructive,
         borderRadius: BorderRadius.circular(999),
         boxShadow: [BoxShadow(color: background, spreadRadius: 2)],
       ),
+      // glyphStyle, not style: a full style would drop the theme's font.
       child: BeuiDigitSwap(
         value: label,
         direction: BeuiDigitSwapDirection.up,
-        style: const TextStyle(
+        glyphStyle: const TextStyle(
           fontSize: 11,
           height: 1,
           fontWeight: FontWeight.w500,
@@ -392,20 +397,8 @@ class _BellPainter extends CustomPainter {
     // The waves sit behind the bell.
     final list = waves;
     if (list != null) {
-      final arcLeft = Path()
-        ..moveTo(3.5, 3.5)
-        ..arcToPoint(
-          const Offset(1.5, 9),
-          radius: const Radius.circular(9),
-          clockwise: false,
-        );
-      final arcRight = Path()
-        ..moveTo(20.5, 3.5)
-        ..arcToPoint(
-          const Offset(22.5, 9),
-          radius: const Radius.circular(9),
-          clockwise: true,
-        );
+      final arcLeft = beuiSvgPath('M3.5 3.5A9 9 0 0 0 1.5 9');
+      final arcRight = beuiSvgPath('M20.5 3.5A9 9 0 0 1 22.5 9');
       for (final (index, path) in [arcLeft, arcRight].indexed) {
         final wave = list[index];
         if (wave.opacity <= 0 || wave.length <= 0) continue;
@@ -427,27 +420,13 @@ class _BellPainter extends CustomPainter {
     canvas.translate(12, 2);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-12, -2);
-    final body = Path()
-      ..moveTo(6, 8)
-      ..arcToPoint(
-        const Offset(18, 8),
-        radius: const Radius.circular(6),
-        clockwise: true,
-      )
-      ..cubicTo(18, 15, 21, 17, 21, 17)
-      ..lineTo(3, 17)
-      ..cubicTo(3, 17, 6, 15, 6, 8);
-    canvas.drawPath(body, stroke);
+    canvas.drawPath(
+      beuiSvgPath('M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'),
+      stroke,
+    );
     canvas.save();
     canvas.translate(clapperX, 0);
-    final clapperPath = Path()
-      ..moveTo(10.3, 21)
-      ..arcToPoint(
-        const Offset(13.7, 21),
-        radius: const Radius.circular(1.94),
-        clockwise: false,
-      );
-    canvas.drawPath(clapperPath, stroke);
+    canvas.drawPath(beuiSvgPath('M10.3 21a1.94 1.94 0 0 0 3.4 0'), stroke);
     canvas.restore();
     canvas.restore();
   }

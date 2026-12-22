@@ -9,6 +9,7 @@ import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_feedback_button.dart';
 
@@ -86,6 +87,17 @@ class BeuiSendButton extends StatefulWidget {
 
 class _BeuiSendButtonState extends State<BeuiSendButton>
     with TickerProviderStateMixin {
+  @override
+  void initState() {
+    super.initState();
+    // The controllers are built here, at mount, so disposing before the first
+    // send can never reach an uninitialised late field.
+    _launch;
+    _trail;
+    _bounce;
+    _draw;
+  }
+
   _SendPhase _phase = _SendPhase.idle;
   // Counts sends, so each one replays the contrail.
   int _flights = 0;
@@ -211,8 +223,9 @@ class _BeuiSendButtonState extends State<BeuiSendButton>
           duration: const Duration(milliseconds: 200),
           curve: beuiEaseOut,
           height: 36,
+          // No alignment: a container with one expands to fill a loose parent,
+          // so the pill sizes to its row instead.
           padding: const EdgeInsets.only(left: 12, right: 10),
-          alignment: Alignment.center,
           // The pill clips the plane, so it leaves and returns through the edge.
           clipBehavior: Clip.hardEdge,
           decoration: BoxDecoration(
@@ -220,7 +233,7 @@ class _BeuiSendButtonState extends State<BeuiSendButton>
             border: Border.all(color: edge),
             borderRadius: BorderRadius.circular(999),
           ),
-          child: DefaultTextStyle(
+          child: DefaultTextStyle.merge(
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
@@ -400,10 +413,7 @@ class _Glyphs extends StatelessWidget {
                 viewBox: _planeViewBox,
                 paths: [
                   feedbackPathRange(
-                    Path()
-                      ..moveTo(4.5, 12.5)
-                      ..lineTo(9.5, 17.5)
-                      ..lineTo(19.5, 7),
+                    beuiSvgPath('M4.5 12.5l5 5L19.5 7'),
                     0,
                     reduce
                         ? 1
@@ -464,15 +474,8 @@ class _Plane extends StatelessWidget {
             strokeWidth: 2,
             viewBox: _planeViewBox,
             paths: [
-              Path()
-                ..moveTo(21, 3)
-                ..lineTo(10.5, 13.5),
-              Path()
-                ..moveTo(21, 3)
-                ..lineTo(14.5, 21)
-                ..lineTo(10.5, 13.5)
-                ..lineTo(3, 9.5)
-                ..close(),
+              beuiSvgPath('M21 3L10.5 13.5'),
+              beuiSvgPath('M21 3l-6.5 18-4-7.5L3 9.5 21 3z'),
             ],
           ),
         ),
@@ -513,9 +516,7 @@ class _Contrail extends StatelessWidget {
       times: times,
       curves: curves,
     );
-    final path = Path()
-      ..moveTo(14, 26)
-      ..quadraticBezierTo(22, 22, 40, 4);
+    final path = beuiSvgPath('M14 26 Q 22 22 40 4');
     return Opacity(
       opacity: opacity.clamp(0.0, 1.0),
       child: FeedbackStrokes(

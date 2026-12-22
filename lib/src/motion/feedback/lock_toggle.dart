@@ -7,6 +7,7 @@ import '../../sound/sound_provider.dart';
 import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
+import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_feedback_button.dart';
 
@@ -108,6 +109,7 @@ class _BeuiLockToggleState extends State<BeuiLockToggle>
   @override
   void initState() {
     super.initState();
+    _change;
     _internal = widget.defaultLocked;
     _seen = _locked;
   }
@@ -191,13 +193,15 @@ class _BeuiLockToggleState extends State<BeuiLockToggle>
             left: showLabel ? 10 : 0,
             right: showLabel ? 8 : 0,
           ),
-          alignment: Alignment.center,
+          // Centre the icon only when the width is fixed; with a label the pill
+          // sizes to its row, and a centre alignment would fill the parent.
+          alignment: showLabel ? null : Alignment.center,
           decoration: BoxDecoration(
             color: fill,
             border: Border.all(color: edge),
             borderRadius: BorderRadius.circular(999),
           ),
-          child: DefaultTextStyle(
+          child: DefaultTextStyle.merge(
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
@@ -338,18 +342,7 @@ class _LockPainter extends CustomPainter {
     canvas.translate(_shackleOrigin.dx, _shackleOrigin.dy);
     canvas.rotate(shackleRot * math.pi / 180);
     canvas.translate(-_shackleOrigin.dx, -_shackleOrigin.dy);
-    canvas.drawPath(
-      Path()
-        ..moveTo(8, 11)
-        ..lineTo(8, 7)
-        ..arcToPoint(
-          const Offset(16, 7),
-          radius: const Radius.circular(4),
-          clockwise: true,
-        )
-        ..lineTo(16, 11),
-      stroke,
-    );
+    canvas.drawPath(beuiSvgPath('M8 11V7a4 4 0 0 1 8 0v4'), stroke);
     canvas.restore();
 
     // The body: a fill with the keyhole cut out, the outline, and the keyhole
@@ -406,7 +399,7 @@ class _LockPainter extends CustomPainter {
     canvas.rotate(turn * math.pi / 180);
     canvas.translate(-_keyholeOrigin.dx, -_keyholeOrigin.dy);
     canvas.drawCircle(_keyholeOrigin, 1.5, head);
-    canvas.drawLine(_keyholeOrigin, const Offset(12, 17.75), stem);
+    canvas.drawPath(beuiSvgPath('M12 15.25v2.5'), stem);
     canvas.restore();
   }
 

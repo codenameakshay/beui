@@ -96,6 +96,14 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('sizes to its label inside a loose parent, not the full width', (
+    tester,
+  ) async {
+    // The test app centres the child with loose constraints, as a row would.
+    await tester.pumpWidget(beuiTestApp(const BeuiSendButton()));
+    expect(tester.getSize(find.byType(BeuiSendButton)).width, lessThan(200));
+  });
+
   testWidgets('disposing mid flight is safe', (tester) async {
     await tester.pumpWidget(beuiTestApp(BeuiSendButton(onSend: () async {})));
     await tester.tap(find.byType(BeuiSendButton));

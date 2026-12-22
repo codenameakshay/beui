@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
+import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_feedback_button.dart';
 
@@ -101,6 +102,9 @@ class _BeuiMessageStatusState extends State<BeuiMessageStatus>
   @override
   void initState() {
     super.initState();
+    // Built at mount, so disposing before the first change is safe.
+    _ring;
+    _close;
     if (widget.status == BeuiMessageStatusValue.sending) {
       _ring.forward(from: 0);
     }
@@ -213,7 +217,7 @@ class _BeuiMessageStatusState extends State<BeuiMessageStatus>
         child: ExcludeSemantics(child: icon),
       );
     }
-    return DefaultTextStyle(
+    return DefaultTextStyle.merge(
       style: TextStyle(fontSize: 14, color: textColor),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -342,6 +346,12 @@ class _Badge extends StatefulWidget {
 }
 
 class _BadgeState extends State<_Badge> with SingleTickerProviderStateMixin {
+  @override
+  void initState() {
+    super.initState();
+    _pop;
+  }
+
   // A pop of 1 to 1.16 to 1, as the colour lands.
   late final AnimationController _pop = AnimationController(
     vsync: this,
@@ -498,10 +508,7 @@ class _BadgePainter extends CustomPainter {
       Paint()..color = color.withValues(alpha: color.a * discOpacity),
     );
     final tick = feedbackPathRange(
-      Path()
-        ..moveTo(6.4, 10.3)
-        ..lineTo(8.8, 12.7)
-        ..lineTo(13.6, 7.7),
+      beuiSvgPath('M6.4 10.3l2.4 2.4 4.8-5'),
       0,
       checkLength,
     );

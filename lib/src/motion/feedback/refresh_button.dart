@@ -8,6 +8,7 @@ import '../../sound/sound_provider.dart';
 import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
+import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_feedback_button.dart';
 
@@ -85,6 +86,17 @@ class BeuiRefreshButton extends StatefulWidget {
 
 class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
     with TickerProviderStateMixin {
+  @override
+  void initState() {
+    super.initState();
+    // Built at mount, so disposing before the first refresh is safe.
+    _wind;
+    _loop;
+    _breathe;
+    _settle;
+    _check;
+  }
+
   _RefreshPhase _phase = _RefreshPhase.idle;
 
   // Wind, then spin up: 0 to 0.18s winds, 0.18s to 0.68s spins up.
@@ -292,14 +304,14 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
           duration: const Duration(milliseconds: 200),
           curve: beuiEaseOut,
           height: 36,
+          // No alignment: a container with one expands to fill a loose parent.
           padding: const EdgeInsets.only(left: 12, right: 10),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: fill,
             border: Border.all(color: border),
             borderRadius: BorderRadius.circular(999),
           ),
-          child: DefaultTextStyle(
+          child: DefaultTextStyle.merge(
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
@@ -387,25 +399,10 @@ class _RefreshIcon extends StatelessWidget {
             curves: const <Curve>[beuiEaseInOut],
           )
         : 1.0;
-    final arc = Path()
-      ..moveTo(21, 12)
-      ..arcTo(
-        Rect.fromCircle(center: const Offset(12, 12), radius: 9),
-        0,
-        315 * math.pi / 180,
-        false,
-      )
-      ..lineTo(21, 8);
-    final head = Path()
-      ..moveTo(21, 3)
-      ..lineTo(21, 8)
-      ..lineTo(16, 8);
-
+    final arc = beuiSvgPath('M21 12a9 9 0 1 1-2.64-6.36L21 8');
+    final head = beuiSvgPath('M21 3v5h-5');
     final checkPath = feedbackPathRange(
-      Path()
-        ..moveTo(4.5, 12.5)
-        ..lineTo(9.5, 17.5)
-        ..lineTo(19.5, 7),
+      beuiSvgPath('M4.5 12.5l5 5L19.5 7'),
       0,
       checkProgress,
     );

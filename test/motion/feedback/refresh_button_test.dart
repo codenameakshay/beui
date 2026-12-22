@@ -92,6 +92,13 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('sizes to its label inside a loose parent, not the full width', (
+    tester,
+  ) async {
+    await tester.pumpWidget(beuiTestApp(const BeuiRefreshButton()));
+    expect(tester.getSize(find.byType(BeuiRefreshButton)).width, lessThan(200));
+  });
+
   testWidgets('disposing mid spin releases the ticker', (tester) async {
     await tester.pumpWidget(
       beuiTestApp(

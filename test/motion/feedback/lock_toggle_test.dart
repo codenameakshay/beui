@@ -89,6 +89,13 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
   });
 
+  testWidgets('sizes to its label inside a loose parent, not the full width', (
+    tester,
+  ) async {
+    await tester.pumpWidget(beuiTestApp(const BeuiLockToggle()));
+    expect(tester.getSize(find.byType(BeuiLockToggle)).width, lessThan(200));
+  });
+
   testWidgets('disposing mid animation is safe', (tester) async {
     await tester.pumpWidget(beuiTestApp(const BeuiLockToggle()));
     await tester.tap(find.byType(BeuiLockToggle));

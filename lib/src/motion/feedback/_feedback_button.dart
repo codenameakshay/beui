@@ -153,6 +153,8 @@ class _FeedbackButtonShellState extends State<FeedbackButtonShell> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          // The Semantics above already describes the button.
+          excludeFromSemantics: true,
           onTap: enabled ? _activate : null,
           child: SingleMotionBuilder(
             value: pressTarget,
@@ -281,6 +283,12 @@ class FeedbackAnimatedValue extends StatefulWidget {
 
 class _FeedbackAnimatedValueState extends State<FeedbackAnimatedValue>
     with SingleTickerProviderStateMixin {
+  @override
+  void initState() {
+    super.initState();
+    _controller;
+  }
+
   // Unbounded, so values such as a percentage or a count can be eased to.
   late final AnimationController _controller = AnimationController.unbounded(
     vsync: this,

@@ -6,6 +6,7 @@ import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_svg_path.dart';
 import '_feedback_button.dart';
 
 const _pollMessages = <String, String>{
@@ -305,72 +306,75 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          _Mark(on: mine, reduce: reduce, colors: colors),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: mine
-                                    ? FontWeight.w500
-                                    : FontWeight.w400,
-                                color: colors.foreground,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    // The share slides in from the right as it starts counting.
-                    FeedbackDelayedValue<bool>(
-                      value: voted,
-                      delay: delay,
-                      builder: (context, shown) => FeedbackAnimatedValue(
-                        value: shown ? 1 : 0,
-                        duration: Duration(
-                          milliseconds: reduce ? 0 : (shown ? _fadeMs : 140),
-                        ),
-                        delay: Duration.zero,
-                        builder: (context, v) => Opacity(
-                          opacity: v.clamp(0.0, 1.0),
-                          child: Transform.translate(
-                            offset: Offset(reduce ? 0 : 6 * (1 - v), 0),
-                            child: FeedbackAnimatedValue(
-                              value: percent,
-                              duration: reduce
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: _countMs),
-                              curve: beuiEaseOut,
-                              delay: reduce ? Duration.zero : delay,
-                              builder: (context, shownPercent) => Text(
-                                '${shownPercent.round()}%',
+              // Fills the row, so the content is centred on its height.
+              Positioned.fill(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            _Mark(on: mine, reduce: reduce, colors: colors),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 14,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                  color: mine
-                                      ? colors.primary
-                                      : colors.mutedForeground,
+                                  fontWeight: mine
+                                      ? FontWeight.w500
+                                      : FontWeight.w400,
+                                  color: colors.foreground,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      // The share slides in from the right as it starts counting.
+                      FeedbackDelayedValue<bool>(
+                        value: voted,
+                        delay: delay,
+                        builder: (context, shown) => FeedbackAnimatedValue(
+                          value: shown ? 1 : 0,
+                          duration: Duration(
+                            milliseconds: reduce ? 0 : (shown ? _fadeMs : 140),
+                          ),
+                          delay: Duration.zero,
+                          builder: (context, v) => Opacity(
+                            opacity: v.clamp(0.0, 1.0),
+                            child: Transform.translate(
+                              offset: Offset(reduce ? 0 : 6 * (1 - v), 0),
+                              child: FeedbackAnimatedValue(
+                                value: percent,
+                                duration: reduce
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: _countMs),
+                                curve: beuiEaseOut,
+                                delay: reduce ? Duration.zero : delay,
+                                builder: (context, shownPercent) => Text(
+                                  '${shownPercent.round()}%',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                    color: mine
+                                        ? colors.primary
+                                        : colors.mutedForeground,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -445,10 +449,7 @@ class _Mark extends StatelessWidget {
               viewBox: 24,
               paths: [
                 feedbackPathRange(
-                  Path()
-                    ..moveTo(5, 12.5)
-                    ..lineTo(9.5, 17)
-                    ..lineTo(19, 7.5),
+                  beuiSvgPath('M5 12.5l4.5 4.5L19 7.5'),
                   0,
                   reduce ? (on ? 1 : 0) : draw,
                 ),

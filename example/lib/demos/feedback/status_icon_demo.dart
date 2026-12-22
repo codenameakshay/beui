@@ -32,7 +32,7 @@ class _StatusIconDemoState extends State<_StatusIconDemo> {
     return Center(
       child: GestureDetector(
         onTap: () => setState(() => _step = (_step + 1) % _sequence.length),
-        child: DefaultTextStyle(
+        child: DefaultTextStyle.merge(
           style: const TextStyle(fontSize: 14),
           child: Row(
             mainAxisSize: MainAxisSize.min,

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../locale/beui_locale.dart';
+import '../_svg_path.dart';
 import '../../sound/sound_provider.dart';
 import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
@@ -19,15 +20,6 @@ const _cutMs = 220;
 const _changeMs = 460;
 const _rippleMs = 600;
 const _rippleDelayMs = 200;
-
-const _speakerPath = [
-  Offset(11, 5),
-  Offset(6, 9),
-  Offset(3, 9),
-  Offset(3, 15),
-  Offset(6, 15),
-  Offset(11, 19),
-];
 
 /// A mute toggle. Muting recoils the speaker, folds the waves back into it from
 /// the outside in, then cuts a slash through it, leaving a clean gap. Unmuting
@@ -97,6 +89,8 @@ class _BeuiMuteToggleState extends State<BeuiMuteToggle>
   @override
   void initState() {
     super.initState();
+    _change;
+    _ripple;
     _internal = widget.defaultMuted;
     _seen = _muted;
   }
@@ -211,34 +205,11 @@ class _MutePainter extends CustomPainter {
   final double ripple;
   final bool rippling;
 
-  static final _speaker = Path()
-    ..moveTo(_speakerPath[0].dx, _speakerPath[0].dy)
-    ..lineTo(_speakerPath[1].dx, _speakerPath[1].dy)
-    ..lineTo(_speakerPath[2].dx, _speakerPath[2].dy)
-    ..lineTo(_speakerPath[3].dx, _speakerPath[3].dy)
-    ..lineTo(_speakerPath[4].dx, _speakerPath[4].dy)
-    ..lineTo(_speakerPath[5].dx, _speakerPath[5].dy)
-    ..close();
-
-  static Path _inner() => Path()
-    ..moveTo(15.5, 8.5)
-    ..arcToPoint(
-      const Offset(15.5, 15.5),
-      radius: const Radius.circular(5),
-      clockwise: true,
-    );
-
-  static Path _outer() => Path()
-    ..moveTo(18.5, 5.5)
-    ..arcToPoint(
-      const Offset(18.5, 18.5),
-      radius: const Radius.circular(9.5),
-      clockwise: true,
-    );
-
-  static Path _slash() => Path()
-    ..moveTo(3, 3)
-    ..lineTo(21, 21);
+  // The glyphs' exact SVG path data, from upstream.
+  static final _speaker = beuiSvgPath('M11 5L6 9H3v6h3l5 4V5z');
+  static Path _inner() => beuiSvgPath('M15.5 8.5a5 5 0 0 1 0 7');
+  static Path _outer() => beuiSvgPath('M18.5 5.5a9.5 9.5 0 0 1 0 13');
+  static Path _slash() => beuiSvgPath('M3 3l18 18');
 
   /// How open one wave is, 0 (folded into the speaker) to 1 (spread out).
   /// Muting folds it in over [_foldMs]; unmuting springs it back out after the
