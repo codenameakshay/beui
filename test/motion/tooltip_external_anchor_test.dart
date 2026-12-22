@@ -329,6 +329,8 @@ void main() {
       beuiTestApp(
         SizedBox(
           height: 240,
+          // Wide enough to show the anchor: the viewport shrink-wraps otherwise.
+          width: 400,
           child: SingleChildScrollView(
             controller: controller,
             child: SizedBox(
@@ -366,8 +368,13 @@ void main() {
           matching: find.byType(DecoratedBox),
         )
         .first;
+    // Upstream `hide({ referenceHidden })`: the anchor starts below the 240px
+    // viewport, so the label is held back until the anchor is scrolled into view.
+    expect(find.text('External label'), findsNothing);
+    controller.jumpTo(100);
+    await tester.pumpAndSettle();
     final before = tester.getRect(surface);
-    controller.jumpTo(120);
+    controller.jumpTo(220);
     await tester.pump();
     await tester.pump();
     final after = tester.getRect(surface);

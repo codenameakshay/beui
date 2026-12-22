@@ -231,6 +231,27 @@ class _BeuiPopoverState extends State<BeuiPopover> {
     if (was != next) widget.onOpenChange?.call(next);
   }
 
+  /// How far the panel must move sideways to stay 8px inside the screen. The
+  /// trigger's screen position comes from the last layout, so this is read at
+  /// build and follows the next rebuild.
+  double _edgeShift(BuildContext context) {
+    final box = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        _panelSize == Size.zero) {
+      return 0;
+    }
+    final tW = _triggerSize.width, cW = _panelSize.width;
+    final base = switch (widget.align) {
+      BeuiPopoverAlign.start => 0.0,
+      BeuiPopoverAlign.end => tW - cW,
+      BeuiPopoverAlign.center => (tW - cW) / 2,
+    };
+    final left = box.localToGlobal(Offset.zero).dx + base;
+    return _edgeFit(left, cW, MediaQuery.sizeOf(context).width);
+  }
+
   void _measure() {
     final t = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
     final p = _measureKey.currentContext?.findRenderObject() as RenderBox?;
@@ -262,6 +283,7 @@ class _BeuiPopoverState extends State<BeuiPopover> {
       widget.align,
       widget.sideOffset,
       widget.panelRadius,
+      shift: _edgeShift(context),
     );
 
     final trigger = KeyedSubtree(key: _triggerKey, child: widget.child);
@@ -290,10 +312,12 @@ class _BeuiPopoverState extends State<BeuiPopover> {
             child: ConstrainedBox(
               key: _measureKey,
               // Source: `max-w-[min(92vw,20rem)]` — the 20rem arm was missing.
+              // The source's min(92vw, 20rem), and never wider than the screen
+              // less 16px, so a narrow screen keeps the panel inside its margins.
               constraints: BoxConstraints(
                 maxWidth: math.min(
-                  MediaQuery.sizeOf(context).width * 0.92,
-                  320,
+                  MediaQuery.sizeOf(context).width - 16,
+                  math.min(MediaQuery.sizeOf(context).width * 0.92, 320),
                 ),
               ),
               child: Padding(
@@ -470,22 +494,36 @@ class _RRect {
   final double r;
 }
 
+/// Keeps a panel [margin] inside the screen: the horizontal shift that brings
+/// a panel spanning [left]..[left] + [width] back within the screen edges.
+/// Zero when it already fits.
+double _edgeFit(double left, double width, double screen) {
+  const margin = 8.0;
+  if (left < margin) return margin - left;
+  if (left + width > screen - margin) return screen - margin - (left + width);
+  return 0;
+}
+
 _Geo? _buildGeo(
   Size t,
   Size c,
   BeuiPopoverSide side,
   BeuiPopoverAlign align,
   double gap,
-  double panelRadius,
-) {
+  double panelRadius, {
+  double shift = 0,
+}) {
   if (t == Size.zero || c == Size.zero) return null;
   final tW = t.width, tH = t.height, cW = c.width, cH = c.height;
   final py = side == BeuiPopoverSide.bottom ? tH + gap : -(gap + cH);
-  final px = switch (align) {
-    BeuiPopoverAlign.start => 0.0,
-    BeuiPopoverAlign.end => tW - cW,
-    BeuiPopoverAlign.center => (tW - cW) / 2,
-  };
+  // [shift] moves the panel, not the trigger: the neck still joins the trigger.
+  final px =
+      shift +
+      switch (align) {
+        BeuiPopoverAlign.start => 0.0,
+        BeuiPopoverAlign.end => tW - cW,
+        BeuiPopoverAlign.center => (tW - cW) / 2,
+      };
 
   final left = px < 0 ? px : 0.0;
   final top = py < 0 ? py : 0.0;

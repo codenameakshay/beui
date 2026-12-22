@@ -4,14 +4,15 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/semantics.dart';
 
 import '../overlay/beui_overlay.dart';
 import '../overlay/semantics_move_guard.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '../tokens/shadows.dart';
 
 class _TooltipProviderScope extends InheritedWidget {
   const _TooltipProviderScope({required this.state, required super.child});
@@ -309,8 +310,11 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
   // The anchor is inside something inert. Hides the label even when controlled
   // `open` is true, as upstream's `open && !anchorInert`.
   bool _anchorIsInert = false;
-  bool get _open =>
-      !widget.disabled && !_anchorIsInert && (widget.open ?? _internalOpen);
+  // The label is requested open (controlled or uncontrolled) but may be held
+  // back: by an inert anchor, or by a reference scrolled out of view.
+  bool get _requested => !widget.disabled && (widget.open ?? _internalOpen);
+  bool _referenceHidden = false;
+  bool get _open => _requested && !_anchorIsInert && !_referenceHidden;
   bool _focused = false;
   bool _pointerFocus = false;
   PointerDeviceKind? _pointerKind;
@@ -624,12 +628,21 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
   }
 
   void _updatePosition() {
-    if (!mounted || !_open) return;
+    if (!mounted) return;
+    if (!_requested) {
+      _referenceHidden = false;
+      return;
+    }
     // An inert anchor takes its label with it, at once.
     if (_anchorInert()) {
       _hideForInert();
       return;
     }
+    final anchorContext = _anchorKey.currentContext;
+    if (anchorContext != null) _syncAnchorScrollListeners(anchorContext);
+    // Runs while the label is held back too, so a scroll back shows it again.
+    _checkReferenceHidden();
+    if (!_open) return;
     final trigger = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
     final surface =
         _surfaceKey.currentContext?.findRenderObject() as RenderBox?;
@@ -639,7 +652,6 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
         !surface.hasSize) {
       return;
     }
-    _syncAnchorScrollListeners(_anchorKey.currentContext!);
     final overlay = Overlay.of(context, rootOverlay: true);
     final overlayBox = overlay.context.findRenderObject() as RenderBox?;
     if (overlayBox == null || !overlayBox.attached || !overlayBox.hasSize) {
@@ -730,6 +742,63 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
   }
 
   void _onAnchorScroll() => _measureCollision();
+
+  /// Upstream `hide({ strategy: "referenceHidden" })`: a label whose anchor has
+  /// scrolled out of a scroll view hides, and comes back once it is visible
+  /// again. Only runs on the scroll and position updates that already happen,
+  /// so it adds no per-frame work.
+  void _checkReferenceHidden() {
+    final anchor = _bounds(_anchorKey);
+    // No anchor to measure (an external target is absent): nothing to decide.
+    if (anchor == null) return;
+    final hidden = _clippedOutByScrollView(anchor);
+    if (hidden == _referenceHidden) return;
+    setState(() => _referenceHidden = hidden);
+  }
+
+  /// The visible region of a scrollable: the first viewport under [scrollable].
+  /// Its own render box is not the viewport; the first box below it can be a
+  /// child, so this walks down to the viewport itself.
+  RenderBox? _viewportBelow(Element scrollable) {
+    RenderBox? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element is RenderObjectElement &&
+          element.renderObject is RenderAbstractViewport) {
+        found = element.renderObject as RenderBox;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    scrollable.visitChildren(visit);
+    return found;
+  }
+
+  /// Whether [anchor] lies wholly outside the visible viewport of any scrollable
+  /// ancestor, nested or not.
+  bool _clippedOutByScrollView(Rect anchor) {
+    final element = _anchorKey.currentContext;
+    if (element == null) return false;
+    var clipped = false;
+    element.visitAncestorElements((ancestor) {
+      if (ancestor.widget is Scrollable && ancestor is StatefulElement) {
+        final viewport = _viewportBelow(ancestor);
+        if (viewport != null && viewport.attached && viewport.hasSize) {
+          final bounds = MatrixUtils.transformRect(
+            viewport.getTransformTo(null),
+            Offset.zero & viewport.size,
+          );
+          if (!bounds.overlaps(anchor)) {
+            clipped = true;
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+    return clipped;
+  }
 
   void _watchAnchorFrames() {
     if (_anchorWatchPending) return;
@@ -960,14 +1029,7 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
           border: Border.all(color: colors.border), // border-border
           borderRadius: BorderRadius.circular(radius),
           // shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]: the one panel shadow.
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x29000000),
-              blurRadius: 24,
-              spreadRadius: -8,
-              offset: Offset(0, 8),
-            ),
-          ],
+          boxShadow: beuiPanelShadow,
         ),
         child: Padding(
           // CSS px-3 py-1 plus the 1px border, which Flutter's border does not inset.

@@ -141,19 +141,90 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
   }
 
   void _outsideTap(PointerDownEvent event) {
-    if (!_insidePanel(event.position)) _setOpen(false);
+    if (_insidePanel(event.position)) return;
+    _dismissedByOutside = true;
+    _setOpen(false);
+    _dismissedByOutside = false;
   }
 
+  /// The focus that was inside the trigger when the panel opened (the trigger's
+  /// own button, typically). Focus goes back there when the panel closes.
+  FocusNode? _returnFocus;
+
+  /// Set while a press outside closes the panel: focus belongs to what was pressed.
+  bool _dismissedByOutside = false;
+
+  /// Set while Escape closes the panel.
+  bool _dismissedByEscape = false;
+
+  /// The focused node inside the trigger, or null when focus is elsewhere.
+  FocusNode? _focusInsideTrigger() {
+    final primary = FocusManager.instance.primaryFocus;
+    final trigger = _triggerKey.currentContext;
+    if (primary == null || trigger == null || primary.context == null) {
+      return null;
+    }
+    var inside = false;
+    primary.context!.visitAncestorElements((ancestor) {
+      if (ancestor == trigger) {
+        inside = true;
+        return false;
+      }
+      return true;
+    });
+    return inside ? primary : null;
+  }
+
+  /// Hands focus back to the trigger after the panel closes. It returns on
+  /// Escape, and on a close made from inside the panel. It does not return when
+  /// the user pressed outside on another control, or when focus has gone
+  /// elsewhere.
+  void _restoreFocus({required bool escape}) {
+    final target = _returnFocus;
+    _returnFocus = null;
+    if (target == null || !target.canRequestFocus) return;
+    if (escape) {
+      debugPrint("TRACE before req=${FocusManager.instance.primaryFocus}");
+      target.requestFocus();
+      debugPrint("TRACE after req=${FocusManager.instance.primaryFocus}");
+      return;
+    }
+    if (_dismissedByOutside || !_focus.hasFocus) return;
+    target.requestFocus();
+  }
+
+  /// Focus-visible: the ring shows only when the keyboard is in use, as the
+  /// source's `focus-visible:ring-2` does.
+  bool get _focusVisible =>
+      _focus.hasFocus &&
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
   bool get _open => widget.open ?? _internalOpen;
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
     _internalOpen = widget.defaultOpen;
+    _focus.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant BeuiMorphPopover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A controlled close made by the content, such as choosing an item. The
+    // panel still holds focus here, before it is rebuilt.
+    if (oldWidget.open == true && widget.open == false) {
+      _restoreFocus(escape: false);
+    }
   }
 
   @override
   void dispose() {
+    _focus.removeListener(_onFocusChanged);
     _focus.dispose();
     super.dispose();
   }
@@ -164,6 +235,7 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
     if (_focusSyncedOpen == _open) return;
     _focusSyncedOpen = _open;
     if (_open) {
+      _returnFocus = _focusInsideTrigger();
       _focus.requestFocus();
     } else if (_focus.hasFocus) {
       _focus.unfocus();
@@ -172,6 +244,7 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
 
   void _setOpen(bool next) {
     final was = _open;
+    if (was && !next) _restoreFocus(escape: _dismissedByEscape);
     if (widget.open == null) {
       setState(() => _internalOpen = next);
     }
@@ -263,6 +336,7 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
                     progress: p.clamp(0.0, 1.0),
                     reduce: reduce,
                     interactive: _open,
+                    focusVisible: _focusVisible,
                     colors: colors,
                     content: widget.content,
                   );
@@ -279,7 +353,11 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
       open: _open,
       barrier: false,
       trapFocus: false,
-      onDismiss: () => _setOpen(false),
+      onDismiss: () {
+        _dismissedByEscape = true;
+        _setOpen(false);
+        _dismissedByEscape = false;
+      },
       overlayBuilder: (context, animation, link) => const SizedBox.shrink(),
       child: Focus(
         focusNode: _focus,
@@ -335,6 +413,7 @@ class _MorphPanel extends StatelessWidget {
     required this.progress,
     required this.reduce,
     required this.interactive,
+    required this.focusVisible,
     required this.colors,
     required this.content,
   });
@@ -347,6 +426,7 @@ class _MorphPanel extends StatelessWidget {
   final double progress;
   final bool reduce;
   final bool interactive;
+  final bool focusVisible;
   final BeuiColors colors;
   final Widget content;
 
@@ -387,9 +467,29 @@ class _MorphPanel extends StatelessWidget {
         border: Border.all(color: colors.border),
         borderRadius: BorderRadius.circular(radius),
       ),
-      child: DefaultTextStyle.merge(
-        style: TextStyle(color: colors.foreground),
-        child: SizedBox(width: width, height: height, child: content),
+      child: Stack(
+        children: [
+          DefaultTextStyle.merge(
+            style: TextStyle(color: colors.foreground),
+            child: SizedBox(width: width, height: height, child: content),
+          ),
+          // Upstream `focus-visible:ring-2 focus-visible:ring-inset ring-ring`:
+          // a 2px ring inset from the 1px border, so the clip does not cut it.
+          if (focusVisible)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Padding(
+                  padding: const EdgeInsets.all(1),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: colors.ring, width: 2),
+                      borderRadius: BorderRadius.circular(radius - 1),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
 
