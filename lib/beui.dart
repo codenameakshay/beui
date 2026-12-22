@@ -25,6 +25,18 @@ export 'src/motion/micro/star_rating.dart' show BeuiStarRating;
 export 'src/motion/micro/add_to_cart.dart' show BeuiAddToCart;
 export 'src/motion/micro/delete_button.dart' show BeuiDeleteButton;
 export 'src/motion/micro/download_button.dart' show BeuiDownloadButton;
+export 'src/motion/feedback/send_button.dart' show BeuiSendButton;
+export 'src/motion/feedback/refresh_button.dart' show BeuiRefreshButton;
+export 'src/motion/feedback/message_status.dart'
+    show BeuiMessageStatus, BeuiMessageStatusValue;
+export 'src/motion/feedback/notification_bell.dart' show BeuiNotificationBell;
+export 'src/motion/feedback/share_button.dart'
+    show BeuiShareAction, BeuiShareButton;
+export 'src/motion/feedback/mute_toggle.dart' show BeuiMuteToggle;
+export 'src/motion/feedback/lock_toggle.dart' show BeuiLockToggle;
+export 'src/motion/feedback/poll_vote.dart' show BeuiPollOption, BeuiPollVote;
+export 'src/motion/feedback/status_icon.dart'
+    show BeuiStatusIcon, BeuiStatusIconStatus;
 
 // Interface sounds and translations.
 export 'src/sound/sound_engine.dart';

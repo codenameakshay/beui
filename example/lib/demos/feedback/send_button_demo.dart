@@ -1,5 +1,4 @@
-// ignore: implementation_imports
-import 'package:beui/src/motion/feedback/send_button.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiSendButton]. Press it to watch the send.

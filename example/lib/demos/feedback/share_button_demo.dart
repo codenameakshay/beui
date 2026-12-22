@@ -1,5 +1,4 @@
-// ignore: implementation_imports
-import 'package:beui/src/motion/feedback/share_button.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiShareButton]. The button only reports the choice; it

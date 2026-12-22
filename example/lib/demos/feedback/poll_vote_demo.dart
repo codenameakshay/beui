@@ -1,5 +1,4 @@
-// ignore: implementation_imports
-import 'package:beui/src/motion/feedback/poll_vote.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiPollVote]. Pick an option to vote; pick another to

@@ -1,5 +1,4 @@
-// ignore: implementation_imports
-import 'package:beui/src/motion/feedback/mute_toggle.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiMuteToggle]. Press it to mute and unmute.

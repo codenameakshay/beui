@@ -1,5 +1,4 @@
-// ignore: implementation_imports
-import 'package:beui/src/motion/feedback/message_status.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiMessageStatus]. Tap the badges to step through the
