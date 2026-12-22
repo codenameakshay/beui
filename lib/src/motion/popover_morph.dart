@@ -29,9 +29,9 @@ enum BeuiMorphPopoverAlign {
 const double _clipHidden = 0.92;
 
 /// Upstream `MORPH_ENTER`: a bounce-free spring over 0.26s. Framer's
-/// visualDuration gives ω = 2π / 0.26 and ζ = 1, so stiffness ω² and damping 2ω.
+/// `findSpring` (motion 12.43.0) solves that pair to ω = 35.513 with ζ = 1.
 const _morphEnter = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 584.0, damping: 48.33),
+  SpringDescription(mass: 1, stiffness: 1261.182, damping: 71.026),
 );
 
 /// Upstream `MORPH_EXIT`: 0.2s on the source's `EASE_OUT`. The close retraces
@@ -133,7 +133,6 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
   bool? _focusSyncedOpen;
 
   /// Whether a pointer press lands on the open panel.
-  ///
   bool _insidePanel(Offset global) {
     final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.attached || !box.hasSize) return false;
@@ -142,55 +141,43 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
 
   void _outsideTap(PointerDownEvent event) {
     if (_insidePanel(event.position)) return;
-    _dismissedByOutside = true;
-    _setOpen(false);
-    _dismissedByOutside = false;
+    // Focus belongs to whatever was pressed.
+    _setOpen(false, returnFocus: false);
   }
 
   /// The focus that was inside the trigger when the panel opened (the trigger's
   /// own button, typically). Focus goes back there when the panel closes.
   FocusNode? _returnFocus;
 
-  /// Set while a press outside closes the panel: focus belongs to what was pressed.
-  bool _dismissedByOutside = false;
+  /// Whether the close in progress hands focus back to the trigger. Decided when
+  /// the close is asked for, and applied by [_syncFocus] once it has happened.
+  bool? _shouldReturnFocus;
 
-  /// Set while Escape closes the panel.
-  bool _dismissedByEscape = false;
+  bool _isInsideTrigger(FocusNode node) {
+    final trigger = _triggerKey.currentContext;
+    final context = node.context;
+    if (trigger == null || context == null || !context.mounted) return false;
+    var inside = false;
+    context.visitAncestorElements((ancestor) {
+      inside = ancestor == trigger;
+      return !inside;
+    });
+    return inside;
+  }
 
   /// The focused node inside the trigger, or null when focus is elsewhere.
   FocusNode? _focusInsideTrigger() {
     final primary = FocusManager.instance.primaryFocus;
-    final trigger = _triggerKey.currentContext;
-    if (primary == null || trigger == null || primary.context == null) {
-      return null;
-    }
-    var inside = false;
-    primary.context!.visitAncestorElements((ancestor) {
-      if (ancestor == trigger) {
-        inside = true;
-        return false;
-      }
-      return true;
-    });
-    return inside ? primary : null;
+    return primary != null && _isInsideTrigger(primary) ? primary : null;
   }
 
-  /// Hands focus back to the trigger after the panel closes. It returns on
-  /// Escape, and on a close made from inside the panel. It does not return when
-  /// the user pressed outside on another control, or when focus has gone
-  /// elsewhere.
-  void _restoreFocus({required bool escape}) {
-    final target = _returnFocus;
-    _returnFocus = null;
-    if (target == null || !target.canRequestFocus) return;
-    if (escape) {
-      debugPrint("TRACE before req=${FocusManager.instance.primaryFocus}");
-      target.requestFocus();
-      debugPrint("TRACE after req=${FocusManager.instance.primaryFocus}");
-      return;
+  /// The trigger's first control, for a panel that was opened by pointer and so
+  /// never took focus from the trigger.
+  FocusNode? _firstFocusInTrigger() {
+    for (final node in _focus.traversalDescendants) {
+      if (_isInsideTrigger(node)) return node;
     }
-    if (_dismissedByOutside || !_focus.hasFocus) return;
-    target.requestFocus();
+    return null;
   }
 
   /// Focus-visible: the ring shows only when the keyboard is in use, as the
@@ -205,11 +192,17 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
     if (mounted) setState(() {});
   }
 
+  /// The ring follows a switch between keyboard and touch while it is open.
+  void _onHighlightModeChanged(FocusHighlightMode mode) {
+    if (_focus.hasFocus) _onFocusChanged();
+  }
+
   @override
   void initState() {
     super.initState();
     _internalOpen = widget.defaultOpen;
     _focus.addListener(_onFocusChanged);
+    FocusManager.instance.addHighlightModeListener(_onHighlightModeChanged);
   }
 
   @override
@@ -218,12 +211,13 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
     // A controlled close made by the content, such as choosing an item. The
     // panel still holds focus here, before it is rebuilt.
     if (oldWidget.open == true && widget.open == false) {
-      _restoreFocus(escape: false);
+      _shouldReturnFocus ??= _focus.hasFocus;
     }
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_onHighlightModeChanged);
     _focus.removeListener(_onFocusChanged);
     _focus.dispose();
     super.dispose();
@@ -232,19 +226,39 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
   /// Edge-triggered: focus moves in when the panel opens and is released when it
   /// closes, so a tab inside the open panel is not pulled back on every frame.
   void _syncFocus() {
-    if (_focusSyncedOpen == _open) return;
+    if (_focusSyncedOpen == _open) {
+      // The owner kept the panel open: drop the close that was asked for.
+      if (_open) _shouldReturnFocus = null;
+      return;
+    }
     _focusSyncedOpen = _open;
     if (_open) {
+      _shouldReturnFocus = null;
       _returnFocus = _focusInsideTrigger();
       _focus.requestFocus();
+      return;
+    }
+    // Closing turns off [_focus], which clears focus from everything below it,
+    // the trigger included. So the trigger gets focus here, after that rebuild.
+    final target = _returnFocus;
+    final restore = _shouldReturnFocus ?? false;
+    _returnFocus = null;
+    _shouldReturnFocus = null;
+    if (restore &&
+        target != null &&
+        target.context != null &&
+        target.canRequestFocus) {
+      target.requestFocus();
     } else if (_focus.hasFocus) {
       _focus.unfocus();
     }
   }
 
-  void _setOpen(bool next) {
+  /// [returnFocus] is null when it depends on where focus is: a close made from
+  /// inside the panel returns it, and one made while focus is elsewhere does not.
+  void _setOpen(bool next, {bool? returnFocus}) {
     final was = _open;
-    if (was && !next) _restoreFocus(escape: _dismissedByEscape);
+    if (was && !next) _shouldReturnFocus = returnFocus ?? _focus.hasFocus;
     if (widget.open == null) {
       setState(() => _internalOpen = next);
     }
@@ -354,9 +368,8 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
       barrier: false,
       trapFocus: false,
       onDismiss: () {
-        _dismissedByEscape = true;
-        _setOpen(false);
-        _dismissedByEscape = false;
+        _returnFocus ??= _firstFocusInTrigger();
+        _setOpen(false, returnFocus: true);
       },
       overlayBuilder: (context, animation, link) => const SizedBox.shrink(),
       child: Focus(

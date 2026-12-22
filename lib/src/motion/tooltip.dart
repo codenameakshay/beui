@@ -756,48 +756,21 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     setState(() => _referenceHidden = hidden);
   }
 
-  /// The visible region of a scrollable: the first viewport under [scrollable].
-  /// Its own render box is not the viewport; the first box below it can be a
-  /// child, so this walks down to the viewport itself.
-  RenderBox? _viewportBelow(Element scrollable) {
-    RenderBox? found;
-    void visit(Element element) {
-      if (found != null) return;
-      if (element is RenderObjectElement &&
-          element.renderObject is RenderAbstractViewport) {
-        found = element.renderObject as RenderBox;
-        return;
-      }
-      element.visitChildren(visit);
-    }
-
-    scrollable.visitChildren(visit);
-    return found;
-  }
-
-  /// Whether [anchor] lies wholly outside the visible viewport of any scrollable
-  /// ancestor, nested or not.
+  /// Whether [anchor] lies wholly outside the viewport of any scroll view around
+  /// it, nested or not.
   bool _clippedOutByScrollView(Rect anchor) {
-    final element = _anchorKey.currentContext;
-    if (element == null) return false;
-    var clipped = false;
-    element.visitAncestorElements((ancestor) {
-      if (ancestor.widget is Scrollable && ancestor is StatefulElement) {
-        final viewport = _viewportBelow(ancestor);
-        if (viewport != null && viewport.attached && viewport.hasSize) {
-          final bounds = MatrixUtils.transformRect(
-            viewport.getTransformTo(null),
-            Offset.zero & viewport.size,
-          );
-          if (!bounds.overlaps(anchor)) {
-            clipped = true;
-            return false;
-          }
-        }
-      }
-      return true;
-    });
-    return clipped;
+    var node = _anchorKey.currentContext?.findRenderObject()?.parent;
+    for (; node != null; node = node.parent) {
+      if (node is! RenderAbstractViewport || node is! RenderBox) continue;
+      final viewport = node as RenderBox;
+      if (!viewport.hasSize) continue;
+      final bounds = MatrixUtils.transformRect(
+        viewport.getTransformTo(null),
+        Offset.zero & viewport.size,
+      );
+      if (!bounds.overlaps(anchor)) return true;
+    }
+    return false;
   }
 
   void _watchAnchorFrames() {

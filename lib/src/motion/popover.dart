@@ -42,19 +42,19 @@ enum BeuiPopoverTrigger {
 // The source runs two different goo springs — a slower one opening, a snappier
 // one closing (`open ? GOO_OPEN_SPRING : GOO_CLOSE_SPRING`), keeping the exit
 // faster than the entrance. Framer's `{visualDuration, bounce}` converts to a
-// [SpringDescription] at mass 1 by `ω = 2π/visualDuration`, `ζ = 1 - bounce`,
+// [SpringDescription] at mass 1 by `ω = 2π/(1.2 × visualDuration)`, `ζ = 1 - bounce`,
 // `stiffness = ω²`, `damping = 2ζω`.
 
 /// `GOO_OPEN_SPRING` — Framer `{visualDuration: 0.3, bounce: 0.15}`:
-/// `ω = 2π/0.3 ≈ 20.94`, `ζ = 0.85`.
+/// `ω = 2π/0.36 ≈ 17.45`, `ζ = 0.85`.
 const _gooOpenSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 438.6, damping: 35.6),
+  SpringDescription(mass: 1, stiffness: 304.617, damping: 29.671),
 );
 
 /// `GOO_CLOSE_SPRING` — Framer `{visualDuration: 0.21, bounce: 0.15}`:
-/// `ω = 2π/0.21 ≈ 29.92`, `ζ = 0.85`.
+/// `ω = 2π/0.252 ≈ 24.93`, `ζ = 0.85`.
 const _gooCloseSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 895.2, damping: 50.9),
+  SpringDescription(mass: 1, stiffness: 621.668, damping: 42.387),
 );
 
 // A pointer crossing the trigger on its way elsewhere should not burst the
@@ -311,7 +311,6 @@ class _BeuiPopoverState extends State<BeuiPopover> {
           child: Offstage(
             child: ConstrainedBox(
               key: _measureKey,
-              // Source: `max-w-[min(92vw,20rem)]` — the 20rem arm was missing.
               // The source's min(92vw, 20rem), and never wider than the screen
               // less 16px, so a narrow screen keeps the panel inside its margins.
               constraints: BoxConstraints(
