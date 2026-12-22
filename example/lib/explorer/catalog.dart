@@ -29,6 +29,9 @@ import '../demos/button_demo.dart';
 import '../demos/card_demo.dart';
 import '../demos/card_dealer_demo.dart';
 import '../demos/card_folder_demo.dart';
+import '../demos/casino/crash_balloon_demo.dart';
+import '../demos/casino/crash_demo.dart';
+import '../demos/casino/crash_tower_demo.dart';
 import '../demos/center_morph_modal_demo.dart';
 import '../demos/chat_app_demo.dart';
 import '../demos/checkbox_demo.dart';
@@ -194,6 +197,10 @@ Widget _popoverCombined(BuildContext context) =>
 
 Widget _predictionMarketCombined(BuildContext context) => _StackedDemos(
   builders: const [predictionMarketCardDemo, predictionMarketDemo],
+);
+
+Widget _crashCombined(BuildContext context) => const _StackedDemos(
+  builders: [crashDemo, crashBalloonDemo, crashTowerDemo],
 );
 
 class _StackedDemos extends StatelessWidget {
@@ -1059,6 +1066,16 @@ Widget _plinkoDemo(BuildContext context) => const PlinkoDemo();
 
 /// Casino games, in https://beui.dev/casino order.
 const List<ExploreEntry> kCasino = [
+  ExploreEntry(
+    title: 'Crash',
+    slug: 'crash',
+    section: ExploreSection.casino,
+    isNew: true,
+    blurb:
+        'A crash game in three designs: a paper plane, a balloon and a tower. Cash out before it ends.',
+    builder: _crashCombined,
+    sourceFile: 'example/lib/demos/casino/crash_demo.dart',
+  ),
   ExploreEntry(
     title: 'Mines',
     slug: 'mines',

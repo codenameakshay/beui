@@ -14,6 +14,14 @@ export 'src/tokens/motion.dart';
 // Default Lucide icon set (consumer-facing transitive dependency — see README).
 export 'src/tokens/icons.dart';
 
+// Casino games.
+export 'src/motion/casino/_game_parts.dart' show beuiCasinoFormatMultiplier;
+export 'src/motion/casino/crash.dart' show BeuiCrash;
+export 'src/motion/casino/crash_balloon.dart' show BeuiCrashBalloon;
+export 'src/motion/casino/crash_controller.dart'
+    show BeuiCrashReveal, beuiCrashPoint;
+export 'src/motion/casino/crash_tower.dart' show BeuiCrashTower;
+
 // Micro interactions.
 export 'src/motion/micro/confetti.dart' show BeuiConfetti;
 export 'src/motion/micro/click_burst.dart' show BeuiBurstOrigin, BeuiClickBurst;

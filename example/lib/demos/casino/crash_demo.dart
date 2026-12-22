@@ -1,6 +1,4 @@
-import 'package:beui/src/motion/casino/_game_parts.dart';
-import 'package:beui/src/motion/casino/crash.dart';
-import 'package:beui/src/theme/beui_colors.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiCrash].
