@@ -109,6 +109,7 @@ import '../demos/voice_orb_demo.dart';
 import '../demos/wallet_card_demo.dart';
 import '../demos/wheel_picker_demo.dart';
 import 'catalog_charts.dart';
+import 'catalog_sounds.dart';
 
 /// The top-level groups in the explorer, mirroring the site's sidebar.
 enum ExploreSection {
@@ -123,14 +124,25 @@ enum ExploreSection {
     'Charts',
     'charts',
     'Animated data visualizations with spring motion.',
+  ),
+  casino('Casino', 'casino', 'Animated games with fair, server-ready rounds.'),
+  microInteractions(
+    'Micro Interactions',
+    'micro-interactions',
+    'Small controls with one well-made moment each.',
+  ),
+  sounds(
+    'Sounds',
+    'sounds',
+    'Interface sounds, synthesized live. No audio files.',
   );
 
   const ExploreSection(this.title, this.slug, this.subtitle);
 
-  /// Display title ("Components" / "AI Agents" / "Blocks" / "Charts").
+  /// Display title, such as "AI Agents".
   final String title;
 
-  /// URL-ish slug used in breadcrumbs ("motion" / "agents" / "blocks" / "charts").
+  /// URL slug, matching the site's.
   final String slug;
 
   /// One-line subtitle shown under the index heading.
@@ -789,16 +801,6 @@ const List<ExploreEntry> kBlocks = [
     sourceFile: 'example/lib/demos/prediction_market_demo.dart',
   ),
   ExploreEntry(
-    title: 'Plinko',
-    slug: 'plinko',
-    section: ExploreSection.blocks,
-    isNew: true,
-    blurb:
-        'Responsive Plinko board with animated balls, peg flashes and payouts.',
-    builder: _plinkoDemo,
-    sourceFile: 'example/lib/demos/plinko_demo.dart',
-  ),
-  ExploreEntry(
     title: 'Card Dealer',
     slug: 'card-dealer',
     section: ExploreSection.blocks,
@@ -857,15 +859,6 @@ const List<ExploreEntry> kBlocks = [
     blurb:
         'Feedback popover with sentiment, a required message and a success state.',
     builder: feedbackWidgetDemo,
-  ),
-  ExploreEntry(
-    title: 'Mines',
-    slug: 'mines',
-    section: ExploreSection.blocks,
-    isNew: true,
-    blurb: 'Mines board with source-matched payout readouts and cash-out flow.',
-    builder: _minesDemo,
-    sourceFile: 'example/lib/demos/mines_demo.dart',
   ),
   ExploreEntry(
     title: '404 / Not Found',
@@ -1053,12 +1046,41 @@ Widget _minesDemo(BuildContext context) => const MinesDemo();
 
 Widget _plinkoDemo(BuildContext context) => const PlinkoDemo();
 
+/// Casino games, in https://beui.dev/casino order.
+const List<ExploreEntry> kCasino = [
+  ExploreEntry(
+    title: 'Mines',
+    slug: 'mines',
+    section: ExploreSection.casino,
+    isNew: true,
+    blurb: 'Mines board with source-matched payout readouts and cash-out flow.',
+    builder: _minesDemo,
+    sourceFile: 'example/lib/demos/mines_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Plinko',
+    slug: 'plinko',
+    section: ExploreSection.casino,
+    isNew: true,
+    blurb:
+        'Responsive Plinko board with animated balls, peg flashes and payouts.',
+    builder: _plinkoDemo,
+    sourceFile: 'example/lib/demos/plinko_demo.dart',
+  ),
+];
+
+/// Micro interactions, in https://beui.dev/micro-interactions order.
+const List<ExploreEntry> kMicroInteractions = [];
+
 /// All entries across every section, in display order.
-const List<ExploreEntry> kAllEntries = [
+final List<ExploreEntry> kAllEntries = [
   ...kComponents,
   ...kAgents,
   ...kBlocks,
   ...kCharts,
+  ...kCasino,
+  ...kMicroInteractions,
+  ...kSounds,
 ];
 
 /// The entries for [section].
@@ -1067,4 +1089,7 @@ List<ExploreEntry> entriesFor(ExploreSection section) => switch (section) {
   ExploreSection.agents => kAgents,
   ExploreSection.blocks => kBlocks,
   ExploreSection.charts => kCharts,
+  ExploreSection.casino => kCasino,
+  ExploreSection.microInteractions => kMicroInteractions,
+  ExploreSection.sounds => kSounds,
 };
