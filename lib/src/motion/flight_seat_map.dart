@@ -282,6 +282,7 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
   _Intro _intro = _Intro.waiting;
   Timer? _introTimer;
   final Map<String, FocusNode> _nodes = {};
+  final ValueNotifier<String?> _ringed = ValueNotifier<String?>(null);
   // Keeps the cabin and the passengers alive when the layout changes width.
   final GlobalKey _cabinKey = GlobalKey();
   final GlobalKey _passengersKey = GlobalKey();
@@ -311,6 +312,7 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
   @override
   void dispose() {
     _introTimer?.cancel();
+    _ringed.dispose();
     for (final node in _nodes.values) {
       node.dispose();
     }
@@ -492,7 +494,14 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
     if (at == null) return KeyEventResult.handled;
     final next = _stepSeat(_cabin.grid, at, key, ctrl) ?? at;
     setState(() => _cursor = next.id);
-    _nodeFor(next.id).requestFocus();
+    // Moving focus also scrolls the seat into view, as a browser does.
+    final back = next.rowIndex < at.rowIndex;
+    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+      _nodeFor(next.id),
+      alignmentPolicy: back
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+          : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
     return KeyEventResult.handled;
   }
 
@@ -630,8 +639,7 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
             child: SingleMotionBuilder(
               value: intro == _Intro.waiting ? _mountTilt + 20 : widget.tilt,
               motion: _cabinSettle,
-              child: floor,
-              builder: (context, angle, child) {
+              builder: (context, angle, _) {
                 // Plane-local → stage: the floor's tilt and fit about its
                 // bottom centre, its place in the stage, then the camera
                 // (perspective about the stage's bottom centre).
@@ -649,10 +657,27 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
                     Matrix4.translationValues(stageW / 2, stageH, 0) *
                     perspective *
                     Matrix4.translationValues(-stageW / 2, -stageH, 0);
-                return _PerspectivePlane(
-                  matrix: camera * place * plane,
-                  planeSize: Size(hullW, hullH),
-                  child: child!,
+                final matrix = (camera * place * plane) as Matrix4;
+                final size = Size(hullW, hullH);
+                return Stack(
+                  children: [
+                    RepaintBoundary(
+                      child: IgnorePointer(
+                        child: ExcludeSemantics(
+                          child: _PerspectivePlane(
+                            matrix: matrix,
+                            planeSize: size,
+                            child: floor.drawing,
+                          ),
+                        ),
+                      ),
+                    ),
+                    _PerspectivePlane(
+                      matrix: matrix,
+                      planeSize: size,
+                      child: floor.targets,
+                    ),
+                  ],
                 );
               },
             ),
@@ -730,8 +755,8 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
     );
   }
 
-  /// The cabin on its floor: aisle carpet, header and every row.
-  Widget _buildFloor({
+  /// The cabin on its floor, as a drawing and as the targets that lie over it.
+  ({Widget drawing, Widget targets}) _buildFloor({
     required _Palette pal,
     required BeuiSeatMapLayout layout,
     required List<_CabinRow> rows,
@@ -761,59 +786,81 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
       ],
     ];
 
-    final header = Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: spaced([
-          for (var i = 0; i < columns.length; i++)
-            if (columns[i].isNotEmpty)
-              SizedBox(
-                width: _seatW,
-                height: 16,
-                child: Center(
-                  child: Text(
-                    columns[i],
-                    style: micro.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: pal.mutedForeground,
-                    ),
-                  ),
-                ),
-              )
-            else
-              Semantics(
-                label: labels(i == firstAisle ? 'row' : 'aisleColumn'),
-                child: SizedBox(width: _aisleW, height: 16),
-              ),
-        ]),
-      ),
+    // The whole cabin is drawn on one canvas, with nothing in it that needs a
+    // layer of its own. An upright seatback is edge-on to the floor, and the
+    // engine drops a layer's drawing when it looks flat in that layer. So what
+    // makes layers (a tooltip's anchor) sits in [targets], over the drawing.
+    Widget rowOf(_CabinRow row, List<Widget> cells) => Padding(
+      padding: EdgeInsets.only(top: _rowTop(row)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: spaced(cells)),
     );
 
-    final rowWidgets = <Widget>[];
+    final headerStyle = micro.copyWith(
+      fontWeight: FontWeight.w600,
+      color: pal.mutedForeground,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final drawnRows = <Widget>[
+      SizedBox(
+        height: _headerH,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: spaced([
+            for (final letter in columns)
+              SizedBox(
+                width: letter.isEmpty ? _aisleW : _seatW,
+                height: 16,
+                child: Center(child: Text(letter, style: headerStyle)),
+              ),
+          ]),
+        ),
+      ),
+    ];
+    final targetRows = <Widget>[
+      SizedBox(
+        height: _headerH,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: spaced([
+            for (var i = 0; i < columns.length; i++)
+              Semantics(
+                label: columns[i].isNotEmpty
+                    ? columns[i]
+                    : labels(i == firstAisle ? 'row' : 'aisleColumn'),
+                child: SizedBox(
+                  width: columns[i].isEmpty ? _aisleW : _seatW,
+                  height: 16,
+                ),
+              ),
+          ]),
+        ),
+      ),
+    ];
+
     for (final row in rows) {
       final top = _rowTop(row);
-      final cells = <Widget>[];
+      final drawn = <Widget>[];
+      final targets = <Widget>[];
       for (var i = 0; i < row.seats.length; i++) {
         final seat = row.seats[i];
         if (seat == null) {
-          cells.add(
-            i == firstAisle
+          const blank = SizedBox(width: _aisleW, height: _seatD);
+          final numbered = i == firstAisle;
+          drawn.add(
+            numbered
                 ? SizedBox(
                     width: _aisleW,
                     height: _seatD,
                     child: Center(
-                      child: Text(
-                        '${row.row}',
-                        style: micro.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: pal.mutedForeground,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
+                      child: Text('${row.row}', style: headerStyle),
                     ),
                   )
-                : const SizedBox(width: _aisleW, height: _seatD),
+                : blank,
+          );
+          targets.add(
+            numbered ? Semantics(label: '${row.row}', child: blank) : blank,
           );
           continue;
         }
@@ -823,61 +870,56 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
             : holder != null
             ? (holder.id == active?.id ? _SeatState.mine : _SeatState.other)
             : _SeatState.available;
-        final introDelay = intro == _Intro.running
-            ? i * 0.015 + seat.rowIndex * _introStep
-            : null;
-        cells.add(
-          Semantics(
-            selected: holder != null,
-            child: ExcludeFocusTraversal(
-              excluding: seat.id != tabStop,
-              child: SizedBox(
-                width: _seatW,
-                height: _seatD,
-                child: BeuiTooltip(
-                  sideOffset: 14,
-                  arrow: true,
-                  content: _seatTip(
-                    seat: seat,
-                    state: state,
-                    holder: holder,
-                    labels: labels,
-                    pal: pal,
-                  ),
-                  child: BeuiPressTarget(
-                    label: seatName(seat),
-                    focusNode: _nodeFor(seat.id),
-                    onActivate: (_) => _onSeatPressed(seat),
-                    builder: (context, press) => _SeatVisual(
-                      seat: seat,
-                      pal: pal,
-                      state: state,
-                      holder: holder == null ? null : _initials(holder.name),
-                      risen: risen,
-                      introDelay: introDelay,
-                      reduce: reduce,
-                      focusVisible: press.focusVisible,
-                    ),
-                  ),
-                ),
+        drawn.add(
+          ValueListenableBuilder<String?>(
+            valueListenable: _ringed,
+            builder: (context, ringed, _) => _SeatVisual(
+              seat: seat,
+              pal: pal,
+              state: state,
+              holder: holder == null ? null : _initials(holder.name),
+              risen: risen,
+              introDelay: intro == _Intro.running
+                  ? i * 0.015 + seat.rowIndex * _introStep
+                  : null,
+              reduce: reduce,
+              focusVisible: ringed == seat.id,
+            ),
+          ),
+        );
+        targets.add(
+          ExcludeFocusTraversal(
+            excluding: seat.id != tabStop,
+            child: BeuiTooltip(
+              sideOffset: 14,
+              arrow: true,
+              content: _seatTip(
+                seat: seat,
+                state: state,
+                holder: holder,
+                labels: labels,
+                pal: pal,
+              ),
+              child: BeuiPressTarget(
+                label: seatName(seat),
+                selected: holder != null,
+                refuses: state == _SeatState.taken,
+                focusNode: _nodeFor(seat.id),
+                onActivate: (_) => _onSeatPressed(seat),
+                builder: (context, press) {
+                  _ringSeat(seat.id, press.focusVisible);
+                  return const SizedBox(width: _seatW, height: _seatD);
+                },
               ),
             ),
           ),
         );
       }
-      final rowLine = Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: spaced(cells),
-      );
-      rowWidgets.add(
+      drawnRows.add(
         Stack(
           clipBehavior: Clip.none,
           children: [
-            Padding(
-              padding: EdgeInsets.only(top: top),
-              child: rowLine,
-            ),
+            rowOf(row, drawn),
             if (row.exit) ...[
               Positioned(
                 left: -20,
@@ -897,11 +939,15 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
           ],
         ),
       );
+      targetRows.add(rowOf(row, targets));
     }
 
-    final grid = SizedBox(
-      width: gridW,
-      height: gridH,
+    final targets = Padding(
+      // Past the hull's border and floor margin.
+      padding: const EdgeInsets.symmetric(
+        horizontal: _pad + 1,
+        vertical: _padBlock + 1,
+      ),
       child: Semantics(
         container: true,
         label: labels('map'),
@@ -909,29 +955,39 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
         child: Focus(
           canRequestFocus: false,
           onKeyEvent: _onGridKey,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              // Carpet down the aisle, under the rows.
-              Positioned(
-                left: carpetLeft,
-                top: 0,
-                bottom: 0,
-                width: _aisleW,
-                child: ColoredBox(color: pal.floor),
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [header, ...rowWidgets],
-              ),
-            ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: targetRows,
           ),
         ),
       ),
     );
 
-    return SizedBox(
+    final grid = SizedBox(
+      width: gridW,
+      height: gridH,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // Carpet down the aisle, under the rows.
+          Positioned(
+            left: carpetLeft,
+            top: 0,
+            bottom: 0,
+            width: _aisleW,
+            child: ColoredBox(color: pal.floor),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: drawnRows,
+          ),
+        ],
+      ),
+    );
+
+    final drawing = SizedBox(
       width: hullW,
       height: hullH,
       child: Stack(
@@ -945,17 +1001,11 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
             bottom: 96,
             child: Transform(
               transform: Matrix4.translationValues(0, 0, -70),
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: beuiBlurSigma(10),
-                  sigmaY: beuiBlurSigma(10),
-                  tileMode: TileMode.decal,
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: pal.foreground.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(9999),
-                  ),
+              child: CustomPaint(
+                painter: _SoftBoxPainter(
+                  color: pal.foreground.withValues(alpha: 0.15),
+                  sigma: beuiBlurSigma(10),
+                  radius: double.infinity,
                 ),
               ),
             ),
@@ -978,6 +1028,22 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
         ],
       ),
     );
+    return (drawing: drawing, targets: targets);
+  }
+
+  /// The seat that shows the focus ring. Set while the targets build, so it
+  /// waits for the frame to end.
+  void _ringSeat(String id, bool ringed) {
+    if (ringed ? _ringed.value == id : _ringed.value != id) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ringed) {
+        _ringed.value = id;
+      } else if (_ringed.value == id) {
+        _ringed.value = null;
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Widget _seatTip({
@@ -1095,24 +1161,26 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
 
       Widget body() => Row(
         children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: _colorEase,
-            width: 28,
-            height: 28,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: highlighted ? pal.primary : pal.muted,
-            ),
-            child: Text(
-              _initials(p.name),
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: highlighted
-                    ? pal.primaryForeground
-                    : pal.mutedForeground,
+          ExcludeSemantics(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: _colorEase,
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: highlighted ? pal.primary : pal.muted,
+              ),
+              child: Text(
+                _initials(p.name),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: highlighted
+                      ? pal.primaryForeground
+                      : pal.mutedForeground,
+                ),
               ),
             ),
           ),
@@ -1137,7 +1205,9 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
               ],
             ),
           ),
+          if (seat != null) const SizedBox(width: 10),
           MicroSwitch(
+            key: const ValueKey('seat'),
             id: seat?.id ?? '',
             enter: reduce
                 ? _reducedFade
@@ -1153,35 +1223,37 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
         children: [
           Expanded(
             child: switcher
-                ? Semantics(
+                ? BeuiPressTarget(
                     toggled: isActive,
-                    child: BeuiPressTarget(
-                      label: '${p.name}, $subtitle',
-                      onActivate: (_) => _switchTo(p),
-                      builder: (context, press) => Stack(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(left: 12, right: 4),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: body(),
-                            ),
+                    label: [
+                      p.name,
+                      subtitle,
+                      if (seat != null) ...[seat.id, labels.money(seat.price)],
+                    ].join(', '),
+                    onActivate: (_) => _switchTo(p),
+                    builder: (context, press) => Stack(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(left: 12, right: 4),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: body(),
                           ),
-                          if (press.focusVisible)
-                            Positioned.fill(
-                              child: IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: pal.focusRing,
-                                      width: 2,
-                                    ),
+                        ),
+                        if (press.focusVisible)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: pal.focusRing,
+                                    width: 2,
                                   ),
                                 ),
                               ),
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
                   )
                 : Padding(
@@ -1203,10 +1275,14 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
                   onActivate: (_) => _clearSeat(p),
                   builder: (context, press) => Stack(
                     children: [
-                      Container(
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        curve: _colorEase,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: press.hovered ? pal.muted : null,
+                          color: press.hovered
+                              ? pal.muted
+                              : pal.muted.withValues(alpha: 0),
                         ),
                         alignment: Alignment.center,
                         child: Icon(
@@ -1240,9 +1316,11 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
       );
 
       rows.add(
-        DecoratedBox(
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: _colorEase,
           decoration: BoxDecoration(
-            color: highlighted ? pal.primary.withValues(alpha: 0.06) : null,
+            color: pal.primary.withValues(alpha: highlighted ? 0.06 : 0),
             border: i > 0 ? Border(top: BorderSide(color: pal.border)) : null,
           ),
           // The source's `h-14` is fixed. Here it is a floor, so a row grows
@@ -1329,9 +1407,10 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
         ),
         Text(
           labels.money(seat.price),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
-            fontFeatures: [FontFeature.tabularFigures()],
+            color: _Palette(BeuiColors.resolve(context)).mutedForeground,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],

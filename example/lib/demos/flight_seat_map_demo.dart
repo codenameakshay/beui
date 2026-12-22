@@ -1,5 +1,4 @@
-// ignore: implementation_imports
-import 'package:beui/src/motion/flight_seat_map.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiFlightSeatMap], mirroring `flight-seat-map.preview.tsx`:

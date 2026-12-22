@@ -91,17 +91,11 @@ class _SeatVisual extends StatelessWidget {
             right: 2,
             top: 6,
             bottom: -3,
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: beuiBlurSigma(3),
-                sigmaY: beuiBlurSigma(3),
-                tileMode: TileMode.decal,
-              ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: const Color(0x4D000000),
-                  borderRadius: BorderRadius.circular(10),
-                ),
+            child: CustomPaint(
+              painter: _SoftBoxPainter(
+                color: const Color(0x4D000000),
+                sigma: beuiBlurSigma(3),
+                radius: 10,
               ),
             ),
           ),
@@ -249,20 +243,49 @@ class _SeatRing extends StatelessWidget {
       tween: Tween<double>(begin: 0, end: 1),
       duration: const Duration(milliseconds: 700),
       curve: beuiEaseOut,
-      builder: (context, t, _) => Opacity(
-        opacity: 0.9 * (1 - t),
-        child: Transform.scale(
-          scale: 0.7 + 1.2 * t,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: color, width: 2),
+      builder: (context, t, _) => Transform.scale(
+        scale: 0.7 + 1.2 * t,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: color.withValues(alpha: color.a * 0.9 * (1 - t)),
+              width: 2,
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// A blurred box, for `filter: blur()` on a plain shape. It blurs as it paints,
+/// so it needs no layer.
+class _SoftBoxPainter extends CustomPainter {
+  const _SoftBoxPainter({
+    required this.color,
+    required this.sigma,
+    required this.radius,
+  });
+
+  final Color color;
+  final double sigma;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final corner = math.min(radius, size.shortestSide / 2);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(corner)),
+      Paint()
+        ..color = color
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SoftBoxPainter old) =>
+      old.color != color || old.sigma != sigma || old.radius != radius;
 }
 
 /// A raised armrest: a padded top with a darker cap at the front.
@@ -415,30 +438,39 @@ class _SeatBackPainter extends CustomPainter {
   static const double _h = _backH;
   static const double _mid = _w / 2;
 
-  // The source's path data, filled in for the seatback's dimensions.
-  static final String _backrest =
-      'M3.5 $_h L2 13 C2 4.5 7.5 1 15 1 L${_w - 15} 1 '
-      'C${_w - 7.5} 1 ${_w - 2} 4.5 ${_w - 2} 13 L${_w - 3.5} $_h Z';
-  static final String _shell =
-      'M6 $_h L5 18 C5 14.5 7.5 13 11 13 L${_w - 11} 13 '
-      'C${_w - 7.5} 13 ${_w - 5} 14.5 ${_w - 5} 18 L${_w - 6} $_h Z';
-  static final String _headrest =
-      'M${_mid - 19} 4.5 C${_mid - 19} 2.8 ${_mid - 17.5} 2 ${_mid - 15} 2 '
-      'L${_mid + 15} 2 C${_mid + 17.5} 2 ${_mid + 19} 2.8 ${_mid + 19} 4.5 '
-      'L${_mid + 19} 9.5 C${_mid + 19} 11.5 ${_mid + 17.5} 12 ${_mid + 15.5} 11.5 '
-      'L${_mid + 12} 10.5 L${_mid - 12} 10.5 L${_mid - 15.5} 11.5 '
-      'C${_mid - 17.5} 12 ${_mid - 19} 11.5 ${_mid - 19} 9.5 Z';
-  static final String _sheen =
-      'M4.5 12 C4.5 5.5 9 3 15 3 L${_w - 15} 3 C${_w - 9} 3 ${_w - 4.5} 5.5 ${_w - 4.5} 12';
-  static final String _shellLip =
-      'M5.5 16.5 C5.5 14.5 8 13.5 11 13.5 L${_w - 11} 13.5 '
-      'C${_w - 8} 13.5 ${_w - 5.5} 14.5 ${_w - 5.5} 16.5';
-  static final String _glare =
-      'M${_mid - 6} 27.2 L${_mid + 1.5} 17.8 L${_mid + 4.5} 17.8 L${_mid - 3} 27.2 Z';
-  static final String _pocketFront =
-      'M${_mid - 15} ${_h - 4.5} Q$_mid ${_h - 2.5} ${_mid + 15} ${_h - 4.5}';
-  static final String _pocketBack =
-      'M${_mid - 15} ${_h - 3.5} Q$_mid ${_h - 1.5} ${_mid + 15} ${_h - 3.5}';
+  // The source's path data, filled in for the seatback's
+  // dimensions and parsed once for every seat.
+  static final Path _backrest = beuiSvgPath(
+    'M3.5 $_h L2 13 C2 4.5 7.5 1 15 1 L${_w - 15} 1 '
+    'C${_w - 7.5} 1 ${_w - 2} 4.5 ${_w - 2} 13 L${_w - 3.5} $_h Z',
+  );
+  static final Path _shell = beuiSvgPath(
+    'M6 $_h L5 18 C5 14.5 7.5 13 11 13 L${_w - 11} 13 '
+    'C${_w - 7.5} 13 ${_w - 5} 14.5 ${_w - 5} 18 L${_w - 6} $_h Z',
+  );
+  static final Path _headrest = beuiSvgPath(
+    'M${_mid - 19} 4.5 C${_mid - 19} 2.8 ${_mid - 17.5} 2 ${_mid - 15} 2 '
+    'L${_mid + 15} 2 C${_mid + 17.5} 2 ${_mid + 19} 2.8 ${_mid + 19} 4.5 '
+    'L${_mid + 19} 9.5 C${_mid + 19} 11.5 ${_mid + 17.5} 12 ${_mid + 15.5} 11.5 '
+    'L${_mid + 12} 10.5 L${_mid - 12} 10.5 L${_mid - 15.5} 11.5 '
+    'C${_mid - 17.5} 12 ${_mid - 19} 11.5 ${_mid - 19} 9.5 Z',
+  );
+  static final Path _sheen = beuiSvgPath(
+    'M4.5 12 C4.5 5.5 9 3 15 3 L${_w - 15} 3 C${_w - 9} 3 ${_w - 4.5} 5.5 ${_w - 4.5} 12',
+  );
+  static final Path _shellLip = beuiSvgPath(
+    'M5.5 16.5 C5.5 14.5 8 13.5 11 13.5 L${_w - 11} 13.5 '
+    'C${_w - 8} 13.5 ${_w - 5.5} 14.5 ${_w - 5.5} 16.5',
+  );
+  static final Path _glare = beuiSvgPath(
+    'M${_mid - 6} 27.2 L${_mid + 1.5} 17.8 L${_mid + 4.5} 17.8 L${_mid - 3} 27.2 Z',
+  );
+  static final Path _pocketFront = beuiSvgPath(
+    'M${_mid - 15} ${_h - 4.5} Q$_mid ${_h - 2.5} ${_mid + 15} ${_h - 4.5}',
+  );
+  static final Path _pocketBack = beuiSvgPath(
+    'M${_mid - 15} ${_h - 3.5} Q$_mid ${_h - 1.5} ${_mid + 15} ${_h - 3.5}',
+  );
 
   Shader _vertical(Rect bounds, List<Color> colors, List<double> stops) =>
       LinearGradient(
@@ -470,7 +502,7 @@ class _SeatBackPainter extends CustomPainter {
       ..color = c;
 
     // Upholstered backrest: the fabric gradient, then its side shading.
-    final backPath = beuiSvgPath(_backrest);
+    final backPath = _backrest;
     final backBounds = backPath.getBounds();
     canvas.drawPath(
       backPath,
@@ -485,17 +517,11 @@ class _SeatBackPainter extends CustomPainter {
     whiteFill.shader = null;
 
     // Light catching the top of the backrest.
-    canvas.drawPath(
-      beuiSvgPath(_sheen),
-      stroke(_white.withValues(alpha: 0.4), 1),
-    );
+    canvas.drawPath(_sheen, stroke(_white.withValues(alpha: 0.4), 1));
 
     // Headrest, its stitched edge and its cover.
-    canvas.drawPath(beuiSvgPath(_headrest), fill(_mix(fabric, 0.88, _white)));
-    canvas.drawPath(
-      beuiSvgPath(_headrest),
-      stroke(_black.withValues(alpha: 0.18), 0.75),
-    );
+    canvas.drawPath(_headrest, fill(_mix(fabric, 0.88, _white)));
+    canvas.drawPath(_headrest, stroke(_black.withValues(alpha: 0.18), 0.75));
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(_mid - 11, 3.4, 22, 6),
@@ -505,7 +531,7 @@ class _SeatBackPainter extends CustomPainter {
     );
 
     // Moulded shell with a lip along its top.
-    final shellPath = beuiSvgPath(_shell);
+    final shellPath = _shell;
     final shellBounds = shellPath.getBounds();
     canvas.drawPath(
       shellPath,
@@ -518,10 +544,7 @@ class _SeatBackPainter extends CustomPainter {
     );
     canvas.drawPath(shellPath, whiteFill..shader = _sides(shellBounds));
     whiteFill.shader = null;
-    canvas.drawPath(
-      beuiSvgPath(_shellLip),
-      stroke(_white.withValues(alpha: 0.3), 1),
-    );
+    canvas.drawPath(_shellLip, stroke(_white.withValues(alpha: 0.3), 1));
 
     // Screen in its bezel: dark with a glare, or lit for the seat you picked.
     canvas.drawRRect(
@@ -561,10 +584,7 @@ class _SeatBackPainter extends CustomPainter {
         ),
         fill(_screenBlank),
       );
-      canvas.drawPath(
-        beuiSvgPath(_glare),
-        fill(_white.withValues(alpha: 0.09)),
-      );
+      canvas.drawPath(_glare, fill(_white.withValues(alpha: 0.09)));
     }
 
     // Stowed tray table and its latch.
@@ -591,14 +611,8 @@ class _SeatBackPainter extends CustomPainter {
     );
 
     // Seat pocket.
-    canvas.drawPath(
-      beuiSvgPath(_pocketFront),
-      stroke(_black.withValues(alpha: 0.28), 0.9),
-    );
-    canvas.drawPath(
-      beuiSvgPath(_pocketBack),
-      stroke(_white.withValues(alpha: 0.18), 0.75),
-    );
+    canvas.drawPath(_pocketFront, stroke(_black.withValues(alpha: 0.28), 0.9));
+    canvas.drawPath(_pocketBack, stroke(_white.withValues(alpha: 0.18), 0.75));
   }
 
   @override
@@ -699,15 +713,18 @@ class _HolderBadge extends StatelessWidget {
   Widget _face(double progress, {required bool leaving}) {
     final text = initials;
     if (text == null) return const SizedBox.square(dimension: _head);
+    // Faded by its colours: an Opacity would put the head in its own layer.
+    final shown = reduce ? progress.clamp(0.0, 1.0) : 1.0;
+    Color fade(Color color) => color.withValues(alpha: color.a * shown);
     final badge = Container(
       width: _head,
       height: _head,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: mine ? pal.background : pal.primary,
+        color: fade(mine ? pal.background : pal.primary),
         boxShadow: mine
-            ? [BoxShadow(color: pal.primary, spreadRadius: 2)]
+            ? [BoxShadow(color: fade(pal.primary), spreadRadius: 2)]
             : const [],
       ),
       child: Text(
@@ -716,11 +733,11 @@ class _HolderBadge extends StatelessWidget {
           fontSize: 9,
           fontWeight: FontWeight.w700,
           height: 1,
-          color: mine ? pal.primary : pal.primaryForeground,
+          color: fade(mine ? pal.primary : pal.primaryForeground),
         ),
       ),
     );
-    if (reduce) return Opacity(opacity: progress.clamp(0.0, 1.0), child: badge);
+    if (reduce) return badge;
     return Transform.translate(
       offset: Offset(0, (1 - progress) * (_head + 4)),
       child: badge,

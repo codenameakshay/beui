@@ -25,7 +25,10 @@ class BeuiPressTarget extends StatefulWidget {
     required this.builder,
     this.enabled = true,
     this.available = true,
+    this.refuses = false,
     this.expanded,
+    this.toggled,
+    this.selected,
     this.focusNode,
     this.pressScale = 1,
     this.ringRadius,
@@ -47,6 +50,16 @@ class BeuiPressTarget extends StatefulWidget {
 
   /// False blocks it for now, such as while busy. It keeps focus and its look.
   final bool available;
+
+  /// Reads as unavailable and shows a forbidden cursor, but [onActivate] still
+  /// runs, so the widget can answer the press: `aria-disabled` in the source.
+  final bool refuses;
+
+  /// Whether a toggle is on, or null for a button that is not one.
+  final bool? toggled;
+
+  /// Whether it is the chosen one of a set, or null.
+  final bool? selected;
 
   /// Whether what it opens is open, or null for a plain button.
   final bool? expanded;
@@ -128,7 +141,9 @@ class _BeuiPressTargetState extends State<BeuiPressTarget> {
         child: FocusableActionDetector(
           enabled: widget.enabled,
           focusNode: widget.focusNode,
-          mouseCursor: _live
+          mouseCursor: widget.refuses
+              ? SystemMouseCursors.forbidden
+              : _live
               ? SystemMouseCursors.click
               : SystemMouseCursors.basic,
           shortcuts: const <ShortcutActivator, Intent>{
@@ -152,7 +167,9 @@ class _BeuiPressTargetState extends State<BeuiPressTarget> {
           child: Semantics(
             container: true,
             button: true,
-            enabled: _live,
+            enabled: _live && !widget.refuses,
+            toggled: widget.toggled,
+            selected: widget.selected,
             expanded: widget.expanded,
             label: widget.label,
             onTap: _live ? () => _activate(true) : null,

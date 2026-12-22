@@ -5,6 +5,7 @@
 // site's sidebar, wired to the Flutter demo builders.
 import 'package:flutter/widgets.dart';
 
+import '../demos/flight_seat_map_demo.dart';
 import '../demos/bookshelf_demo.dart';
 import '../demos/context_meter_demo.dart';
 import '../demos/split_flap_demo.dart';
@@ -733,6 +734,15 @@ const List<ExploreEntry> kBlocks = [
     isNew: true,
     blurb: 'Actions bud off a round button like drops of liquid.',
     builder: liquidActionMenuDemo,
+  ),
+  ExploreEntry(
+    title: 'Flight Seat Map',
+    slug: 'flight-seat-map',
+    section: ExploreSection.blocks,
+    isNew: true,
+    blurb:
+        "A 3D aircraft cabin where each passenger's head pops up over the seat they pick.",
+    builder: flightSeatMapDemo,
   ),
   ExploreEntry(
     title: 'Swipe Deck',

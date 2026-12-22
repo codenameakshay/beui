@@ -248,6 +248,15 @@ export 'src/motion/smooth_scroll.dart'
         beuiEaseScroll;
 export 'src/motion/split_flap.dart'
     show BeuiSplitFlap, BeuiSplitFlapAlign, beuiSplitFlapCharacters;
+export 'src/motion/flight_seat_map.dart'
+    show
+        BeuiFlightSeatMap,
+        BeuiSeatMapLayout,
+        BeuiSeatPassenger,
+        BeuiSeatSection,
+        BeuiSeatSelection,
+        BeuiSeatType,
+        beuiFlightSeatMapMessages;
 export 'src/motion/liquid_action_menu.dart'
     show
         BeuiLiquidActionAlign,

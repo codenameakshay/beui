@@ -1,6 +1,9 @@
+import 'dart:ui' show Tristate;
+
 import 'package:beui/src/motion/_press_target.dart';
 import 'package:beui/src/motion/flight_seat_map.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -588,4 +591,106 @@ void main() {
     expect(tester.takeException(), isNull);
     semantics.dispose();
   });
+
+  _widgetTest('screen readers hear the seat, the price and what is taken', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      beuiTestApp(_map(defaultValue: const {'p1': '3B'}), width: 900),
+    );
+    await _run(tester, 1500);
+    expect(_spoken('Maya Chen, Middle, Extra legroom, 3B, \$39'), isTrue);
+    final active = find.semantics
+        .byLabel(RegExp('^Leo Park'))
+        .evaluate()
+        .single
+        .getSemanticsData();
+    expect(active.flagsCollection.isToggled, Tristate.isTrue);
+    final taken = find.semantics
+        .byLabel(RegExp('^Seat 1A'))
+        .evaluate()
+        .single
+        .getSemanticsData();
+    expect(taken.flagsCollection.isEnabled, Tristate.isFalse);
+    final picked = find.semantics
+        .byLabel(RegExp('^Seat 3B'))
+        .evaluate()
+        .single
+        .getSemanticsData();
+    expect(picked.flagsCollection.isSelected, Tristate.isTrue);
+    expect(picked.flagsCollection.isEnabled, Tristate.isTrue);
+    handle.dispose();
+  });
+
+  testWidgets('arrow keys scroll the page to the seat they reach', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      beuiTestApp(
+        SingleChildScrollView(controller: scroll, child: _map()),
+        width: 360,
+        reduce: true,
+      ),
+    );
+    await tester.pump();
+    final seat = find.byWidgetPredicate(
+      (w) => w is BeuiPressTarget && w.label.startsWith('Seat 1B,'),
+    );
+    tester.widget<BeuiPressTarget>(seat).focusNode!.requestFocus();
+    await tester.pump();
+    expect(scroll.offset, 0);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await _run(tester, 100);
+    expect(_focused(), 'seat 12F');
+    expect(scroll.offset, greaterThan(0));
+    final last = find.byWidgetPredicate(
+      (w) => w is BeuiPressTarget && w.label.startsWith('Seat 12F,'),
+    );
+    expect(tester.getRect(last).bottom, lessThanOrEqualTo(361));
+  });
+
+  // An upright seatback is edge-on to the floor. In a layer of its own the
+  // engine sees no height and drops it, so the drawing must not make layers.
+  for (final reduce in [false, true]) {
+    _widgetTest('the cabin is drawn without layers (reduce: $reduce)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          _map(defaultValue: const {'p1': '3B'}),
+          width: 900,
+          reduce: reduce,
+        ),
+      );
+      final drawing = find
+          .descendant(
+            of: find.byType(BeuiFlightSeatMap),
+            matching: find.byType(RepaintBoundary),
+          )
+          .first;
+      void expectFlat() => expect(
+        tester
+            .renderObject<RenderRepaintBoundary>(drawing)
+            .child!
+            .needsCompositing,
+        isFalse,
+      );
+      expectFlat();
+      await _run(tester, 1500);
+      expectFlat();
+      await _tapSeat(tester, '6A');
+      expectFlat();
+      await tester.tap(find.text('Maya Chen'));
+      await _run(tester, 1500);
+      expectFlat();
+    });
+  }
 }
