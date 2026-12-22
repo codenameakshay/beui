@@ -109,6 +109,7 @@ import '../demos/voice_orb_demo.dart';
 import '../demos/wallet_card_demo.dart';
 import '../demos/wheel_picker_demo.dart';
 import 'catalog_charts.dart';
+import 'catalog_micro.dart';
 import 'catalog_sounds.dart';
 
 /// The top-level groups in the explorer, mirroring the site's sidebar.
@@ -1068,9 +1069,6 @@ const List<ExploreEntry> kCasino = [
     sourceFile: 'example/lib/demos/plinko_demo.dart',
   ),
 ];
-
-/// Micro interactions, in https://beui.dev/micro-interactions order.
-const List<ExploreEntry> kMicroInteractions = [];
 
 /// All entries across every section, in display order.
 final List<ExploreEntry> kAllEntries = [

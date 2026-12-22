@@ -14,6 +14,18 @@ export 'src/tokens/motion.dart';
 // Default Lucide icon set (consumer-facing transitive dependency — see README).
 export 'src/tokens/icons.dart';
 
+// Micro interactions.
+export 'src/motion/micro/like_button.dart' show BeuiLikeButton;
+export 'src/motion/micro/bookmark_button.dart' show BeuiBookmarkButton;
+export 'src/motion/micro/upvote_button.dart'
+    show BeuiUpvoteButton, BeuiUpvoteOrientation;
+export 'src/motion/micro/copy_button.dart' show BeuiCopyButton;
+export 'src/motion/micro/follow_button.dart' show BeuiFollowButton;
+export 'src/motion/micro/star_rating.dart' show BeuiStarRating;
+export 'src/motion/micro/add_to_cart.dart' show BeuiAddToCart;
+export 'src/motion/micro/delete_button.dart' show BeuiDeleteButton;
+export 'src/motion/micro/download_button.dart' show BeuiDownloadButton;
+
 // Interface sounds and translations.
 export 'src/sound/sound_engine.dart';
 export 'src/sound/sound_output.dart' show BeuiSoundOutput, BeuiSpeakerOutput;
