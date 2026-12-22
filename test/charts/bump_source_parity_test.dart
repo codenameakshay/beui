@@ -69,13 +69,16 @@ void main() {
       final studio = tester.getRect(legend('studio'));
       final canvas = tester.getRect(legend('canvas'));
       final orbit = tester.getRect(legend('orbit'));
-      expect(studio.size, const Size(184, 36));
+      // Upstream bump-chart/legend.tsx: "rounded-full px-3" (was rounded-md px-2)
+      // and rank text "text-[11px]" (was text-[10px]). The item keeps its grid
+      // column width; the 11px rank text makes it 1px taller here.
+      expect(studio.size, const Size(184, 37));
       expect(canvas.left - studio.right, 20);
       expect(orbit.top - studio.bottom, 4);
       expect(find.text('↑3'), findsOneWidget);
       expect(find.text('↓1'), findsOneWidget);
       expect(find.text('↓2'), findsOneWidget);
-      expect(find.text('—'), findsNWidgets(2));
+      expect(find.text('–'), findsNWidgets(2));
       expect(
         studio.top - tester.getBottomLeft(find.byType(BeuiBumpPlot)).dy,
         20,
@@ -266,7 +269,7 @@ void main() {
         ),
       );
       expect(find.text('No rankings yet'), findsOneWidget);
-      expect(find.text('—'), findsNWidgets(2));
+      expect(find.text('–'), findsNWidgets(2));
       expect(dot('x', 0), findsNothing);
     },
   );

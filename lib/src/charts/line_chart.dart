@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/_engine.dart'
     show CurvedMotion, SingleMotionController, SpringMotion;
 import '../motion/tooltip.dart'
@@ -18,6 +19,14 @@ import '../motion/_scroll_geometry.dart';
 import '_shared.dart';
 import '_xy.dart';
 import '_xy_parts.dart';
+
+/// English defaults for [BeuiLineChart] (the source's `lineChart` namespace).
+const _lineChartMessages = <String, String>{
+  'label': 'Line chart',
+  'loading': 'Loading data',
+  'loadingStatus': 'Loading',
+  'inspect': '{label}: inspect values',
+};
 
 // why: the tooltip trails the inspected sample more softly than mark geometry.
 const _lineTooltipFollow = SpringMotion(
@@ -172,6 +181,8 @@ class BeuiLineChartModel {
     required this.label,
     required this.loading,
     required this.loadingLabel,
+    required this.t,
+    required this.xy,
     required this.formatValue,
     required this.formatTick,
     required this.highlightedSeries,
@@ -230,6 +241,12 @@ class BeuiLineChartModel {
 
   /// Loading placeholder text.
   final String loadingLabel;
+
+  /// The chart's own strings (`lineChart`).
+  final BeuiTranslator t;
+
+  /// The shared XY strings (`xyChart`), used by the legend and readouts.
+  final BeuiTranslator xy;
 
   /// Value formatter.
   final String Function(num value) formatValue;
@@ -297,9 +314,10 @@ class BeuiLineChart extends StatefulWidget {
     this.controlledHiddenSeries = false,
     this.formatValue,
     this.formatTick,
-    this.label = 'Line chart',
+    this.label,
     this.status = BeuiLineChartStatus.ready,
-    this.loadingLabel = 'Loading data',
+    this.loadingLabel,
+    this.labels,
     this.child,
   });
 
@@ -348,14 +366,20 @@ class BeuiLineChart extends StatefulWidget {
   /// Tick formatter. Defaults to compact notation with one decimal.
   final String Function(num value)? formatTick;
 
-  /// Accessible name for the chart and inspection control.
-  final String label;
+  /// Accessible name for the chart and inspection control. Defaults to
+  /// "Line chart".
+  final String? label;
 
   /// Ready chart or loading placeholder.
   final BeuiLineChartStatus status;
 
   /// Placeholder label. An empty value leaves only a screen-reader loading label.
-  final String loadingLabel;
+  /// Defaults to "Loading data".
+  final String? loadingLabel;
+
+  /// Overrides built-in strings, keyed by the `lineChart` and `xyChart`
+  /// message names. Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Custom composition; defaults to plot + tooltip + multi-series legend.
   final Widget? child;
@@ -469,6 +493,18 @@ class _BeuiLineChartState extends State<BeuiLineChart> {
         : null;
     final activeIndex = active == null ? -1 : data.categories.indexOf(active);
     final loading = widget.status == BeuiLineChartStatus.loading;
+    final t = BeuiTranslator.of(
+      context,
+      'lineChart',
+      _lineChartMessages,
+      widget.labels,
+    );
+    final xy = BeuiTranslator.of(
+      context,
+      'xyChart',
+      beuiXYChartMessages,
+      widget.labels,
+    );
     final model = BeuiLineChartModel._(
       rows: data.rows,
       categories: data.categories,
@@ -481,9 +517,11 @@ class _BeuiLineChartState extends State<BeuiLineChart> {
       variant: widget.variant,
       curve: widget.curve,
       domain: resolvedDomain,
-      label: widget.label,
+      label: widget.label ?? t('label'),
       loading: loading,
-      loadingLabel: widget.loadingLabel,
+      loadingLabel: widget.loadingLabel ?? t('loading'),
+      t: t,
+      xy: xy,
       formatValue:
           widget.formatValue ??
           (value) => beuiChartFormatNumber(value, maximumFractionDigits: 2),
@@ -520,7 +558,7 @@ class _BeuiLineChartState extends State<BeuiLineChart> {
       model: model,
       child: Semantics(
         container: true,
-        label: widget.label,
+        label: model.label,
         liveRegion: loading,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -539,6 +577,7 @@ class _BeuiLineChartState extends State<BeuiLineChart> {
                 rows: data.rows,
                 categories: data.categories,
                 formatValue: model.formatValue,
+                t: model.xy,
               ),
           ],
         ),
@@ -638,7 +677,7 @@ class _BeuiLineChartPlotState extends State<BeuiLineChartPlot>
             height: widget.height,
             child: Center(
               child: Text(
-                'No data',
+                model.xy('noData'),
                 style: TextStyle(fontSize: 14, color: colors.mutedForeground),
               ),
             ),
@@ -748,7 +787,7 @@ class _BeuiLineChartPlotState extends State<BeuiLineChartPlot>
                       right: right,
                       child: Center(
                         child: Text(
-                          'No data',
+                          model.xy('noData'),
                           style: TextStyle(
                             fontSize: 12,
                             color: colors.mutedForeground,
@@ -944,7 +983,7 @@ class _BeuiLineChartPlotState extends State<BeuiLineChartPlot>
                                 key: const ValueKey('line-loading-label'),
                                 liveRegion: true,
                                 label: model.loadingLabel.isEmpty
-                                    ? 'Loading'
+                                    ? model.t('loadingStatus')
                                     : model.loadingLabel,
                                 child: model.loadingLabel.isEmpty
                                     ? const SizedBox.shrink()
@@ -1005,11 +1044,16 @@ class _BeuiLineChartPlotState extends State<BeuiLineChartPlot>
                           activeIndex: model.activeIndex,
                           onActiveIndexChanged: (index) =>
                               model.onActive(model.categories[index]),
-                          label: '${model.label}: inspect values',
+                          label: model.t('inspect', {'label': model.label}),
                           valueText: (index) => [
                             model.categories[index],
                             for (final row in model.visibleRows)
-                              '${row.name} ${row.values[index] == null ? 'no data' : model.formatValue(row.values[index]!)}',
+                              model.xy('seriesValue', {
+                                'name': row.name,
+                                'value': row.values[index] == null
+                                    ? model.xy('missing')
+                                    : model.formatValue(row.values[index]!),
+                              }),
                           ].join('. '),
                           open: model.open,
                           onOpenChange: model.onOpen,
@@ -1617,6 +1661,7 @@ class _BeuiLineChartTooltipState extends State<BeuiLineChartTooltip> {
           title: category,
           rows: rows,
           formatValue: model.formatValue,
+          t: model.xy,
         );
     _measureContent();
     final values = rows
@@ -1757,7 +1802,7 @@ class BeuiLineChartLegend extends StatelessWidget {
         onToggle: model.onToggleSeries,
         onHover: model.onHoverSeries,
         canHover: model.canHover,
-        label: 'Series',
+        label: model.xy('series'),
         spacing: spacing,
       ),
     );

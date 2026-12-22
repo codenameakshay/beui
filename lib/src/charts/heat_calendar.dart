@@ -5,9 +5,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/_focus_ring.dart';
 import '../theme/beui_colors.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiHeatCalendar] (the source's `heatCalendar`
+/// namespace).
+const _heatCalendarMessages = <String, String>{
+  'unit': 'commits',
+  'cell': '{count} {unit} on {date}',
+  'cellUndated': '{count} {unit}',
+  'range': '{start} – {end}',
+  'days': '{days} days',
+  'less': 'less',
+  'more': 'more',
+  'level': 'Show activity level {level}',
+};
 
 /// A zero-based week/day coordinate (Monday is day zero).
 @immutable
@@ -56,7 +70,7 @@ class BeuiHeatCalendar extends StatefulWidget {
   /// Creates an activity calendar.
   const BeuiHeatCalendar({
     super.key,
-    this.unit = 'commits',
+    this.unit,
     this.weeks = 16,
     this.maxCount = 14,
     this.values = const [],
@@ -65,12 +79,17 @@ class BeuiHeatCalendar extends StatefulWidget {
     this.selection,
     this.defaultSelection,
     this.onSelectionChange,
+    this.labels,
     this.child,
   }) : assert(weeks > 0),
        assert(maxCount >= 0);
 
-  /// Noun shown after each count.
-  final String unit;
+  /// Noun shown after each count. Defaults to "commits".
+  final String? unit;
+
+  /// Overrides built-in strings, keyed by the `heatCalendar` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Number of week columns.
   final int weeks;
@@ -302,6 +321,15 @@ class _BeuiHeatCalendarState extends State<BeuiHeatCalendar>
   void _toggleFilter(int level) =>
       setState(() => _filter = _filter == level ? null : level);
 
+  /// The calendar's translator: [BeuiHeatCalendar.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'heatCalendar',
+    _heatCalendarMessages,
+    widget.labels,
+  );
+
   @override
   Widget build(BuildContext context) => _HeatCalendarScope(
     state: this,
@@ -373,6 +401,8 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = _HeatCalendarScope.of(context);
+    final t = state.translate(context);
+    final unitText = state.widget.unit ?? t('unit');
     final colors = BeuiColors.resolve(context);
     final selected = state._preview;
     final anchor = selected?.start;
@@ -500,11 +530,16 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
                                           value.round().toString(),
                                     ),
                                     const SizedBox(width: 4),
-                                    Text(state.widget.unit),
+                                    Text(unitText),
                                     const SizedBox(width: 6),
                                     Text(
                                       days > 1
-                                          ? '${_month[rangeStart.month - 1]} ${rangeStart.day} – ${_month[rangeEnd.month - 1]} ${rangeEnd.day}'
+                                          ? t('range', {
+                                              'start':
+                                                  '${_month[rangeStart.month - 1]} ${rangeStart.day}',
+                                              'end':
+                                                  '${_month[rangeEnd.month - 1]} ${rangeEnd.day}',
+                                            })
                                           : '${_weekday[date.weekday - 1]}, ${_month[date.month - 1]} ${date.day}',
                                       style: TextStyle(
                                         color: colors.mutedForeground,
@@ -514,7 +549,7 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
                                       Padding(
                                         padding: const EdgeInsets.only(left: 6),
                                         child: Text(
-                                          '$days days',
+                                          t('days', {'days': days}),
                                           style: TextStyle(
                                             color: colors.mutedForeground,
                                           ),
@@ -525,8 +560,12 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
                                 child: Semantics(
                                   button: true,
                                   selected: pressed,
-                                  label:
-                                      '$count ${state.widget.unit} on ${_weekday[date.weekday - 1]}, ${_month[date.month - 1]} ${date.day}',
+                                  label: t('cell', {
+                                    'count': count,
+                                    'unit': unitText,
+                                    'date':
+                                        '${_weekday[date.weekday - 1]}, ${_month[date.month - 1]} ${date.day}',
+                                  }),
                                   child: FocusTraversalOrder(
                                     order: NumericFocusOrder(index.toDouble()),
                                     child: InkWell(
@@ -619,7 +658,7 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.visible,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           color: BeuiColors.resolve(state.context).mutedForeground,
         ),
       ),
@@ -651,12 +690,15 @@ class BeuiHeatCalendarLegend extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = _HeatCalendarScope.of(context);
+    final t = state.translate(context);
     final colors = BeuiColors.resolve(context);
     final hue = beuiChartColor(state.widget.color, colors);
     final start = state._startDate();
     final end = state._utcEnd();
-    final range =
-        '${_month[start.month - 1]} ${start.day} – ${_month[end.month - 1]} ${end.day}';
+    final range = t('range', {
+      'start': '${_month[start.month - 1]} ${start.day}',
+      'end': '${_month[end.month - 1]} ${end.day}',
+    });
     final gridWidth = state.widget.weeks * 20.0 - 4;
     final labelStyle = TextStyle(fontSize: 10, color: colors.mutedForeground);
     final scale = MouseRegion(
@@ -664,12 +706,12 @@ class BeuiHeatCalendarLegend extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('less', style: labelStyle),
+          Text(t('less'), style: labelStyle),
           for (var level = 0; level < 5; level++)
             Semantics(
               button: true,
               selected: state._filter == level,
-              label: 'Filter activity level $level',
+              label: t('level', {'level': level}),
               child: MouseRegion(
                 onEnter: (_) => state._setFilter(level),
                 child: FocusableActionDetector(
@@ -711,7 +753,7 @@ class BeuiHeatCalendarLegend extends StatelessWidget {
                 ),
               ),
             ),
-          Text('more', style: labelStyle),
+          Text(t('more'), style: labelStyle),
         ],
       ),
     );

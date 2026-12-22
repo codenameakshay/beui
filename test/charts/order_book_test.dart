@@ -121,7 +121,10 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(_surface());
-    expect(find.text('Hover a level to inspect depth'), findsOneWidget);
+    expect(
+      find.text('Hover a level to see the cost of filling up to it'),
+      findsOneWidget,
+    );
 
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer();

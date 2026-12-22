@@ -3,11 +3,28 @@ library;
 
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '../motion/tooltip.dart';
 import '../motion/_engine.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiFunnelChart]. Override per instance with
+/// `labels`, or app-wide with [BeuiLocaleProvider] under `funnelChart`.
+const _funnelMessages = <String, String>{
+  'label': 'Conversion funnel',
+  'unit': 'people',
+  'empty': 'No funnel data',
+  'stages': 'Funnel stages',
+  'fromPrevious': '{percent} from previous stage',
+  'gained': '{value} gained',
+  'dropped': '{value} dropped',
+  'ofStart': '{percent} of starting total',
+  'stage': '{stage}: {value} {unit}, {percent} of starting total',
+  'range': '{first} → {last} {unit}',
+  'overall': 'Overall conversion',
+};
 
 /// Funnel orientation.
 enum BeuiFunnelDirection {
@@ -65,9 +82,10 @@ class BeuiFunnelChart extends StatelessWidget {
     required this.stages,
     super.key,
     this.direction = BeuiFunnelDirection.vertical,
-    this.unit = 'people',
-    this.label = 'Conversion funnel',
+    this.unit,
+    this.label,
     this.formatValue,
+    this.labels,
     this.child,
   });
 
@@ -77,14 +95,18 @@ class BeuiFunnelChart extends StatelessWidget {
   /// Funnel flow direction.
   final BeuiFunnelDirection direction;
 
-  /// Count unit.
-  final String unit;
+  /// Noun after each count, such as "users". Defaults to "people".
+  final String? unit;
 
-  /// Accessible label.
-  final String label;
+  /// Accessible name for the chart. Defaults to "Conversion funnel".
+  final String? label;
 
   /// Count formatter.
   final String Function(num value)? formatValue;
+
+  /// Overrides any built-in string, keyed by the message names in
+  /// `_funnelMessages`. Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Custom composition. Defaults to plot and summary.
   final Widget? child;
@@ -120,11 +142,16 @@ class BeuiFunnelChart extends StatelessWidget {
   String format(num value) =>
       formatValue?.call(value) ?? _formatFunnelCount(value);
 
+  /// The chart's translator: [labels], then [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) =>
+      BeuiTranslator.of(context, 'funnelChart', _funnelMessages, labels);
+
   @override
   Widget build(BuildContext context) => _FunnelScope(
     chart: this,
+    t: translate(context),
     child: BeuiChartFrame(
-      label: label,
+      label: label ?? translate(context)('label'),
       child:
           child ??
           (_rows.isEmpty
@@ -167,23 +194,30 @@ String _formatFunnelCount(num value) {
 }
 
 class _FunnelScope extends InheritedWidget {
-  const _FunnelScope({required this.chart, required super.child});
+  const _FunnelScope({
+    required this.chart,
+    required this.t,
+    required super.child,
+  });
   final BeuiFunnelChart chart;
-  static BeuiFunnelChart of(BuildContext context) {
+  final BeuiTranslator t;
+  static BeuiFunnelChart of(BuildContext context) => _scope(context).chart;
+  static BeuiTranslator translator(BuildContext context) => _scope(context).t;
+  static _FunnelScope _scope(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_FunnelScope>();
     assert(scope != null, 'Funnel parts must be inside BeuiFunnelChart.');
-    return scope!.chart;
+    return scope!;
   }
 
   @override
-  bool updateShouldNotify(_FunnelScope old) => old.chart != chart;
+  bool updateShouldNotify(_FunnelScope old) => old.chart != chart || old.t != t;
 }
 
 const _palette = [
-  Color(0xFF8B5CF6),
-  Color(0xFF7774EF),
-  Color(0xFF548EE4),
-  Color(0xFF2CA6BC),
+  Color(0xFF1D4ED8),
+  Color(0xFF0285F7),
+  Color(0xFF0EA5E9),
+  Color(0xFF06B6D4),
   Color(0xFF14B8A6),
 ];
 Color _stageColor(_FunnelRow row, int index, BeuiColors colors) =>
@@ -202,6 +236,7 @@ class BeuiFunnelPlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chart = _FunnelScope.of(context);
+    final t = _FunnelScope.translator(context);
     final rows = chart._rows;
     final colors = BeuiColors.resolve(context);
     if (rows.isEmpty) {
@@ -209,7 +244,7 @@ class BeuiFunnelPlot extends StatelessWidget {
         height: 148,
         child: Center(
           child: Text(
-            'No funnel data',
+            t('empty'),
             style: TextStyle(fontSize: 14, color: colors.mutedForeground),
           ),
         ),
@@ -257,14 +292,18 @@ class BeuiFunnelPlot extends StatelessWidget {
                             ? plotHeight
                             : plotHeight / rows.length,
                         child: BeuiTooltip(
-                          content: _funnelTooltip(rows, i, chart, colors),
+                          content: _funnelTooltip(rows, i, chart, colors, t),
                           child: Semantics(
                             key: ValueKey(
                               'funnel-stage-${rows[i].stage.id}-semantics',
                             ),
                             button: true,
-                            label:
-                                '${rows[i].stage.label}: ${chart.format(rows[i].stage.value)} ${chart.unit}, ${_percent(rows[i].conversion)} of starting total',
+                            label: t('stage', {
+                              'stage': rows[i].stage.label,
+                              'value': chart.format(rows[i].stage.value),
+                              'unit': chart.unit ?? t('unit'),
+                              'percent': _percent(rows[i].conversion),
+                            }),
                             child: _FunnelStageButton(
                               value: chart.format(rows[i].stage.value),
                               colors: colors,
@@ -306,7 +345,7 @@ class BeuiFunnelPlot extends StatelessWidget {
                     _percent(rows[i].conversion),
                     style: TextStyle(
                       fontFamily: 'monospace',
-                      fontSize: 10,
+                      fontSize: 11,
                       height: 1.5,
                       color: colors.mutedForeground,
                     ),
@@ -391,7 +430,7 @@ class _FunnelStageButtonState extends State<_FunnelStageButton> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: colors.background.withValues(alpha: .85),
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   widget.value,
@@ -417,8 +456,10 @@ Widget _funnelTooltip(
   int index,
   BeuiFunnelChart chart,
   BeuiColors colors,
+  BeuiTranslator t,
 ) {
   final row = rows[index];
+  final unit = chart.unit ?? t('unit');
   return DefaultTextStyle(
     style: TextStyle(
       fontSize: 12,
@@ -435,7 +476,7 @@ Widget _funnelTooltip(
         BeuiChartTicker(
           value: row.stage.value,
           duration: const Duration(milliseconds: 350),
-          format: (_) => '${chart.format(row.stage.value)} ${chart.unit}',
+          format: (_) => '${chart.format(row.stage.value)} $unit',
           style: TextStyle(
             fontFamily: 'monospace',
             fontSize: 12,
@@ -444,16 +485,18 @@ Widget _funnelTooltip(
         ),
         if (index > 0) ...[
           const SizedBox(height: 6),
-          Text('${_percent(row.stepConversion)} from previous stage'),
+          Text(t('fromPrevious', {'percent': _percent(row.stepConversion)})),
           const SizedBox(height: 6),
           Text(
-            '${chart.format(row.change!.abs())} ${row.change! > 0 ? 'gained' : 'dropped'}',
+            t(row.change! > 0 ? 'gained' : 'dropped', {
+              'value': chart.format(row.change!.abs()),
+            }),
             style: TextStyle(color: colors.mutedForeground),
           ),
         ],
         const SizedBox(height: 6),
         Text(
-          '${_percent(row.conversion)} of starting total',
+          t('ofStart', {'percent': _percent(row.conversion)}),
           style: TextStyle(color: colors.mutedForeground),
         ),
       ],
@@ -462,7 +505,7 @@ Widget _funnelTooltip(
 }
 
 String _percent(double? value) =>
-    value == null ? '—' : '${value.toStringAsFixed(1)}%';
+    value == null ? '–' : '${value.toStringAsFixed(1)}%';
 
 List<double> _funnelPoints(
   List<double> proportions,
@@ -556,11 +599,12 @@ class BeuiFunnelSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chart = _FunnelScope.of(context);
+    final t = _FunnelScope.translator(context);
     final rows = chart._rows;
     final colors = BeuiColors.resolve(context);
     if (rows.isEmpty) return const SizedBox.shrink();
     return Semantics(
-      label: 'Overall conversion ${_percent(rows.last.conversion)}',
+      label: '${t('overall')} ${_percent(rows.last.conversion)}',
       child: Container(
         padding: const EdgeInsets.only(top: 16),
         decoration: BoxDecoration(
@@ -578,12 +622,16 @@ class BeuiFunnelSummary extends StatelessWidget {
             runSpacing: 12,
             children: [
               Text(
-                '${chart.format(rows.first.stage.value)} → ${chart.format(rows.last.stage.value)} ${chart.unit}',
+                t('range', {
+                  'first': chart.format(rows.first.stage.value),
+                  'last': chart.format(rows.last.stage.value),
+                  'unit': chart.unit ?? t('unit'),
+                }),
               ),
               Wrap(
                 spacing: 8,
                 children: [
-                  const Text('Overall conversion'),
+                  Text(t('overall')),
                   Text(
                     _percent(rows.last.conversion),
                     style: TextStyle(

@@ -4,11 +4,26 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/_scroll_geometry.dart';
 import '../motion/tooltip.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiStatusBar] (the source's `statusBar` namespace).
+/// The built-in status ids double as message keys.
+const _statusBarMessages = <String, String>{
+  'label': 'Status history',
+  'empty': 'No status data',
+  'legend': 'Status legend',
+  'inspect': '{label}: inspect period',
+  'operational': 'Operational',
+  'degraded': 'Degraded',
+  'outage': 'Outage',
+  'maintenance': 'Maintenance',
+  'unknown': 'No data',
+};
 
 /// A period in a status history.
 @immutable
@@ -90,7 +105,8 @@ class BeuiStatusBar extends StatefulWidget {
     required this.data,
     super.key,
     this.statuses = STATUS_BAR_STATUSES,
-    this.label = 'Status history',
+    this.label,
+    this.labels,
     this.activeId,
     this.defaultActiveId,
     this.onActiveChange,
@@ -100,11 +116,17 @@ class BeuiStatusBar extends StatefulWidget {
   /// Observations in display order.
   final List<BeuiStatusBarDatum> data;
 
-  /// Status definitions, including every key used by [data].
+  /// Status definitions, including every key used by [data]. The built-in
+  /// statuses take their labels from the translator; custom statuses keep
+  /// theirs.
   final List<BeuiStatusBarStatus> statuses;
 
-  /// Accessible name.
-  final String label;
+  /// Accessible name. Defaults to "Status history".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `statusBar` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Controlled highlighted period.
   final String? activeId;
@@ -124,6 +146,19 @@ class BeuiStatusBar extends StatefulWidget {
 
 class _BeuiStatusBarState extends State<BeuiStatusBar>
     with BeuiChartActiveState<BeuiStatusBar> {
+  /// Statuses as rendered this build: the built-in set translated, or the
+  /// consumer's own list unchanged.
+  List<BeuiStatusBarStatus> statuses = STATUS_BAR_STATUSES;
+
+  /// The chart's translator: [BeuiStatusBar.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'statusBar',
+    _statusBarMessages,
+    widget.labels,
+  );
+
   final FocusNode _inspectorFocusNode = FocusNode();
   bool _tooltipOpen = false;
   bool _pointerDriven = false;
@@ -222,8 +257,19 @@ class _BeuiStatusBarState extends State<BeuiStatusBar>
   @override
   Widget build(BuildContext context) {
     final ids = <String>{};
-    final statusMap = {for (final status in widget.statuses) status.id: status};
-    if (statusMap.length != widget.statuses.length) {
+    final t = translate(context);
+    statuses = identical(widget.statuses, STATUS_BAR_STATUSES)
+        ? [
+            for (final status in STATUS_BAR_STATUSES)
+              BeuiStatusBarStatus(
+                id: status.id,
+                label: t(status.id),
+                color: status.color,
+              ),
+          ]
+        : widget.statuses;
+    final statusMap = {for (final status in statuses) status.id: status};
+    if (statusMap.length != statuses.length) {
       throw ArgumentError('BeuiStatusBar.statuses must have unique ids.');
     }
     for (final datum in widget.data) {
@@ -237,7 +283,7 @@ class _BeuiStatusBarState extends State<BeuiStatusBar>
     return _StatusScope(
       state: this,
       child: BeuiChartFrame(
-        label: widget.label,
+        label: widget.label ?? t('label'),
         child:
             widget.child ??
             const Column(
@@ -291,17 +337,15 @@ class BeuiStatusBarPlot extends StatelessWidget {
     final data = state.widget.data;
     final colors = BeuiColors.resolve(context);
     if (data.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
-        child: Text('No status data'),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Text(state.translate(context)('empty')),
       );
     }
     final index = data.indexWhere((item) => item.id == state.activeId);
     final activeIndex = index < 0 ? 0 : index;
     final active = data[activeIndex];
-    final statusMap = {
-      for (final status in state.widget.statuses) status.id: status,
-    };
+    final statusMap = {for (final status in state.statuses) status.id: status};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -316,7 +360,9 @@ class BeuiStatusBarPlot extends StatelessWidget {
           child: Semantics(
             container: true,
             slider: true,
-            label: '${state.widget.label}: inspect period',
+            label: state.translate(context)('inspect', {
+              'label': state.widget.label ?? state.translate(context)('label'),
+            }),
             value:
                 '${active.label}. ${statusMap[active.status]!.label}${active.description == null ? '' : '. ${active.description}'}',
             increasedValue:
@@ -673,43 +719,47 @@ class BeuiStatusBarLegend extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = _StatusScope.of(context);
     final colors = BeuiColors.resolve(context);
-    return BeuiChartLegend(
-      children: [
-        for (final status in state.widget.statuses)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 6,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: beuiChartColor(status.color, colors),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                status.label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w400,
-                  color: colors.mutedForeground,
-                ),
-              ),
-              if (showCounts) ...[
-                const SizedBox(width: 6),
-                Text(
-                  '(${state.widget.data.where((item) => item.status == status.id).length})',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colors.mutedForeground,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+    return Semantics(
+      container: true,
+      label: state.translate(context)('legend'),
+      child: BeuiChartLegend(
+        children: [
+          for (final status in state.statuses)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 6,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: beuiChartColor(status.color, colors),
+                    borderRadius: BorderRadius.circular(99),
                   ),
                 ),
+                const SizedBox(width: 6),
+                Text(
+                  status.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w400,
+                    color: colors.mutedForeground,
+                  ),
+                ),
+                if (showCounts) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '(${state.widget.data.where((item) => item.status == status.id).length})',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.mutedForeground,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ],
-            ],
-          ),
-      ],
+            ),
+        ],
+      ),
     );
   }
 }
@@ -730,9 +780,7 @@ class BeuiStatusBarTooltip extends StatelessWidget {
         .firstOrNull;
     final datum = active ?? state.widget.data.firstOrNull;
     if (datum == null) return const SizedBox.shrink();
-    final status = state.widget.statuses.firstWhere(
-      (item) => item.id == datum.status,
-    );
+    final status = state.statuses.firstWhere((item) => item.id == datum.status);
     final colors = BeuiColors.resolve(context);
     return BeuiTooltip(
       open: state._tooltipOpen && active != null,

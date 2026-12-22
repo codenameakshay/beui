@@ -6,11 +6,12 @@ import 'dart:ui' show SemanticsRole;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent;
 
+import '../locale/beui_locale.dart';
 import '../motion/_engine.dart' show CurvedMotion, SingleMotionController;
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_shared.dart' show beuiChartColor;
-import '_xy.dart' show BeuiXYRow;
+import '_xy.dart' show BeuiXYRow, beuiXYChartMessages;
 
 /// Grid lines and tick labels for an XY plot.
 ///
@@ -459,6 +460,7 @@ class BeuiXYDataTable extends StatelessWidget {
     required this.rows,
     required this.categories,
     required this.formatValue,
+    this.t,
     super.key,
   });
 
@@ -467,15 +469,23 @@ class BeuiXYDataTable extends StatelessWidget {
   final List<String> categories;
   final String Function(num) formatValue;
 
-  String _value(BeuiXYRow row, int index) {
+  /// Translator for the table's strings; English when omitted.
+  final BeuiTranslator? t;
+
+  String _value(BeuiXYRow row, int index, BeuiTranslator tr) {
     if (index >= row.values.length || row.values[index] == null) {
-      return 'No data';
+      return tr('noData');
     }
     return formatValue(row.values[index]!);
   }
 
   @override
-  Widget build(BuildContext context) => ExcludeFocus(
+  Widget build(BuildContext context) {
+    final tr = t ?? const BeuiTranslator(beuiXYChartMessages);
+    return _build(tr);
+  }
+
+  Widget _build(BeuiTranslator tr) => ExcludeFocus(
     child: IgnorePointer(
       child: Opacity(
         opacity: 0,
@@ -484,7 +494,7 @@ class BeuiXYDataTable extends StatelessWidget {
           container: true,
           explicitChildNodes: true,
           role: SemanticsRole.table,
-          label: '$label data',
+          label: tr('dataCaption', {'label': label}),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -495,7 +505,7 @@ class BeuiXYDataTable extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _header('Category'),
+                    _header(tr('category')),
                     for (final row in rows) _header(row.name),
                   ],
                 ),
@@ -513,7 +523,7 @@ class BeuiXYDataTable extends StatelessWidget {
                         Semantics(
                           container: true,
                           role: SemanticsRole.cell,
-                          label: _value(row, index),
+                          label: _value(row, index, tr),
                           child: const SizedBox.shrink(),
                         ),
                     ],

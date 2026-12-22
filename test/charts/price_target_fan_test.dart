@@ -252,7 +252,8 @@ void main() {
       );
       expect(content, findsOneWidget);
       expect(tester.getSize(content).width + 22, 148);
-      expect(tester.widget<Text>(title).style!.fontSize, 10);
+      // Upstream price-target-fan/tooltip.tsx: title "text-[11px]" (was text-[10px]).
+      expect(tester.widget<Text>(title).style!.fontSize, 11);
       expect(find.text(r'$232.00'), findsOneWidget);
       final analysts = find.descendant(of: content, matching: find.text('9'));
       expect(analysts, findsOneWidget);

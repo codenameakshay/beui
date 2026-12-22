@@ -177,7 +177,7 @@ void main() {
         final more = find.text('more');
         final levels = [
           for (var level = 0; level < 5; level++)
-            find.bySemanticsLabel('Filter activity level $level'),
+            find.bySemanticsLabel('Show activity level $level'),
         ];
         for (final part in [range, less, ...levels, more]) {
           expect(part, findsOneWidget);

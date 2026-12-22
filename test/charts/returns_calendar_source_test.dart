@@ -212,7 +212,8 @@ void main() {
       );
       expect(numeral.style!.color!.toARGB32(), expectedText[month]!.toARGB32());
       expect(numeral.style!.fontFamily, 'Geist Mono');
-      expect(numeral.style!.fontSize, 9);
+      // Upstream returns-calendar/grid.tsx: cell numeral "text-[11px]" (was text-[9px]).
+      expect(numeral.style!.fontSize, 11);
       expect(numeral.style!.fontWeight, FontWeight.w500);
     }
     final yearCell = _cell(0, 12);
@@ -231,7 +232,8 @@ void main() {
           .first,
     );
     expect(yearLabelStyle.style.fontFamily, 'Geist Mono');
-    expect(yearLabelStyle.style.fontSize, 10);
+    // Upstream returns-calendar/grid.tsx: year row label "text-[11px]" (was text-[10px]).
+    expect(yearLabelStyle.style.fontSize, 11);
     expect(yearLabelStyle.style.fontWeight, FontWeight.w400);
     expect(yearLabelStyle.textAlign, TextAlign.right);
   });

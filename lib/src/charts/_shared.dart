@@ -18,7 +18,7 @@ import '../tokens/motion.dart';
 /// Default tile / series palette (source `TREEMAP_COLORS` / chart defaults).
 const beuiChartPalette = <Color>[
   Color(0xFF1D4ED8),
-  Color(0xFF7C3AED),
+  Color(0xFF4D7C0F),
   Color(0xFF0F766E),
   Color(0xFFB45309),
   Color(0xFFBE123C),
@@ -27,10 +27,10 @@ const beuiChartPalette = <Color>[
 
 /// Bump-chart series palette (source `BUMP_COLORS`).
 const beuiBumpPalette = <Color>[
-  Color(0xFF8B5CF6),
+  Color(0xFF0285F7),
   Color(0xFF0D9488),
   Color(0xFFF59E0B),
-  Color(0xFF3B82F6),
+  Color(0xFF16A34A),
   Color(0xFFF43F5E),
   Color(0xFFA3A33A),
 ];
