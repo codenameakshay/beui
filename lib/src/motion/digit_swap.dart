@@ -164,27 +164,28 @@ class _GlyphSlot extends StatelessWidget {
         clipBehavior: Clip.hardEdge,
         children: [...previous, ?current],
       ),
-      child: Text(
-        character,
-        key: glyphKey,
-        style: style.copyWith(
-          height: 1.1,
-          leadingDistribution: TextLeadingDistribution.even,
-        ),
-      ),
+      child: Text(character, key: glyphKey),
     );
 
     return SizedBox(
       width: slotWidth,
       height: slotHeight,
-      child: ClipRect(
-        child: delay == Duration.zero
-            ? switcher
-            : _Delayed(
-                delay: delay,
-                token: '${replayKey ?? ''}-$character',
-                child: switcher,
-              ),
+      // Inherited rather than set on each glyph, so one that is leaving takes a
+      // new color along with the rest of the number.
+      child: DefaultTextStyle(
+        style: style.copyWith(
+          height: 1.1,
+          leadingDistribution: TextLeadingDistribution.even,
+        ),
+        child: ClipRect(
+          child: delay == Duration.zero
+              ? switcher
+              : _Delayed(
+                  delay: delay,
+                  token: '${replayKey ?? ''}-$character',
+                  child: switcher,
+                ),
+        ),
       ),
     );
   }

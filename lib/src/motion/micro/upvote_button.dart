@@ -15,7 +15,7 @@ import '_micro_button.dart';
 const _upvoteMessages = <String, String>{'upvote': 'Upvote'};
 
 /// How the vote's pieces lay out inside the button.
-enum UpvoteButtonOrientation {
+enum BeuiUpvoteOrientation {
   /// Arrow stacked above the count. The default.
   vertical,
 
@@ -43,7 +43,7 @@ class BeuiUpvoteButton extends StatefulWidget {
     this.voted,
     this.defaultVoted = false,
     this.onVotedChange,
-    this.orientation = UpvoteButtonOrientation.vertical,
+    this.orientation = BeuiUpvoteOrientation.vertical,
     this.labels,
     this.sound = false,
     this.disabled = false,
@@ -63,7 +63,7 @@ class BeuiUpvoteButton extends StatefulWidget {
   final int count;
 
   /// Stack the arrow above the count, or place them side by side.
-  final UpvoteButtonOrientation orientation;
+  final BeuiUpvoteOrientation orientation;
 
   /// Overrides for built-in strings, keyed as in `UpvoteButton`.
   final Map<String, String>? labels;
@@ -174,7 +174,7 @@ class _BeuiUpvoteButtonState extends State<BeuiUpvoteButton> {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final colors = BeuiColors.resolve(context);
     final voted = _voted;
-    final vertical = widget.orientation == UpvoteButtonOrientation.vertical;
+    final vertical = widget.orientation == BeuiUpvoteOrientation.vertical;
     final ink = voted ? colors.primaryForeground : colors.foreground;
     final inherited = DefaultTextStyle.of(context).style;
     final radius = BorderRadius.circular(vertical ? 16 : 999);

@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
-// ignore: implementation_imports
-import 'package:beui/src/motion/micro/copy_button.dart';
+import 'package:beui/beui.dart';
 
 /// Gallery route for [BeuiCopyButton]. Still until pressed.
 Widget copyButtonDemo(BuildContext context) => const BeuiCopyButton(

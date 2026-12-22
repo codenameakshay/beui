@@ -91,14 +91,21 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
   bool _hovered = false;
   final List<Timer> _timers = [];
 
-  late final AnimationController _drop = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
-  late final AnimationController _stripes = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 700),
-  );
+  late final AnimationController _drop;
+  late final AnimationController _stripes;
+
+  @override
+  void initState() {
+    super.initState();
+    _drop = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _stripes = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
+  }
 
   @override
   void dispose() {
@@ -148,7 +155,12 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
   Future<void> _download(int run, bool demo) async {
     try {
       if (demo) {
-        await Future<void>.delayed(const Duration(milliseconds: _demoMs));
+        // A timer rather than Future.delayed, so removing the button stops it.
+        final done = Completer<void>();
+        _timers.add(
+          Timer(const Duration(milliseconds: _demoMs), done.complete),
+        );
+        await done.future;
       } else {
         await widget.onDownload!(_report);
       }
@@ -265,13 +277,20 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
               ),
             ),
             const SizedBox(width: 8),
-            BeuiTextMorph(label),
+            BeuiTextMorph(label, style: TextStyle(color: ink)),
             // gap-1 between the label and the number, as in the source.
             if (downloading) ...[
               const SizedBox(width: 4),
               SizedBox(
                 width: 36,
-                child: Text('$percent%', textAlign: TextAlign.left),
+                child: Text(
+                  '$percent%',
+                  textAlign: TextAlign.left,
+                  style: TextStyle(
+                    color: ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
             ],
           ],
@@ -303,91 +322,112 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
             builder: (context, fade) => Stack(
               alignment: Alignment.center,
               children: [
-                // The content in ink, under the fill.
-                Opacity(
-                  opacity: fade,
-                  child: content(colors.foreground, _percent),
-                ),
-                // The fill, clipped to the progress, with the white copy on it.
-                MicroTween(
-                  target: _fillVisible ? 1 : 0,
-                  motion: _fillVisible ? _fillOn : _fillDrain,
-                  reduce: reduce,
-                  builder: (context, fillLevel) => Opacity(
-                    opacity: fillLevel,
-                    child: MicroTween(
-                      restartKey: _run,
-                      from: 0,
-                      target: _demo ? 1 : _target,
-                      motion: _demo ? _demoFill : beuiSpringGlide,
-                      reduce: reduce,
-                      builder: (context, progress) {
-                        final p = progress.clamp(0.0, 1.0);
-                        final shown = _demo ? (p * 100).round() : _percent;
-                        return ClipRect(
-                          clipper: _FillClipper(p),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(color: colors.primary),
-                            child: Stack(
-                              children: [
-                                if (!reduce)
-                                  Positioned.fill(
-                                    child: Opacity(
-                                      opacity: downloading ? 1 : 0,
-                                      child: AnimatedBuilder(
-                                        animation: _stripes,
-                                        builder: (context, _) => CustomPaint(
-                                          painter: _StripePainter(
-                                            offset: _stripes.value * _stripe,
-                                            color: colors.primaryForeground,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                // Both copies count from the same progress.
+                Positioned.fill(
+                  child: MicroTween(
+                    restartKey: _run,
+                    from: 0,
+                    target: _demo ? 1 : _target,
+                    motion: _demo ? _demoFill : beuiSpringGlide,
+                    reduce: reduce,
+                    builder: (context, progress) {
+                      final p = progress.clamp(0.0, 1.0);
+                      final shown = _demo ? (p * 100).round() : _percent;
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // The content in ink, under the fill.
+                          Opacity(
+                            opacity: fade,
+                            child: content(colors.foreground, shown),
+                          ),
+                          // The fill, clipped to the progress, with the
+                          // contrasting copy on it.
+                          MicroTween(
+                            target: _fillVisible ? 1 : 0,
+                            motion: _fillVisible ? _fillOn : _fillDrain,
+                            reduce: reduce,
+                            builder: (context, fillLevel) => Opacity(
+                              opacity: fillLevel,
+                              child: ClipRect(
+                                clipper: _FillClipper(p),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: colors.primary,
                                   ),
-                                // The bright leading edge rides the front of the fill.
-                                Positioned.fill(
-                                  child: LayoutBuilder(
-                                    builder: (context, box) => Stack(
-                                      children: [
-                                        Positioned(
-                                          left: p * box.maxWidth - 40,
-                                          top: 0,
-                                          bottom: 0,
-                                          width: 40,
+                                  child: Stack(
+                                    children: [
+                                      if (!reduce)
+                                        Positioned.fill(
                                           child: Opacity(
                                             opacity: downloading ? 1 : 0,
-                                            child: DecoratedBox(
-                                              decoration: const BoxDecoration(
-                                                gradient: LinearGradient(
-                                                  colors: [
-                                                    Color(0x00FFFFFF),
-                                                    Color(0x4DFFFFFF),
-                                                  ],
-                                                ),
-                                              ),
+                                            child: AnimatedBuilder(
+                                              animation: _stripes,
+                                              builder: (context, _) =>
+                                                  CustomPaint(
+                                                    painter: _StripePainter(
+                                                      offset:
+                                                          _stripes.value *
+                                                          _stripe,
+                                                      color: colors
+                                                          .primaryForeground,
+                                                    ),
+                                                  ),
                                             ),
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                      // The bright leading edge rides the front of the fill.
+                                      Positioned.fill(
+                                        child: LayoutBuilder(
+                                          builder: (context, box) => Stack(
+                                            children: [
+                                              Positioned(
+                                                left: p * box.maxWidth - 40,
+                                                top: 0,
+                                                bottom: 0,
+                                                width: 40,
+                                                child: Opacity(
+                                                  opacity: downloading ? 1 : 0,
+                                                  child: DecoratedBox(
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                          gradient:
+                                                              LinearGradient(
+                                                                colors: [
+                                                                  Color(
+                                                                    0x00FFFFFF,
+                                                                  ),
+                                                                  Color(
+                                                                    0x4DFFFFFF,
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      Center(
+                                        child: Opacity(
+                                          opacity: fade,
+                                          child: content(
+                                            colors.primaryForeground,
+                                            shown,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                Center(
-                                  child: Opacity(
-                                    opacity: fade,
-                                    child: content(
-                                      colors.primaryForeground,
-                                      shown,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                        );
-                      },
-                    ),
+                        ],
+                      );
+                    },
                   ),
                 ),
                 // The badge's check, popping in once the pill has folded.

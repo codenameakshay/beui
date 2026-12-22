@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
-// ignore: implementation_imports
-import 'package:beui/src/motion/micro/like_button.dart';
+import 'package:beui/beui.dart';
 
 /// Gallery route for [BeuiLikeButton]. Still until pressed.
 Widget likeButtonDemo(BuildContext context) =>

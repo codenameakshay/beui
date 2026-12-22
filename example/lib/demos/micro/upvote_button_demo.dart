@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
-// ignore: implementation_imports
-import 'package:beui/src/motion/micro/upvote_button.dart';
+import 'package:beui/beui.dart';
 
 /// Gallery route for [BeuiUpvoteButton]. Still until pressed.
 Widget upvoteButtonDemo(BuildContext context) =>

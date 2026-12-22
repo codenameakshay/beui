@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
-// ignore: implementation_imports
-import 'package:beui/src/motion/micro/delete_button.dart';
+import 'package:beui/beui.dart';
 
 /// Gallery route for [BeuiDeleteButton]. Still until the bin is pressed.
 Widget deleteButtonDemo(BuildContext context) =>

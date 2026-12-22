@@ -9,7 +9,7 @@ Widget _app({
   bool? voted,
   bool reduce = false,
   bool disabled = false,
-  UpvoteButtonOrientation orientation = UpvoteButtonOrientation.vertical,
+  BeuiUpvoteOrientation orientation = BeuiUpvoteOrientation.vertical,
   ValueChanged<bool>? onChanged,
 }) => beuiTestApp(
   BeuiUpvoteButton(
@@ -54,7 +54,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _app(orientation: UpvoteButtonOrientation.horizontal),
+      _app(orientation: BeuiUpvoteOrientation.horizontal),
     );
     await tester.pumpAndSettle();
     expect(find.byType(Row), findsWidgets);

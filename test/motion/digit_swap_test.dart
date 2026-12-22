@@ -4,6 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
 
+/// The color [digit] is really painted in, inherited or not.
+Color? _painted(WidgetTester tester, String digit) => tester
+    .widget<RichText>(
+      find.descendant(of: find.text(digit), matching: find.byType(RichText)),
+    )
+    .text
+    .style
+    ?.color;
+
 void main() {
   testWidgets('slots use the active font zero advance and scale with text', (
     tester,
@@ -89,7 +98,7 @@ void main() {
         ),
       ),
     );
-    expect(tester.widget<Text>(find.text('2')).style?.color, Colors.blue);
+    expect(_painted(tester, '2'), Colors.blue);
   });
 
   testWidgets('renders the value in semantics', (tester) async {
@@ -178,5 +187,25 @@ void main() {
       find.byType(BeuiDigitSwap),
       matchesGoldenFile('goldens/beui_digit_swap.png'),
     );
+  });
+
+  testWidgets('a leaving digit takes the new color with the rest', (
+    tester,
+  ) async {
+    Widget app(int value, Color color) => MaterialApp(
+      home: Center(
+        child: BeuiDigitSwap(
+          value: value,
+          style: TextStyle(fontSize: 14, color: color),
+        ),
+      ),
+    );
+    const before = Color(0xFF111111), after = Color(0xFFEEEEEE);
+    await tester.pumpWidget(app(8, before));
+    await tester.pumpWidget(app(9, after));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(_painted(tester, '8'), after);
+    expect(_painted(tester, '9'), after);
+    await tester.pumpAndSettle();
   });
 }
