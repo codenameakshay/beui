@@ -91,6 +91,32 @@ Path microLine(List<Offset> points) {
   return path;
 }
 
+/// Evaluates a keyframe track at [t] in 0..1, the way the source's
+/// `animate={{ x: [a, b, c] }}` does: one value per stop, stops at [times]
+/// (evenly spaced when null), and one easing per segment. A single [curves]
+/// entry repeats for every segment.
+double microKeyframe(
+  double t,
+  List<double> values, {
+  List<double>? times,
+  List<Curve> curves = const [Curves.linear],
+}) {
+  if (values.length == 1) return values.first;
+  final stops =
+      times ??
+      List<double>.generate(values.length, (i) => i / (values.length - 1));
+  final x = t.clamp(0.0, 1.0);
+  for (var i = 0; i < values.length - 1; i++) {
+    if (x <= stops[i + 1]) {
+      final span = stops[i + 1] - stops[i];
+      final local = span <= 0 ? 1.0 : (x - stops[i]) / span;
+      final curve = curves[math.min(i, curves.length - 1)];
+      return ui.lerpDouble(values[i], values[i + 1], curve.transform(local))!;
+    }
+  }
+  return values.last;
+}
+
 /// Shell for one micro button: press spring, focus ring, hover, keyboard
 /// activation and button semantics. [child] is the visual, with no semantics
 /// of its own.
@@ -258,6 +284,7 @@ class MicroTween extends StatefulWidget {
     this.delay = Duration.zero,
     this.reduce = false,
     this.animateOnMount = false,
+    this.onSettled,
     super.key,
   });
 
@@ -285,6 +312,10 @@ class MicroTween extends StatefulWidget {
 
   /// Plays from [from] on mount instead of starting at [target].
   final bool animateOnMount;
+
+  /// Runs when a move reaches its target and settles. Not called when a move is
+  /// interrupted by a new target. Optional, so existing callers are unchanged.
+  final VoidCallback? onSettled;
 
   @override
   State<MicroTween> createState() => _MicroTweenState();
@@ -327,12 +358,19 @@ class _MicroTweenState extends State<MicroTween>
     _controller.motion = widget.motion;
     final target = widget.target;
     if (widget.delay == Duration.zero) {
-      _controller.animateTo(target);
+      _settle(_controller.animateTo(target));
     } else {
       _timer = Timer(widget.delay, () {
-        if (mounted) _controller.animateTo(target);
+        if (mounted) _settle(_controller.animateTo(target));
       });
     }
+  }
+
+  void _settle(Future<void> move) {
+    if (widget.onSettled == null) return;
+    move.then((_) {
+      if (mounted) widget.onSettled?.call();
+    }, onError: (_) {});
   }
 
   @override
