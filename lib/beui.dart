@@ -38,6 +38,21 @@ export 'src/motion/feedback/poll_vote.dart' show BeuiPollOption, BeuiPollVote;
 export 'src/motion/feedback/status_icon.dart'
     show BeuiStatusIcon, BeuiStatusIconStatus;
 
+// Menus.
+export 'src/motion/menu/dropdown_menu.dart'
+    show
+        BeuiDropdownCheckboxItem,
+        BeuiDropdownEntry,
+        BeuiDropdownItem,
+        BeuiDropdownLabel,
+        BeuiDropdownMenu,
+        BeuiDropdownRadioGroup,
+        BeuiDropdownRadioItem,
+        BeuiDropdownSeparator,
+        BeuiDropdownSubMenu,
+        BeuiMenuAlign,
+        BeuiMenuSide;
+
 // Interface sounds and translations.
 export 'src/sound/sound_engine.dart';
 export 'src/sound/sound_output.dart' show BeuiSoundOutput, BeuiSpeakerOutput;

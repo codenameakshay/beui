@@ -44,6 +44,7 @@ import '../demos/cylinder_carousel_demo.dart';
 import '../demos/date_range_picker_demo.dart';
 import '../demos/dock_demo.dart';
 import '../demos/drawer_demo.dart';
+import '../demos/dropdown_menu_demo.dart';
 import '../demos/dynamic_island_demo.dart';
 import '../demos/expandable_control_demo.dart';
 import '../demos/expandable_tabs_demo.dart';
@@ -216,6 +217,15 @@ class _StackedDemos extends StatelessWidget {
 
 /// Components ("motion") — same order as beui.dev/components/motion (All).
 const List<ExploreEntry> kComponents = [
+  ExploreEntry(
+    title: 'Dropdown Menu',
+    slug: 'dropdown-menu',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A menu with submenus, checks, radio groups and full keyboard control.',
+    builder: dropdownMenuDemo,
+  ),
   ExploreEntry(
     title: 'Timeline',
     slug: 'timeline',

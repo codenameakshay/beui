@@ -1,5 +1,4 @@
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/menu/dropdown_menu.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiDropdownMenu], mirroring the source
