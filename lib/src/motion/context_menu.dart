@@ -14,6 +14,7 @@ import '../locale/beui_locale.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import 'menu/_menu_highlight.dart';
+import 'menu/_menu_navigation.dart';
 
 // ---------------------------------------------------------------------------
 // Tokens — mirror source constants
@@ -24,7 +25,6 @@ const Duration _longPressDelay = Duration(milliseconds: 520);
 const double _longPressTolerance = 10;
 const Duration _morphDuration = Duration(milliseconds: 300);
 const Duration _reduceMorphDuration = Duration(milliseconds: 100);
-const Duration _typeaheadReset = Duration(milliseconds: 500);
 const double _minWidth = 224; // source min-w-56
 // Source `rounded-2xl p-2`: the panel's radius and padding, so its rows sit at
 // 8px (16 − 8, concentric).
@@ -334,8 +334,7 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
 
   Timer? _longPressTimer;
   Offset? _longPressOrigin;
-  String _typeahead = '';
-  Timer? _typeaheadTimer;
+  final _navigator = BeuiMenuNavigator();
 
   bool get _open => widget.open ?? _internalOpen;
 
@@ -350,7 +349,7 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
   @override
   void dispose() {
     _cancelLongPress();
-    _typeaheadTimer?.cancel();
+    _navigator.dispose();
     _menuFocus.dispose();
     _triggerFocus.dispose();
     super.dispose();
@@ -368,7 +367,7 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
       _activeIndex = -1;
       _pillRect = null;
       _morphReady = false;
-      _typeahead = '';
+      _navigator.reset();
     }
   }
 
@@ -532,8 +531,16 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
               as RenderBox?;
       final listBox = _listKey.currentContext?.findRenderObject() as RenderBox?;
       if (rowBox == null || listBox == null || !rowBox.attached) return;
-      final rect =
+      // The row box includes its side padding; the highlight covers the row
+      // itself, which sits inside the panel's p-2.
+      final box =
           rowBox.localToGlobal(Offset.zero, ancestor: listBox) & rowBox.size;
+      final rect = Rect.fromLTRB(
+        box.left + _panelPadding,
+        box.top,
+        box.right - _panelPadding,
+        box.bottom,
+      );
       if (rect != _pillRect) setState(() => _pillRect = rect);
     });
   }
@@ -548,23 +555,6 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
     _schedulePillMeasure();
   }
 
-  void _moveActive(int direction) {
-    final selectable = _selectableIndices;
-    if (selectable.isEmpty) return;
-    final current = selectable.indexOf(_activeIndex);
-    final next = current < 0
-        ? 0
-        : (current + direction + selectable.length) % selectable.length;
-    // Keyboard moves jump: a spring trails behind fast arrowing.
-    _setActive(selectable[next], glide: false);
-  }
-
-  void _activateHomeEnd({required bool home}) {
-    final selectable = _selectableIndices;
-    if (selectable.isEmpty) return;
-    _setActive(home ? selectable.first : selectable.last, glide: false);
-  }
-
   void _selectIndex(int index) {
     if (index < 0 || index >= widget.items.length) return;
     final item = widget.items[index];
@@ -577,22 +567,6 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
     if (item.closeOnSelect) _setOpen(false);
   }
 
-  void _typeaheadKey(String ch) {
-    _typeahead += ch.toLowerCase();
-    _typeaheadTimer?.cancel();
-    _typeaheadTimer = Timer(_typeaheadReset, () {
-      _typeahead = '';
-    });
-    final selectable = _selectableIndices;
-    for (final i in selectable) {
-      final label = widget.items[i].label.trim().toLowerCase();
-      if (label.startsWith(_typeahead)) {
-        _setActive(i, glide: false);
-        return;
-      }
-    }
-  }
-
   /// Escape and Tab close at once, and focus goes back to the trigger.
   void _closeFromKey() {
     _closeNow = true;
@@ -600,25 +574,41 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
     _triggerFocus.requestFocus();
   }
 
+  /// Rows the keyboard can stop on, one flag per item, in item order.
+  List<bool> get _enabledFlags => [
+    for (final item in widget.items) item.isSelectable,
+  ];
+
+  /// Keyboard moves go through the shared navigator, so every menu moves the
+  /// same way. They jump: a spring trails behind fast arrowing.
+  void _moveTo(int? index) {
+    if (index != null) _setActive(index, glide: false);
+  }
+
   KeyEventResult _onMenuKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowDown) {
-      _moveActive(1);
+    final enabled = _enabledFlags;
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
+      _moveTo(
+        _navigator.arrow(
+          current: _activeIndex,
+          enabled: enabled,
+          forward: key == LogicalKeyboardKey.arrowDown,
+        ),
+      );
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.arrowUp) {
-      _moveActive(-1);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.home) {
-      _activateHomeEnd(home: true);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.end) {
-      _activateHomeEnd(home: false);
+    if (key == LogicalKeyboardKey.home || key == LogicalKeyboardKey.end) {
+      _moveTo(
+        _navigator.edge(
+          enabled: enabled,
+          first: key == LogicalKeyboardKey.home,
+        ),
+      );
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter ||
@@ -630,15 +620,28 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
       _closeFromKey();
       return KeyEventResult.handled;
     }
-    // Typeahead — single printable characters without modifiers.
-    final label = event.character;
-    if (label != null &&
-        label.length == 1 &&
-        !HardwareKeyboard.instance.isControlPressed &&
-        !HardwareKeyboard.instance.isMetaPressed &&
-        !HardwareKeyboard.instance.isAltPressed &&
-        label.codeUnitAt(0) >= 32) {
-      _typeaheadKey(label);
+    final ch = event.character;
+    if (ch != null &&
+        BeuiMenuNavigator.isTypeahead(
+          ch,
+          command:
+              HardwareKeyboard.instance.isControlPressed ||
+              HardwareKeyboard.instance.isMetaPressed ||
+              HardwareKeyboard.instance.isAltPressed,
+        )) {
+      // A space with nothing typed yet presses the active row.
+      if (_navigator.presses(ch) && _activeIndex >= 0) {
+        _selectIndex(_activeIndex);
+        return KeyEventResult.handled;
+      }
+      _moveTo(
+        _navigator.typeahead(
+          ch,
+          current: _activeIndex,
+          texts: [for (final item in widget.items) item.label],
+          enabled: enabled,
+        ),
+      );
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -849,7 +852,9 @@ class _MenuPanel extends StatelessWidget {
       child: SizedBox(
         width: minWidth,
         child: Container(
-          padding: const EdgeInsets.all(_panelPadding), // p-2
+          // p-2 on the sides rows carry themselves, so only the top and bottom
+          // are padded here.
+          padding: const EdgeInsets.symmetric(vertical: _panelPadding),
           decoration: BoxDecoration(
             // bg-background with the system's one floating shadow.
             color: colors.background,
@@ -938,27 +943,42 @@ class _MenuRow extends StatelessWidget {
           child: Divider(height: 1, thickness: 1, color: colors.border),
         );
       case BeuiContextMenuItemKind.label:
+        // Upstream ContextMenuLabel: px-3 pb-1 pt-1.5, text-[11px] font-medium,
+        // uppercase, tracking-[0.12em], inside the panel's p-2.
         return Padding(
-          padding: EdgeInsets.fromLTRB(item.inset ? 36 : 12, 6, 12, 4),
-          child: Text(
-            item.label.toUpperCase(),
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 1.2,
-              color: colors.mutedForeground,
+          padding: const EdgeInsets.symmetric(horizontal: _panelPadding),
+          child: Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              item.inset ? 36 : 12,
+              6,
+              12,
+              4,
+            ),
+            child: Text(
+              item.label.toUpperCase(),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 1.32,
+                color: colors.mutedForeground,
+              ),
             ),
           ),
         );
       case BeuiContextMenuItemKind.action:
       case BeuiContextMenuItemKind.checkbox:
       case BeuiContextMenuItemKind.radio:
-        return _SelectableRow(
-          item: item,
-          active: active,
-          colors: colors,
-          onHover: onHover,
-          onTap: onTap,
+        // The rows carry the panel's side padding, so a separator above can
+        // run edge to edge (upstream `-mx-2`).
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _panelPadding),
+          child: _SelectableRow(
+            item: item,
+            active: active,
+            colors: colors,
+            onHover: onHover,
+            onTap: onTap,
+          ),
         );
     }
   }

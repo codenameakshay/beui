@@ -255,6 +255,7 @@ class BeuiDropdownMenu extends StatefulWidget {
     this.side = BeuiMenuSide.bottom,
     this.align = BeuiMenuAlign.start,
     this.sideOffset = 6,
+    this.width,
     this.enabled = true,
     this.sound = false,
     super.key,
@@ -283,6 +284,10 @@ class BeuiDropdownMenu extends StatefulWidget {
 
   /// Gap between the trigger and the menu, in logical pixels. Default: 6.
   final double sideOffset;
+
+  /// A fixed panel width, as source `w-56` (224). Omit it for the content's
+  /// width, which never drops below 192.
+  final double? width;
 
   /// When false, the trigger ignores taps and keys.
   final bool enabled;
@@ -332,6 +337,8 @@ class _BeuiDropdownMenuState extends State<BeuiDropdownMenu> {
   final _triggerNode = FocusNode(debugLabel: 'BeuiDropdownMenu trigger');
   final _panelNode = FocusNode(debugLabel: 'BeuiDropdownMenu panel');
   final _relayout = _RelayoutNotifier();
+  // Where the root panel was last placed: read by its open animation.
+  final _report = _Placement();
   ScrollPosition? _scroll;
 
   bool get _open => widget.open ?? _internalOpen;
@@ -465,17 +472,16 @@ class _BeuiDropdownMenuState extends State<BeuiDropdownMenu> {
         ? Duration.zero
         : (reduce ? _reducedDuration : _closeDuration);
 
-    final trigger = TapRegion(
-      groupId: _group,
-      child: Focus(
-        focusNode: _triggerNode,
-        canRequestFocus: widget.enabled,
-        onKeyEvent: _onTriggerKey,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTap: () => _toggle(keyboard: false),
-          child: KeyedSubtree(key: _triggerKey, child: widget.trigger),
-        ),
+    // Outside presses are read by the pointer route in _syncPointerRoute, which
+    // is the only outside-press mechanism; the trigger needs no region.
+    final trigger = Focus(
+      focusNode: _triggerNode,
+      canRequestFocus: widget.enabled,
+      onKeyEvent: _onTriggerKey,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => _toggle(keyboard: false),
+        child: KeyedSubtree(key: _triggerKey, child: widget.trigger),
       ),
     );
 
@@ -486,30 +492,49 @@ class _BeuiDropdownMenuState extends State<BeuiDropdownMenu> {
       trapFocus: true,
       enterDuration: enter,
       exitDuration: exit,
-      overlayBuilder: (context, animation, _) => TapRegion(
-        groupId: _group,
-        child: _PanelLayer(
-          animation: animation,
-          reduce: MediaQuery.disableAnimationsOf(context),
-          instant: _instant,
-          anchor: () => _globalRect(_triggerKey),
-          relayout: _relayout,
-          side: widget.side,
-          align: widget.align,
-          offset: widget.sideOffset,
-          group: _group,
-          node: _panelNode,
-          focus: _focus,
-          entries: widget.items,
-          sound: widget.sound,
-          panelKey: _panelKey,
-          onClose: ({bool instant = false, bool restoreFocus = true}) =>
-              _close(instant: instant, restoreFocus: restoreFocus),
-        ),
+      overlayBuilder: (context, animation, _) => _PanelLayer(
+        animation: animation,
+        reduce: MediaQuery.disableAnimationsOf(context),
+        instant: _instant,
+        anchor: () => _globalRect(_triggerKey),
+        relayout: _relayout,
+        side: widget.side,
+        align: widget.align,
+        offset: widget.sideOffset,
+        group: _group,
+        node: _panelNode,
+        focus: _focus,
+        entries: widget.items,
+        sound: widget.sound,
+        panelKey: _panelKey,
+        report: _report,
+        rtl: Directionality.of(context) == TextDirection.rtl,
+        width: widget.width,
+        onClose: ({bool instant = false, bool restoreFocus = true}) =>
+            _close(instant: instant, restoreFocus: restoreFocus),
       ),
       child: trigger,
     );
   }
+}
+
+/// The edge of its trigger a panel sits against, after any flip.
+enum _Edge { top, bottom, left, right }
+
+/// Where the last layout put a panel. The layout delegate writes it and the
+/// open animation reads it, so a panel grows from the edge that touches its
+/// trigger, on the side it was really placed (source `placement.ts`'s
+/// `origin`, which menu-panel.tsx applies as `transformOrigin`).
+class _Placement {
+  Size size = Size.zero;
+  Offset origin = Offset.zero;
+  _Edge edge = _Edge.bottom;
+
+  /// The origin as an alignment of the panel's box, in -1..1 units.
+  Alignment get alignment => Alignment(
+    size.width == 0 ? 0 : origin.dx / size.width * 2 - 1,
+    size.height == 0 ? 0 : origin.dy / size.height * 2 - 1,
+  );
 }
 
 /// Places one panel: the root menu below or above its trigger, or a submenu
@@ -530,6 +555,9 @@ class _PanelLayer extends StatelessWidget {
     required this.entries,
     required this.sound,
     required this.onClose,
+    required this.report,
+    required this.rtl,
+    this.width,
     this.sub = false,
     this.panelKey,
     this.onTab,
@@ -550,6 +578,9 @@ class _PanelLayer extends StatelessWidget {
   final List<BeuiDropdownEntry> entries;
   final bool sound;
   final void Function({bool instant, bool restoreFocus}) onClose;
+  final _Placement report;
+  final bool rtl;
+  final double? width;
   final bool sub;
   final GlobalKey? panelKey;
   final VoidCallback? onTab;
@@ -559,35 +590,35 @@ class _PanelLayer extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: relayout,
-      builder: (context, _) => TapRegion(
-        groupId: group,
-        child: CustomSingleChildLayout(
-          // Read here, in build, and handed to the delegate as a value: a
-          // layout pass may not read another render object's size.
-          delegate: _PanelDelegate(
-            anchor: anchor() ?? Rect.zero,
-            sub: sub,
-            side: side,
-            align: align,
-            offset: offset,
-          ),
-          child: _DropdownPanel(
-            entries: entries,
-            group: group,
-            node: node,
-            focus: focus,
-            reduce: reduce,
-            instant: instant,
-            animation: animation,
-            side: side,
-            sub: sub,
-            sound: sound,
-            panelKey: panelKey,
-            relayout: relayout,
-            onClose: onClose,
-            onTab: onTab,
-            onBack: onBack,
-          ),
+      builder: (context, _) => CustomSingleChildLayout(
+        // Read here, in build, and handed to the delegate as a value: a
+        // layout pass may not read another render object's size.
+        delegate: _PanelDelegate(
+          anchor: anchor() ?? Rect.zero,
+          sub: sub,
+          side: side,
+          align: align,
+          offset: offset,
+          report: report,
+          rtl: rtl,
+          width: width,
+        ),
+        child: _DropdownPanel(
+          entries: entries,
+          group: group,
+          node: node,
+          focus: focus,
+          reduce: reduce,
+          instant: instant,
+          animation: animation,
+          report: report,
+          sub: sub,
+          sound: sound,
+          panelKey: panelKey,
+          relayout: relayout,
+          onClose: onClose,
+          onTab: onTab,
+          onBack: onBack,
         ),
       ),
     );
@@ -601,6 +632,9 @@ class _PanelDelegate extends SingleChildLayoutDelegate {
     required this.side,
     required this.align,
     required this.offset,
+    required this.report,
+    required this.rtl,
+    required this.width,
   });
 
   final Rect anchor;
@@ -608,6 +642,9 @@ class _PanelDelegate extends SingleChildLayoutDelegate {
   final BeuiMenuSide side;
   final BeuiMenuAlign align;
   final double offset;
+  final _Placement report;
+  final bool rtl;
+  final double? width;
 
   static double _clamp(double value, double min, double max) =>
       math.min(math.max(value, min), math.max(min, max));
@@ -618,10 +655,12 @@ class _PanelDelegate extends SingleChildLayoutDelegate {
       _minPanelWidth,
       constraints.maxWidth - 2 * _viewportPadding,
     );
+    // A fixed width (source w-56) wins over the minimum and the viewport cap.
+    final fixed = width;
     if (sub) {
       return BoxConstraints(
-        minWidth: _minPanelWidth,
-        maxWidth: maxWidth,
+        minWidth: fixed ?? _minPanelWidth,
+        maxWidth: fixed ?? maxWidth,
         maxHeight: math.max(0, constraints.maxHeight - 2 * _viewportPadding),
       );
     }
@@ -633,8 +672,8 @@ class _PanelDelegate extends SingleChildLayoutDelegate {
       a.top - offset - _viewportPadding,
     );
     return BoxConstraints(
-      minWidth: _minPanelWidth,
-      maxWidth: maxWidth,
+      minWidth: fixed ?? _minPanelWidth,
+      maxWidth: fixed ?? maxWidth,
       maxHeight: math.max(0, room),
     );
   }
@@ -642,24 +681,42 @@ class _PanelDelegate extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final a = anchor;
-    return sub
-        ? _subPosition(a, size, childSize)
-        : _rootPosition(a, size, childSize);
+    final spot = sub
+        ? _subSpot(a, size, childSize)
+        : _rootSpot(a, size, childSize);
+    report
+      ..size = childSize
+      ..origin = spot.origin
+      ..edge = spot.edge;
+    return spot.at;
   }
 
-  Offset _rootPosition(Rect a, Size size, Size childSize) {
+  ({Offset at, Offset origin, _Edge edge}) _rootSpot(
+    Rect a,
+    Size size,
+    Size childSize,
+  ) {
     final below = a.bottom + offset;
     final above = a.top - offset;
     final roomBelow = size.height - _viewportPadding - below;
     final roomAbove = above - _viewportPadding;
-    // placement.ts: the preferred side when the menu fits there, otherwise the roomier one.
+    // placement.ts: the preferred side when the menu fits there, otherwise the
+    // roomier one.
     final fitsBelow = childSize.height <= roomBelow || roomBelow >= roomAbove;
     final fitsAbove = childSize.height <= roomAbove || roomAbove >= roomBelow;
     final bottom = side == BeuiMenuSide.bottom ? fitsBelow : !fitsAbove;
     final y = bottom ? below : above - childSize.height;
+    // Start and end swap sides in right-to-left text.
+    final startEdge = rtl ? a.right : a.left;
+    final endEdge = rtl ? a.left : a.right;
+    final anchorX = switch (align) {
+      BeuiMenuAlign.start => startEdge,
+      BeuiMenuAlign.end => endEdge,
+      BeuiMenuAlign.center => a.center.dx,
+    };
     final start = switch (align) {
-      BeuiMenuAlign.start => a.left,
-      BeuiMenuAlign.end => a.right - childSize.width,
+      BeuiMenuAlign.start => rtl ? startEdge - childSize.width : startEdge,
+      BeuiMenuAlign.end => rtl ? endEdge : endEdge - childSize.width,
       BeuiMenuAlign.center => a.center.dx - childSize.width / 2,
     };
     final x = _clamp(
@@ -667,10 +724,22 @@ class _PanelDelegate extends SingleChildLayoutDelegate {
       _viewportPadding,
       size.width - childSize.width - _viewportPadding,
     );
-    return Offset(x, y);
+    // Grow from the aligned edge, so it holds still while the panel scales in.
+    return (
+      at: Offset(x, y),
+      origin: Offset(
+        _clamp(anchorX - x, 0, childSize.width),
+        bottom ? 0 : childSize.height,
+      ),
+      edge: bottom ? _Edge.bottom : _Edge.top,
+    );
   }
 
-  Offset _subPosition(Rect a, Size size, Size childSize) {
+  ({Offset at, Offset origin, _Edge edge}) _subSpot(
+    Rect a,
+    Size size,
+    Size childSize,
+  ) {
     final right = a.right + offset;
     final left = a.left - childSize.width - offset;
     final fitsRight = right + childSize.width <= size.width - _viewportPadding;
@@ -682,15 +751,26 @@ class _PanelDelegate extends SingleChildLayoutDelegate {
         _viewportPadding,
         size.width - childSize.width - _viewportPadding,
       );
-      return Offset(x, a.bottom + 2);
+      return (
+        at: Offset(x, a.bottom + 2),
+        origin: Offset.zero,
+        edge: _Edge.bottom,
+      );
     }
-    final x = fitsRight ? right : left;
+    // A submenu opens toward the end of the row: right in left-to-right text,
+    // left in right-to-left, and flips to the other side when it has no room.
+    final useRight = rtl ? !fitsLeft : fitsRight;
     final y = _clamp(
       a.top - _subAlignOffset,
       _viewportPadding,
       size.height - childSize.height - _viewportPadding,
     );
-    return Offset(x, y);
+    final originY = _clamp(a.center.dy - y, 0, childSize.height);
+    return (
+      at: Offset(useRight ? right : left, y),
+      origin: Offset(useRight ? 0 : childSize.width, originY),
+      edge: useRight ? _Edge.right : _Edge.left,
+    );
   }
 
   // The anchor moves with the page, so the panel is laid out again every time
@@ -701,7 +781,9 @@ class _PanelDelegate extends SingleChildLayoutDelegate {
       sub != oldDelegate.sub ||
       side != oldDelegate.side ||
       align != oldDelegate.align ||
-      offset != oldDelegate.offset;
+      offset != oldDelegate.offset ||
+      rtl != oldDelegate.rtl ||
+      width != oldDelegate.width;
 }
 
 /// One selectable row, flattened out of the entries in display order.
@@ -745,7 +827,7 @@ class _DropdownPanel extends StatefulWidget {
     required this.reduce,
     required this.instant,
     required this.animation,
-    required this.side,
+    required this.report,
     required this.sub,
     required this.sound,
     required this.relayout,
@@ -762,7 +844,7 @@ class _DropdownPanel extends StatefulWidget {
   final bool reduce;
   final bool instant;
   final Animation<double> animation;
-  final BeuiMenuSide side;
+  final _Placement report;
   final bool sub;
   final bool sound;
   final Listenable relayout;
@@ -782,6 +864,7 @@ class _DropdownPanelState extends State<_DropdownPanel> {
   final _subRowKeys = <int, GlobalKey>{};
   final _subPanelKeys = <int, GlobalKey>{};
   final _subNodes = <int, FocusNode>{};
+  final _subReports = <int, _Placement>{};
   final _navigator = BeuiMenuNavigator();
   List<_Row> _rows = const [];
   int? _active;
@@ -1066,7 +1149,6 @@ class _DropdownPanelState extends State<_DropdownPanel> {
       ],
     );
 
-    final bottom = widget.side == BeuiMenuSide.bottom;
     final body = Focus(
       focusNode: widget.node,
       onKeyEvent: _onKey,
@@ -1117,17 +1199,26 @@ class _DropdownPanelState extends State<_DropdownPanel> {
         // Grows from its trigger: scale and travel ease out, opacity lands
         // in the first 120ms of the 200ms open.
         final t = beuiEaseOut.transform(a);
-        final sign = bottom ? -1.0 : 1.0;
         final travel = (1 - t) * _openTravel;
+        // Read the placement the layout actually chose, so a flipped panel
+        // grows from the edge that touches its trigger.
+        final edge = widget.report.edge;
+        final vertical = edge == _Edge.top || edge == _Edge.bottom;
+        final toward = switch (edge) {
+          _Edge.bottom => -1.0,
+          _Edge.top => 1.0,
+          _Edge.right => -1.0,
+          _Edge.left => 1.0,
+        };
         return Opacity(
           opacity: (a / 0.6).clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: widget.sub ? Offset(-travel, 0) : Offset(0, travel * sign),
+            offset: vertical
+                ? Offset(0, travel * toward)
+                : Offset(travel * toward, 0),
             child: Transform.scale(
               scale: lerpDouble(_openScale, 1, t)!,
-              alignment: widget.sub
-                  ? Alignment.topLeft
-                  : Alignment(-1, bottom ? -1 : 1),
+              alignment: widget.report.alignment,
               child: child,
             ),
           ),
@@ -1178,7 +1269,15 @@ class _DropdownPanelState extends State<_DropdownPanel> {
               inset: entry.inset,
               checked: entry.checked,
               onActivate: (keyboard) {
-                if (widget.sound) beuiPlaySound(context, BeuiSounds.tick);
+                // Upstream plays the select sound for a pick that stays open;
+                // a pick that closes the menu sounds through the close sweep.
+                if (!entry.closeOnSelect) {
+                  beuiPlaySound(
+                    context,
+                    BeuiSounds.select,
+                    enabled: widget.sound,
+                  );
+                }
                 entry.onCheckedChange?.call(!entry.checked);
                 if (entry.closeOnSelect) widget.onClose(instant: keyboard);
               },
@@ -1194,8 +1293,13 @@ class _DropdownPanelState extends State<_DropdownPanel> {
                 checked: entry.value == item.value,
                 isRadio: true,
                 onActivate: (_) {
-                  if (widget.sound && entry.value != item.value) {
-                    beuiPlaySound(context, BeuiSounds.tick);
+                  // Upstream: `if (!closeOnSelect && !checked) playSelect()`.
+                  if (entry.value != item.value) {
+                    beuiPlaySound(
+                      context,
+                      BeuiSounds.select,
+                      enabled: widget.sound,
+                    );
                   }
                   entry.onValueChange?.call(item.value);
                 },
@@ -1205,7 +1309,7 @@ class _DropdownPanelState extends State<_DropdownPanel> {
         case BeuiDropdownLabel():
           children.add(
             Padding(
-              padding: EdgeInsets.fromLTRB(
+              padding: EdgeInsetsDirectional.fromSTEB(
                 _rowInset + (entry.inset ? _insetPadding : _labelPadding),
                 6,
                 _rowInset + _labelPadding,
@@ -1260,9 +1364,9 @@ class _DropdownPanelState extends State<_DropdownPanel> {
         key: rowKey,
         height: _rowHeight,
         child: Padding(
-          padding: EdgeInsets.only(
-            left: row.inset ? _insetPadding : _labelPadding,
-            right: _labelPadding,
+          padding: EdgeInsetsDirectional.only(
+            start: row.inset ? _insetPadding : _labelPadding,
+            end: _labelPadding,
           ),
           child: Row(
             children: [
@@ -1304,7 +1408,15 @@ class _DropdownPanelState extends State<_DropdownPanel> {
               ],
               if (row.sub != null) ...[
                 const SizedBox(width: 8),
-                Icon(LucideIcons.chevron_right, size: 16, color: muted),
+                // Points toward the submenu: mirrored in right-to-left text.
+                Transform.flip(
+                  flipX: Directionality.of(context) == TextDirection.rtl,
+                  child: Icon(
+                    LucideIcons.chevron_right,
+                    size: 16,
+                    color: muted,
+                  ),
+                ),
               ],
             ],
           ),
@@ -1373,6 +1485,8 @@ class _DropdownPanelState extends State<_DropdownPanel> {
         sound: widget.sound,
         sub: true,
         panelKey: subPanelKey,
+        report: _subReports.putIfAbsent(index, _Placement.new),
+        rtl: Directionality.of(context) == TextDirection.rtl,
         onClose: ({bool instant = false, bool restoreFocus = true}) =>
             _closeSub(index, restoreFocus: restoreFocus),
         onTab: () => widget.onClose(instant: true),

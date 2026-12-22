@@ -73,12 +73,15 @@ class BeuiMenuNavigator {
     return null;
   }
 
-  /// Forgets the buffer and stops its timer.
-  void dispose() {
+  /// Forgets the typed letters, so the next key starts a new search.
+  void reset() {
     _timer?.cancel();
     _timer = null;
     _query = '';
   }
+
+  /// Forgets the buffer and stops its timer. Call when the menu is disposed.
+  void dispose() => reset();
 
   static List<int> _enabledIds(List<bool> enabled) => [
     for (var i = 0; i < enabled.length; i++)
