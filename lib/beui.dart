@@ -685,6 +685,14 @@ export 'src/motion/signup_form.dart'
         beuiPasswordStrength;
 
 // v3-agents exports
+export 'src/motion/context_meter.dart'
+    show
+        BeuiContextMeter,
+        BeuiContextMeterAlign,
+        BeuiContextMeterSide,
+        BeuiContextSegment,
+        beuiContextMeterMessages;
+export 'src/motion/voice_note.dart' show BeuiVoiceNote, beuiVoiceNoteMessages;
 export 'src/motion/voice_orb.dart'
     show
         BeuiVoiceAnalyser,

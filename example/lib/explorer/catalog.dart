@@ -5,6 +5,7 @@
 // site's sidebar, wired to the Flutter demo builders.
 import 'package:flutter/widgets.dart';
 
+import '../demos/context_meter_demo.dart';
 import '../demos/split_flap_demo.dart';
 import '../demos/liquid_action_menu_demo.dart';
 import '../demos/swipe_deck_demo.dart';
@@ -116,6 +117,7 @@ import '../demos/todo_list_demo.dart';
 import '../demos/tool_approval_demo.dart';
 import '../demos/tool_result_demo.dart';
 import '../demos/tooltip_demo.dart';
+import '../demos/voice_note_demo.dart';
 import '../demos/voice_orb_demo.dart';
 import '../demos/wallet_card_demo.dart';
 import '../demos/wheel_picker_demo.dart';
@@ -1106,6 +1108,23 @@ const List<ExploreEntry> kAgents = [
     blurb:
         'Breathing liquid voice visualization with custom pigments and a voice-reactive silhouette.',
     builder: voiceOrbDemo,
+  ),
+  ExploreEntry(
+    title: 'Voice Note',
+    slug: 'voice-note',
+    section: ExploreSection.agents,
+    isNew: true,
+    blurb: 'A mic button that opens into a recording bar with a live waveform.',
+    builder: voiceNoteDemo,
+  ),
+  ExploreEntry(
+    title: 'Context Meter',
+    slug: 'context-meter',
+    section: ExploreSection.agents,
+    isNew: true,
+    blurb:
+        "A pill with a ring that shows how full an AI chat's context window is, and opens into a breakdown.",
+    builder: contextMeterDemo,
   ),
   ExploreEntry(
     title: 'Agent Theme',

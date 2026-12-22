@@ -13,6 +13,7 @@ import '../overlay/semantics_move_guard.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '../tokens/shadows.dart';
+import '_input_modality.dart';
 
 class _TooltipProviderScope extends InheritedWidget {
   const _TooltipProviderScope({required this.state, required super.child});
@@ -346,6 +347,7 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     super.initState();
     installTooltipSemanticsMoveGuard();
     _tooltipSession.clients++;
+    BeuiInputModality.attach();
     WidgetsBinding.instance.addObserver(this);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointer);
     HardwareKeyboard.instance.addHandler(_onKeyboardModality);
@@ -358,6 +360,7 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onGlobalPointer);
     HardwareKeyboard.instance.removeHandler(_onKeyboardModality);
     SemanticsBinding.instance.removeSemanticsActionListener(_onSemanticAction);
+    BeuiInputModality.detach();
     _triggerFocus.dispose();
     _tooltipSession.detach(_owner);
     for (final position in _anchorScrollPositions) {
@@ -857,7 +860,9 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
           skipTraversal: true,
           onFocusChange: (focused) {
             if (focused) {
-              _focused = !_pointerFocus;
+              // Focus a widget moved here after a press somewhere else is not
+              // keyboard focus either (upstream `focusFromKeyboard`).
+              _focused = !_pointerFocus && BeuiInputModality.keyboard.value;
               // Keyboard focus is the only way a keyboard user reads the label, so it shows at once.
               if (_focused) _show(immediate: true, instant: true);
               return;
