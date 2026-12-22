@@ -436,7 +436,9 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                   top: 0,
                   bottom: 0,
                   child: ColoredBox(
-                    color: colors.border.withValues(alpha: 0.7),
+                    color: colors.border.withValues(
+                      alpha: colors.border.a * 0.7,
+                    ),
                     child: const SizedBox(width: 1),
                   ),
                 ),

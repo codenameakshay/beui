@@ -341,7 +341,9 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
                           style: IconButton.styleFrom(
                             fixedSize: const Size(40, 40),
                             side: BorderSide(
-                              color: colors.border.withValues(alpha: 0.7),
+                              color: colors.border.withValues(
+                                alpha: colors.border.a * 0.7,
+                              ),
                             ),
                             backgroundColor: colors.background.withValues(
                               alpha: 0.5,
@@ -508,7 +510,9 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
                             decoration: BoxDecoration(
                               color: colors.background.withValues(alpha: 0.25),
                               border: Border.all(
-                                color: colors.border.withValues(alpha: 0.7),
+                                color: colors.border.withValues(
+                                  alpha: colors.border.a * 0.7,
+                                ),
                               ),
                               borderRadius: BorderRadius.circular(16),
                             ),
@@ -643,7 +647,9 @@ class _FanPreview extends StatelessWidget {
     },
     child: DecoratedBox(
       decoration: BoxDecoration(
-        border: Border.all(color: colors.border.withValues(alpha: 0.8)),
+        border: Border.all(
+          color: colors.border.withValues(alpha: colors.border.a * 0.8),
+        ),
         borderRadius: BorderRadius.circular(8),
         color: colors.background.withValues(alpha: 0.45),
       ),
@@ -672,7 +678,9 @@ class _FolderFront extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: colors.background.withValues(alpha: 0.9),
-      border: Border.all(color: colors.border.withValues(alpha: 0.8)),
+      border: Border.all(
+        color: colors.border.withValues(alpha: colors.border.a * 0.8),
+      ),
       borderRadius: BorderRadius.circular(16),
     ),
     child: Column(
@@ -703,7 +711,9 @@ class _FolderFront extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             border: Border(
-              top: BorderSide(color: colors.border.withValues(alpha: 0.65)),
+              top: BorderSide(
+                color: colors.border.withValues(alpha: colors.border.a * 0.65),
+              ),
             ),
           ),
           child: Row(
@@ -771,7 +781,9 @@ class _FolderOverlayGrid extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: colors.background.withValues(alpha: 0.5),
                     border: Border.all(
-                      color: colors.border.withValues(alpha: 0.8),
+                      color: colors.border.withValues(
+                        alpha: colors.border.a * 0.8,
+                      ),
                     ),
                     borderRadius: BorderRadius.circular(12),
                   ),

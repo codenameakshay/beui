@@ -96,9 +96,7 @@ class _BreadcrumbDemoState extends State<_BreadcrumbDemo> {
                 decoration: BoxDecoration(
                   border: Border(
                     top: BorderSide(
-                      color: BeuiColors.resolve(
-                        context,
-                      ).border.withValues(alpha: 0.6),
+                      color: _softBorder(BeuiColors.resolve(context)),
                     ),
                   ),
                 ),
@@ -174,7 +172,7 @@ class _NextPathButtonState extends State<_NextPathButton> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              border: Border.all(color: colors.border.withValues(alpha: 0.6)),
+              border: Border.all(color: _softBorder(colors)),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -208,3 +206,7 @@ class _NextPathButtonState extends State<_NextPathButton> {
     );
   }
 }
+
+/// `border-border/60`: 60% of the border colour's own opacity.
+Color _softBorder(BeuiColors colors) =>
+    colors.border.withValues(alpha: colors.border.a * 0.6);
