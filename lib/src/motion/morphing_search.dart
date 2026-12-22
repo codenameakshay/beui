@@ -92,9 +92,10 @@ class BeuiMorphingSearch extends StatefulWidget {
   State<BeuiMorphingSearch> createState() => _BeuiMorphingSearchState();
 }
 
-// Framer duration/bounce conversion: ω=2π/0.58, ζ=1−0.22, k=ω², c=2ζω.
+// Source `{duration: 0.58, bounce: 0.22}`: motion's `findSpring` (12.43.0) solves
+// it to ω = 15.756 with ζ = 0.78.
 const _searchMorph = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 117.4, damping: 16.9),
+  SpringDescription(mass: 1, stiffness: 248.254, damping: 24.579),
 );
 
 class _BeuiMorphingSearchState extends State<BeuiMorphingSearch> {

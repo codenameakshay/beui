@@ -9,20 +9,20 @@ import '../_engine.dart' show SpringMotion;
 /// surface. Source: `MORPH = { type: "spring", duration: 0.5, bounce: 0.22 }`.
 ///
 /// Framer's `duration`/`bounce` spring → [SpringDescription] (mass 1):
-/// `ω = 2π/0.5 ≈ 12.57`, damping ratio `ζ = 1 − bounce = 0.78`, so
-/// `stiffness = ω² ≈ 158`, `damping = 2ζω ≈ 19.6`. Bouncy on purpose — the
+/// motion's `findSpring` (12.43.0) solves it to `ω = 18.277` with `ζ = 0.78`, the
+/// same spring as `beuiSpringMorph`. Bouncy on purpose — the
 /// panel overshoots slightly as it snaps open.
 const kWalletMorph = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 158, damping: 19.6),
+  SpringDescription(mass: 1, stiffness: 334.05, damping: 28.512),
 );
 
 /// The leading icon + input in the search bar travel across the row, so they
 /// glide on a **critically-damped** spring (no overshoot) rather than inheriting
 /// the box's bounce — otherwise the icon reads as jittering right-then-left.
 /// Source: `glide = { type: "spring", duration: 0.5, bounce: 0 }` → `ζ = 1`,
-/// `stiffness = ω² ≈ 158`, `damping = 2ω ≈ 25.1`.
+/// `ω = 18.467` from the same solver.
 const kWalletGlide = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 158, damping: 25.1),
+  SpringDescription(mass: 1, stiffness: 341.024, damping: 36.934),
 );
 
 /// List reveal stagger — source `LIST` variants: `staggerChildren: 0.035`,
