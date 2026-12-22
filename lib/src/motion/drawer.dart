@@ -40,13 +40,13 @@ const double _dismissShare = 0.35;
 /// Toward the edge the finger is followed fully.
 const double _pageResistance = 0.04;
 
-/// The spring a released, undismissed drag returns with. These are Framer's
-/// defaults for a drag that snaps back to its constraint (`bounceStiffness` 500,
-/// `bounceDamping` 10); the source does not set them.
+/// The spring a released, undismissed drag returns with, from rest. These are
+/// framer-motion 12.43.0's values for a drag with `dragElastic` set and
+/// `dragMomentum` off (`VisualElementDragControls.startAnimation`).
 const SpringDescription _snapBack = SpringDescription(
   mass: 1,
-  stiffness: 500,
-  damping: 10,
+  stiffness: 200,
+  damping: 40,
 );
 
 /// Which edge the drawer slides from.
@@ -127,7 +127,12 @@ class BeuiDrawer extends StatelessWidget {
       barrierEnterDuration: reduce ? _fadeIn : _scrimIn,
       barrierExitDuration: _scrimOut,
       barrierCurve: beuiEaseOut,
-      onDismiss: () => onOpenChange(false),
+      barrierLabel: t('close'),
+      // Always given, so Escape stops here when the drawer may not close,
+      // instead of closing a layer beneath it.
+      onDismiss: () {
+        if (dismissible) onOpenChange(false);
+      },
       // The envelope keeps the overlay mounted for the whole slide; the slide
       // itself runs on its own controller inside the panel.
       enterDuration: reduce ? _fadeIn : _slideIn,
@@ -138,7 +143,6 @@ class BeuiDrawer extends StatelessWidget {
         reduce: reduce,
         label: label,
         dismissible: dismissible,
-        closeLabel: t('close'),
         onDismiss: () => onOpenChange(false),
         child: child,
       ),
@@ -155,7 +159,6 @@ class _DrawerPanel extends StatefulWidget {
     required this.reduce,
     required this.label,
     required this.dismissible,
-    required this.closeLabel,
     required this.onDismiss,
     required this.child,
   });
@@ -165,7 +168,6 @@ class _DrawerPanel extends StatefulWidget {
   final bool reduce;
   final String? label;
   final bool dismissible;
-  final String closeLabel;
   final VoidCallback onDismiss;
   final Widget child;
 
@@ -187,17 +189,6 @@ class _DrawerPanelState extends State<_DrawerPanel>
 
   /// The offset the panel draws, toward the edge, in px.
   double _visible = 0;
-
-  /// Release velocity of the swipe, toward the edge, px/s.
-  double _releaseVelocity = 0;
-
-  /// The panel itself takes focus on open (upstream focuses the dialog with
-  /// tabIndex -1), so the overlay's autofocus cannot be lost to a focus that
-  /// was already elsewhere.
-  final FocusNode _panelFocus = FocusNode(debugLabel: 'beui_drawer_panel');
-
-  /// What had focus when the drawer opened; focus returns there on close.
-  FocusNode? _opener;
 
   /// Set when a swipe asked to close, until the owner answers.
   bool _dismissRequested = false;
@@ -224,20 +215,11 @@ class _DrawerPanelState extends State<_DrawerPanel>
     _snap = AnimationController.unbounded(vsync: this)..addListener(_onSnap);
     widget.animation.addStatusListener(_onStatus);
     _onStatus(status);
-    _opener = FocusManager.instance.primaryFocus;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _panelFocus.requestFocus();
-    });
   }
 
   @override
   void dispose() {
     widget.animation.removeStatusListener(_onStatus);
-    final opener = _opener;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (opener != null && opener.context != null) opener.requestFocus();
-    });
-    _panelFocus.dispose();
     _snap.dispose();
     _slide.dispose();
     super.dispose();
@@ -285,7 +267,6 @@ class _DrawerPanelState extends State<_DrawerPanel>
 
   void _dragEnd(DragEndDetails details) {
     final velocity = (details.primaryVelocity ?? 0) * _toward;
-    _releaseVelocity = velocity;
     final dismiss =
         velocity > _flingPxPerSecond || _raw > _width * _dismissShare;
     if (!dismiss) {
@@ -312,9 +293,7 @@ class _DrawerPanelState extends State<_DrawerPanel>
   void _springBack() {
     if (_visible == 0) return;
     _snap.value = _visible;
-    _snap.animateWith(
-      SpringSimulation(_snapBack, _visible, 0, _releaseVelocity),
-    );
+    _snap.animateWith(SpringSimulation(_snapBack, _visible, 0, 0));
   }
 
   @override
@@ -324,46 +303,43 @@ class _DrawerPanelState extends State<_DrawerPanel>
     // Above the on-screen keyboard, so a field inside stays visible.
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
 
-    final surface = Focus(
-      focusNode: _panelFocus,
-      child: Semantics(
-        scopesRoute: true,
-        namesRoute: true,
-        label: widget.label,
-        explicitChildNodes: true,
-        child: GestureDetector(
-          // Only a finger or pen swipes; a mouse drag selects text.
-          supportedDevices: const {
-            PointerDeviceKind.touch,
-            PointerDeviceKind.stylus,
-          },
-          excludeFromSemantics: true,
-          onHorizontalDragStart: widget.dismissible ? _dragStart : null,
-          onHorizontalDragUpdate: widget.dismissible ? _dragUpdate : null,
-          onHorizontalDragEnd: widget.dismissible ? _dragEnd : null,
-          child: Material(
-            key: const ValueKey('beui_drawer_panel'),
-            type: MaterialType.transparency,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.background,
-                // Only the corners facing the page are rounded (rounded-l-2xl).
-                borderRadius: BorderRadius.horizontal(
-                  left: _isRight ? const Radius.circular(16) : Radius.zero,
-                  right: _isRight ? Radius.zero : const Radius.circular(16),
-                ),
-                border: Border(
-                  left: _isRight
-                      ? BorderSide(color: colors.border)
-                      : BorderSide.none,
-                  right: _isRight
-                      ? BorderSide.none
-                      : BorderSide(color: colors.border),
-                ),
-                boxShadow: beuiPanelShadow,
+    final surface = Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      label: widget.label,
+      explicitChildNodes: true,
+      child: GestureDetector(
+        // Only a finger or pen swipes; a mouse drag selects text.
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+        },
+        excludeFromSemantics: true,
+        onHorizontalDragStart: widget.dismissible ? _dragStart : null,
+        onHorizontalDragUpdate: widget.dismissible ? _dragUpdate : null,
+        onHorizontalDragEnd: widget.dismissible ? _dragEnd : null,
+        child: Material(
+          key: const ValueKey('beui_drawer_panel'),
+          type: MaterialType.transparency,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.background,
+              // Only the corners facing the page are rounded (rounded-l-2xl).
+              borderRadius: BorderRadius.horizontal(
+                left: _isRight ? const Radius.circular(16) : Radius.zero,
+                right: _isRight ? Radius.zero : const Radius.circular(16),
               ),
-              child: SizedBox.expand(child: widget.child),
+              border: Border(
+                left: _isRight
+                    ? BorderSide(color: colors.border)
+                    : BorderSide.none,
+                right: _isRight
+                    ? BorderSide.none
+                    : BorderSide(color: colors.border),
+              ),
+              boxShadow: beuiPanelShadow,
             ),
+            child: SizedBox.expand(child: widget.child),
           ),
         ),
       ),

@@ -116,6 +116,26 @@ bool focusInsideDrawer(WidgetTester t) {
 }
 
 void main() {
+  testWidgets('Escape does not close a drawer that may not be dismissed', (
+    tester,
+  ) async {
+    final asked = <bool>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BeuiDrawer(
+          open: true,
+          dismissible: false,
+          onOpenChange: asked.add,
+          child: const Text('panel'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(asked, isEmpty);
+  });
+
   testWidgets('opens and closes', (tester) async {
     await tester.pumpWidget(const _Host());
     expect(find.text('DRAWER'), findsNothing);
