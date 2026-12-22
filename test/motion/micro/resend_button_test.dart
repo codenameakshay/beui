@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:beui/src/motion/micro/resend_button.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
@@ -71,7 +73,7 @@ void main() {
       expect(sends, 1);
       // The send's future settles, then the phase reads Code sent for a beat.
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('Code sent'), findsOneWidget);
+      expect(find.bySemanticsLabel('Code sent'), findsOneWidget);
       // Once the beat is over the next cooldown has begun, so a press does
       // nothing.
       await tester.pump(const Duration(milliseconds: 1300));
@@ -103,5 +105,31 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 40));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('says it is unavailable while cooling, then announces', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    var now = DateTime(2026, 1, 1, 12);
+    await withClock(Clock(() => now), () async {
+      await tester.pumpWidget(_app());
+      final button = find.semantics.byPredicate(
+        (node) => node.flagsCollection.isButton,
+      );
+      Tristate enabled() => button.evaluate().single.flagsCollection.isEnabled;
+      expect(enabled(), Tristate.isFalse);
+      now = now.add(const Duration(minutes: 1));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(enabled(), Tristate.isTrue);
+      expect(
+        find.semantics.byPredicate(
+          (node) => node.flagsCollection.isLiveRegion && node.label.isNotEmpty,
+        ),
+        findsOne,
+      );
+    });
+    handle.dispose();
   });
 }

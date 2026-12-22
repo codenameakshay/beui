@@ -1,4 +1,4 @@
-import 'package:beui/src/motion/micro/reaction_picker.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiReactionPicker]. Hover or press to open the tray.

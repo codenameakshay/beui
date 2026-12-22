@@ -211,27 +211,31 @@ class _Flight {
 /// inside the screen.
 ///
 /// Controlled with [value] and [onValueChange], or uncontrolled with
-/// [defaultValue]. A null [value] means uncontrolled, so a controlled picker
-/// that has no reaction must use the [defaultValue] route instead.
+/// [defaultValue]. Pass `controlled: true` when a null [value] means "no
+/// reaction yet" rather than "uncontrolled".
 class BeuiReactionPicker extends StatefulWidget {
   /// Creates a reaction picker.
   const BeuiReactionPicker({
     this.reactions,
     this.value,
+    bool? controlled,
     this.defaultValue,
     this.onValueChange,
     this.count = 0,
     this.labels,
     this.sound = false,
     super.key,
-  });
+  }) : controlled = controlled ?? value != null;
 
   /// The choices, in order. Null uses like, love, haha, fire and party.
   final List<BeuiReaction>? reactions;
 
-  /// The viewer's reaction id. Null means uncontrolled, and the picker keeps
-  /// [defaultValue] itself.
+  /// The viewer's reaction id, or null for none. See [controlled].
   final String? value;
+
+  /// Whether [value] is the whole truth, null included. Defaults to true when
+  /// [value] is given; otherwise the picker keeps its own from [defaultValue].
+  final bool controlled;
 
   /// The initial reaction id when uncontrolled. Default: null.
   final String? defaultValue;
@@ -258,6 +262,10 @@ class _OpenIntent extends Intent {
   const _OpenIntent();
 }
 
+class _PressIntent extends Intent {
+  const _PressIntent();
+}
+
 class _DismissIntent extends Intent {
   const _DismissIntent();
 }
@@ -276,6 +284,9 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
   final Map<String, FocusNode> _optionFocus = {};
   final FocusNode _triggerFocus = FocusNode(debugLabel: 'reaction trigger');
   String? _internal;
+  // The reactions last built, the built-in ones included.
+  List<BeuiReaction> _shown = const [];
+  bool _closing = false;
   String? _active;
   _Flight? _flight;
   int _catches = 0;
@@ -298,7 +309,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
   late final AnimationController _flightTime;
   late final AnimationController _catchTime;
 
-  String? get _value => widget.value ?? _internal;
+  String? get _value => widget.controlled ? widget.value : _internal;
 
   @override
   void initState() {
@@ -407,6 +418,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     _portal.show();
     setState(() {
       _trayMounted = true;
+      _closing = false;
       _openedByHover = byHover;
       _focusOnOpen = byKeyboard;
     });
@@ -428,7 +440,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_focusOnOpen) return;
         _focusOnOpen = false;
-        final reactions = widget.reactions ?? const <BeuiReaction>[];
+        final reactions = _shown;
         if (reactions.isEmpty) return;
         _nodeFor(reactions[_startIndex(reactions)].id).requestFocus();
       });
@@ -441,7 +453,10 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     if (!silent) {
       beuiPlaySound(context, BeuiSounds.close, enabled: widget.sound);
     }
-    setState(() => _active = null);
+    setState(() {
+      _active = null;
+      _closing = true;
+    });
     if (focusTrigger || focusWasInTray) _triggerFocus.requestFocus();
     _reduce = MediaQuery.disableAnimationsOf(context);
     if (_reduce) {
@@ -540,7 +555,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     } else if (next != null) {
       _bumpCatch();
     }
-    if (widget.value == null) setState(() => _internal = next);
+    if (!widget.controlled) setState(() => _internal = next);
     widget.onValueChange?.call(next);
     _close(focusTrigger: true, silent: true);
   }
@@ -674,7 +689,8 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     );
     _reduce = MediaQuery.disableAnimationsOf(context);
     final colors = BeuiColors.resolve(context);
-    final reactions = widget.reactions ?? _defaultReactions(context, t);
+    final reactions = _shown =
+        widget.reactions ?? _defaultReactions(context, t);
     final value = _value;
     final chosen = _find(reactions, value);
     // While a reaction is in the air, the trigger still shows what it had.
@@ -699,12 +715,25 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
       onActivate: _onTrigger,
       extraShortcuts: const {
         SingleActivator(LogicalKeyboardKey.arrowUp): _OpenIntent(),
+        // Pressing by key also moves focus in, which a tap does not.
+        SingleActivator(LogicalKeyboardKey.enter): _PressIntent(),
+        SingleActivator(LogicalKeyboardKey.space): _PressIntent(),
         SingleActivator(LogicalKeyboardKey.escape): _DismissIntent(),
       },
       extraActions: {
         _OpenIntent: CallbackAction<Intent>(
           onInvoke: (_) {
             if (!_trayMounted) _open(byKeyboard: true);
+            return null;
+          },
+        ),
+        _PressIntent: CallbackAction<Intent>(
+          onInvoke: (_) {
+            if (_trayMounted) {
+              _onTrigger();
+            } else {
+              _open(byKeyboard: true);
+            }
             return null;
           },
         ),
@@ -878,6 +907,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
                           blob: _blob,
                           active: _active,
                           startIndex: _startIndex(reactions),
+                          closing: _closing,
                           focusFor: _nodeFor,
                           iconKeyFor: _iconKeyFor,
                           onHover: (id) => _hover(id, reactions),
@@ -916,6 +946,7 @@ class _TrayBody extends StatelessWidget {
     required this.blob,
     required this.active,
     required this.startIndex,
+    required this.closing,
     required this.focusFor,
     required this.iconKeyFor,
     required this.onHover,
@@ -934,6 +965,7 @@ class _TrayBody extends StatelessWidget {
   final SingleMotionController blob;
   final String? active;
   final int startIndex;
+  final bool closing;
   final FocusNode Function(String id) focusFor;
   final GlobalKey Function(String id) iconKeyFor;
   final ValueChanged<String> onHover;
@@ -1009,7 +1041,11 @@ class _TrayBody extends StatelessWidget {
                 _Chip(
                   left: _trayInset + i * _optionSlot,
                   label: reactions[i].label,
-                  lifted: active == reactions[i].id && !reduce,
+                  // The source clips the chip with the tray until it is open.
+                  lifted:
+                      active == reactions[i].id &&
+                      !reduce &&
+                      reveal.value < 0.02,
                 ),
             ],
           ),
@@ -1018,7 +1054,8 @@ class _TrayBody extends StatelessWidget {
         return Opacity(
           opacity: panelFade.value.clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: Offset(0, reduce ? 0 : 8 * (1 - entrance)),
+            // In from 8px, out to 6px, as the source does.
+            offset: Offset(0, reduce ? 0 : (closing ? 6 : 8) * (1 - entrance)),
             child: Transform.scale(
               scale: reduce ? 1 : 0.85 + 0.15 * entrance,
               child: body,

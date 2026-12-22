@@ -1,5 +1,4 @@
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/micro/confetti.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiConfetti]. Still until a button is pressed.

@@ -5,6 +5,7 @@ import '../../sound/sound_provider.dart';
 import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
+import '../_announcer.dart';
 import '../_engine.dart';
 import '../_svg_path.dart';
 import '_feedback_button.dart';
@@ -212,10 +213,8 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
               ),
             ),
             // Announces the vote to screen readers as it changes.
-            Semantics(
-              liveRegion: true,
-              label: chosen == null ? '' : t('voted', {'label': chosen.label}),
-              child: const SizedBox.shrink(),
+            BeuiAnnouncer(
+              chosen == null ? '' : t('voted', {'label': chosen.label}),
             ),
           ],
         ),

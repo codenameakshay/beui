@@ -9,13 +9,23 @@ import '../demos/feedback/send_button_demo.dart';
 import '../demos/feedback/share_button_demo.dart';
 import '../demos/feedback/status_icon_demo.dart';
 import '../demos/micro/add_to_cart_demo.dart';
+import '../demos/micro/back_to_top_demo.dart';
 import '../demos/micro/bookmark_button_demo.dart';
+import '../demos/micro/clap_button_demo.dart';
+import '../demos/micro/click_burst_demo.dart';
+import '../demos/micro/confetti_demo.dart';
 import '../demos/micro/copy_button_demo.dart';
 import '../demos/micro/delete_button_demo.dart';
 import '../demos/micro/download_button_demo.dart';
 import '../demos/micro/follow_button_demo.dart';
 import '../demos/micro/like_button_demo.dart';
+import '../demos/micro/password_reveal_demo.dart';
+import '../demos/micro/pin_button_demo.dart';
+import '../demos/micro/reaction_picker_demo.dart';
+import '../demos/micro/resend_button_demo.dart';
 import '../demos/micro/star_rating_demo.dart';
+import '../demos/micro/task_check_demo.dart';
+import '../demos/micro/text_morph_demo.dart';
 import '../demos/micro/upvote_button_demo.dart';
 import 'catalog.dart';
 
@@ -60,6 +70,16 @@ const List<ExploreEntry> kMicroInteractions = [
         'Copies text and confirms it: the pill tints, the icon blurs into a check that draws its stroke, and Copy morphs letter by letter into Copied.',
     builder: copyButtonDemo,
     sourceFile: 'example/lib/demos/micro/copy_button_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Text Morph',
+    slug: 'text-morph',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'Text that morphs between strings: shared letters glide into place while new ones spring up one by one and old ones drop away. For button states.',
+    builder: textMorphDemo,
+    sourceFile: 'example/lib/demos/micro/text_morph_demo.dart',
   ),
   ExploreEntry(
     title: 'Follow Button',
@@ -152,6 +172,16 @@ const List<ExploreEntry> kMicroInteractions = [
     sourceFile: 'example/lib/demos/feedback/notification_bell_demo.dart',
   ),
   ExploreEntry(
+    title: 'Reaction Picker',
+    slug: 'reaction-picker',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'A reaction button whose tray grows out of it in colour; the one you pick arcs onto the button, which catches it with a burst as the count rolls.',
+    builder: reactionPickerDemo,
+    sourceFile: 'example/lib/demos/micro/reaction_picker_demo.dart',
+  ),
+  ExploreEntry(
     title: 'Share Button',
     slug: 'share-button',
     section: ExploreSection.microInteractions,
@@ -200,5 +230,85 @@ const List<ExploreEntry> kMicroInteractions = [
         'One status icon that morphs instead of swapping: a breathing arc spins while syncing, then sweeps on to close the ring, which fills green, amber or red as a white check, exclamation or cross draws in.',
     builder: statusIconDemo,
     sourceFile: 'example/lib/demos/feedback/status_icon_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Confetti',
+    slug: 'confetti',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'Confetti for success moments, called like a toast: confetti() from any handler throws a burst from a button or a point, on one canvas that exists only while pieces fall.',
+    builder: confettiDemo,
+    sourceFile: 'example/lib/demos/micro/confetti_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Click Burst',
+    slug: 'click-burst',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'Wrap any clickable element and each click throws a small burst of stars and dots from the point you click: a moment of delight on a check, a like or a save.',
+    builder: clickBurstDemo,
+    sourceFile: 'example/lib/demos/micro/click_burst_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Clap Button',
+    slug: 'clap-button',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'A clap button with a count: each tap smacks the hands together, fans out a small burst of lines and kicks a springy +N streak bubble while the total rolls up; holding claps at a steady rate, and at the cap the hands shake instead.',
+    builder: clapButtonDemo,
+    sourceFile: 'example/lib/demos/micro/clap_button_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Password Reveal',
+    slug: 'password-reveal',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'A password input whose eye morphs shut with lashes and springs back open, while each masked dot bursts and its letter bounces in left to right, then squashes back into a dot right to left on hide.',
+    builder: passwordRevealDemo,
+    sourceFile: 'example/lib/demos/micro/password_reveal_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Task Check',
+    slug: 'task-check',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'A to-do row whose round box pops full with a bouncy check and a ripple, then a wavy pen stroke strikes through the task text and springs straight as it dims, retracting faster on undo.',
+    builder: taskCheckDemo,
+    sourceFile: 'example/lib/demos/micro/task_check_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Resend Button',
+    slug: 'resend-button',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'A resend code button that is its own timer: a primary tint charges across the pill as the seconds roll down, then it turns solid with a spinning arrow, sends, and pops a check with Code sent.',
+    builder: resendButtonDemo,
+    sourceFile: 'example/lib/demos/micro/resend_button_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Pin Button',
+    slug: 'pin-button',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'A pin toggle: pinning lifts and leans the pin, then drops it into place with a bounce while a shadow grows under the tip, a ring pulses where it lands and the head fills; unpinning pops it up and back to the outline, faster.',
+    builder: pinButtonDemo,
+    sourceFile: 'example/lib/demos/micro/pin_button_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Back To Top',
+    slug: 'back-to-top',
+    section: ExploreSection.microInteractions,
+    isNew: true,
+    blurb:
+        'A round back to top button whose ring fills as you scroll; it springs in past a threshold, its arrow turns primary at the end, and on press the arrow launches up and out as the page scrolls smoothly to the top.',
+    builder: backToTopDemo,
+    sourceFile: 'example/lib/demos/micro/back_to_top_demo.dart',
   ),
 ];

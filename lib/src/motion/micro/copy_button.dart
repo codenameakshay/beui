@@ -9,6 +9,7 @@ import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
+import '../_announcer.dart';
 import '../_engine.dart';
 import '../text_morph.dart';
 import '_micro_button.dart';
@@ -194,11 +195,7 @@ class _BeuiCopyButtonState extends State<BeuiCopyButton> {
           top: 0,
           width: 0,
           height: 0,
-          child: Semantics(
-            liveRegion: true,
-            label: copied ? t('copied') : '',
-            child: const SizedBox.shrink(),
-          ),
+          child: BeuiAnnouncer(copied ? t('copied') : ''),
         ),
       ],
     );

@@ -1,4 +1,4 @@
-import 'package:beui/src/motion/micro/resend_button.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiResendButton]. Starts cooling down, short so the

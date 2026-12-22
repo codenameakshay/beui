@@ -1,4 +1,4 @@
-import 'package:beui/src/motion/micro/task_check.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiTaskCheck]. Three rows, each checked on its own.

@@ -127,6 +127,7 @@ class MicroPressable extends StatefulWidget {
     required this.onActivate,
     required this.label,
     this.enabled = true,
+    this.available = true,
     this.toggled,
     this.pressScale = 0.94,
     this.borderRadius,
@@ -151,6 +152,11 @@ class MicroPressable extends StatefulWidget {
 
   /// Whether the button responds to input. Disabled dims it to 50%.
   final bool enabled;
+
+  /// False while the button is focusable but waiting, such as a cooldown: it
+  /// ignores presses and says it is unavailable, without being dimmed (the
+  /// source's `aria-disabled`).
+  final bool available;
 
   /// Pressed state for toggles, or null for a plain button.
   final bool? toggled;
@@ -179,7 +185,7 @@ class _MicroPressableState extends State<MicroPressable> {
   bool _focused = false;
 
   void _activate() {
-    if (widget.enabled) widget.onActivate();
+    if (widget.enabled && widget.available) widget.onActivate();
   }
 
   void _release() {
@@ -190,12 +196,15 @@ class _MicroPressableState extends State<MicroPressable> {
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final enabled = widget.enabled;
-    final pressing = _pressed && enabled && !reduce;
+    final live = enabled && widget.available;
+    final pressing = _pressed && live && !reduce;
 
     final shell = FocusableActionDetector(
       enabled: enabled,
       focusNode: widget.focusNode,
-      mouseCursor: enabled
+      mouseCursor: !widget.available
+          ? SystemMouseCursors.forbidden
+          : enabled
           ? SystemMouseCursors.click
           : SystemMouseCursors.basic,
       shortcuts: <ShortcutActivator, Intent>{
@@ -217,10 +226,10 @@ class _MicroPressableState extends State<MicroPressable> {
       },
       child: Semantics(
         button: true,
-        enabled: enabled,
+        enabled: live,
         toggled: widget.toggled,
         label: widget.label,
-        onTap: enabled ? _activate : null,
+        onTap: live ? _activate : null,
         excludeSemantics: true,
         child: MouseRegion(
           onEnter: (_) => widget.onHoverChanged?.call(true),

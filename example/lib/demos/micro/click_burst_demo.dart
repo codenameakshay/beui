@@ -1,6 +1,7 @@
 import 'package:beui/beui.dart';
+// The preview draws its own tick, from the source's path data.
+// ignore: implementation_imports
 import 'package:beui/src/motion/_svg_path.dart';
-import 'package:beui/src/motion/micro/click_burst.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiClickBurst]. Click to tick; the burst fires on the

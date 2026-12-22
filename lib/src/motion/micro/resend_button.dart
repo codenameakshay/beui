@@ -9,6 +9,7 @@ import '../../sound/sound_provider.dart';
 import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
+import '../_announcer.dart';
 import '../_engine.dart';
 import '../digit_swap.dart';
 import '../_svg_path.dart';
@@ -366,15 +367,13 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
           borderRadius: BorderRadius.circular(999),
           // Only a ready button presses; the others hold still.
           pressScale: ready ? 0.95 : 1,
+          available: ready,
           onActivate: () => _resend(t),
           child: pill,
         ),
         // Speaks when the button wakes and when a code is sent, never each
         // second.
-        Semantics(
-          liveRegion: true,
-          child: SizedBox(width: 0, height: 0, child: Text(_announcement)),
-        ),
+        BeuiAnnouncer(_announcement),
       ],
     );
   }

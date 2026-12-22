@@ -1,9 +1,12 @@
-import 'package:beui/src/motion/micro/password_reveal.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Gallery route for [BeuiPasswordReveal]. A real field: type, select, paste.
-Widget passwordRevealDemo(BuildContext context) =>
-    const SizedBox(width: 256, child: _PasswordRevealDemo());
+Widget passwordRevealDemo(BuildContext context) => const Center(
+  widthFactor: 1,
+  heightFactor: 1,
+  child: SizedBox(width: 256, child: _PasswordRevealDemo()),
+);
 
 class _PasswordRevealDemo extends StatefulWidget {
   const _PasswordRevealDemo();

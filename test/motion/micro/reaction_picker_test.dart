@@ -118,4 +118,43 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(reported, 'like');
   });
+
+  testWidgets('a controlled picker can be empty, and stays where it is put', (
+    tester,
+  ) async {
+    String? reported;
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiReactionPicker(
+          controlled: true,
+          count: 3,
+          onValueChange: (value) => reported = value,
+        ),
+      ),
+    );
+    await tester.tap(_trigger);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Love'));
+    await tester.pumpAndSettle();
+    expect(reported, 'love');
+    expect(_trigger, findsOneWidget, reason: 'the parent kept it empty');
+  });
+
+  testWidgets('opening by keyboard moves into the built-in reactions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app());
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(_tray, findsOneWidget);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      isNot('reaction trigger'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Reacted with Like'), findsOneWidget);
+  });
 }

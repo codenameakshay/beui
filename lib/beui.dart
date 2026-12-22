@@ -15,6 +15,16 @@ export 'src/tokens/motion.dart';
 export 'src/tokens/icons.dart';
 
 // Micro interactions.
+export 'src/motion/micro/confetti.dart' show BeuiConfetti;
+export 'src/motion/micro/click_burst.dart' show BeuiBurstOrigin, BeuiClickBurst;
+export 'src/motion/micro/clap_button.dart' show BeuiClapButton;
+export 'src/motion/micro/password_reveal.dart' show BeuiPasswordReveal;
+export 'src/motion/micro/task_check.dart' show BeuiTaskCheck;
+export 'src/motion/micro/resend_button.dart' show BeuiResendButton;
+export 'src/motion/micro/pin_button.dart' show BeuiPinButton;
+export 'src/motion/micro/back_to_top.dart' show BeuiBackToTop;
+export 'src/motion/micro/reaction_picker.dart'
+    show BeuiReaction, BeuiReactionPicker;
 export 'src/motion/micro/like_button.dart' show BeuiLikeButton;
 export 'src/motion/micro/bookmark_button.dart' show BeuiBookmarkButton;
 export 'src/motion/micro/upvote_button.dart'

@@ -7,6 +7,7 @@ import '../../sound/sound_provider.dart';
 import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
+import '../_announcer.dart';
 import '../_engine.dart';
 import '../text_morph.dart';
 import '_micro_button.dart';
@@ -510,11 +511,7 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
           top: 0,
           width: 0,
           height: 0,
-          child: Semantics(
-            liveRegion: true,
-            label: done ? t('downloaded') : '',
-            child: const SizedBox.shrink(),
-          ),
+          child: BeuiAnnouncer(done ? t('downloaded') : ''),
         ),
       ],
     );
