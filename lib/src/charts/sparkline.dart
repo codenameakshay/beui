@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../locale/beui_locale.dart';
 import '../motion/_engine.dart' show MotionBuilder, OffsetMotionConverter;
 import '../theme/beui_colors.dart';
+import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart' show beuiEaseOut, beuiSpringLayout, motionFor;
 import '_shared.dart'
     show BeuiChartTicker, beuiChartColor, beuiChartFormatNumber;
@@ -337,10 +338,14 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
                 child: Semantics(
                   hidden: !inspecting,
                   child: DefaultTextStyle(
-                    style: const TextStyle(
+                    style: TextStyle(
+                      fontFamily: const BeuiTextTheme().sansFamily,
+                      fontFamilyFallback:
+                          const BeuiTextTheme().sansFamilyFallback,
+                      color: colors.foreground,
                       fontSize: 12,
                       height: 1.25,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,

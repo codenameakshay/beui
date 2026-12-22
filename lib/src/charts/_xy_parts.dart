@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent;
 import '../locale/beui_locale.dart';
 import '../motion/_engine.dart' show CurvedMotion, SingleMotionController;
 import '../theme/beui_colors.dart';
+import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart';
 import '_shared.dart' show beuiChartColor;
 import '_xy.dart' show BeuiXYRow, beuiXYChartMessages;
@@ -399,6 +400,9 @@ class _BeuiXYLegendItemState extends State<_BeuiXYLegendItem> {
                           AnimatedDefaultTextStyle(
                             duration: const Duration(milliseconds: 150),
                             style: TextStyle(
+                              fontFamily: const BeuiTextTheme().sansFamily,
+                              fontFamilyFallback:
+                                  const BeuiTextTheme().sansFamilyFallback,
                               fontSize: 12,
                               color: widget.canHover && _pointerHover
                                   ? colors.foreground

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
+import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart';
 import '../motion/tooltip.dart';
 import '../motion/_engine.dart';
@@ -462,6 +463,8 @@ Widget _funnelTooltip(
   final unit = chart.unit ?? t('unit');
   return DefaultTextStyle(
     style: TextStyle(
+      fontFamily: const BeuiTextTheme().sansFamily,
+      fontFamilyFallback: const BeuiTextTheme().sansFamilyFallback,
       fontSize: 12,
       height: 16 / 12,
       fontWeight: FontWeight.w500,
@@ -612,6 +615,8 @@ class BeuiFunnelSummary extends StatelessWidget {
         ),
         child: DefaultTextStyle(
           style: TextStyle(
+            fontFamily: const BeuiTextTheme().sansFamily,
+            fontFamilyFallback: const BeuiTextTheme().sansFamilyFallback,
             fontSize: 12,
             height: 16 / 12,
             color: colors.mutedForeground,

@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
+import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart';
 import '../motion/_scroll_geometry.dart';
 import '../motion/digit_swap.dart';
@@ -801,6 +802,9 @@ class _BeuiDonutCenterState extends State<BeuiDonutCenter> {
                 value: state.format(value),
                 direction: _direction,
                 style: TextStyle(
+                  // Upstream center: "text-2xl font-medium tracking-tight".
+                  fontFamily: const BeuiTextTheme().sansFamily,
+                  fontFamilyFallback: const BeuiTextTheme().sansFamilyFallback,
                   fontSize: 24,
                   fontWeight: FontWeight.w500,
                   letterSpacing: -.6,
@@ -1116,6 +1120,11 @@ class BeuiDonutLegend extends StatelessWidget {
                                     ),
                                     child: DefaultTextStyle(
                                       style: TextStyle(
+                                        fontFamily:
+                                            const BeuiTextTheme().sansFamily,
+                                        fontFamilyFallback:
+                                            const BeuiTextTheme()
+                                                .sansFamilyFallback,
                                         color: colors.mutedForeground,
                                         fontSize: 12,
                                       ),

@@ -7,6 +7,13 @@ import '../support.dart' as support;
 Widget _app(Widget child, {double? width}) =>
     support.beuiTestApp(child, width: width);
 
+/// The family a text renders with: its own style, else the inherited default.
+String? _effectiveFamily(WidgetTester tester, Finder text) {
+  final own = tester.widget<Text>(text).style?.fontFamily;
+  if (own != null) return own;
+  return DefaultTextStyle.of(tester.element(text)).style.fontFamily;
+}
+
 void main() {
   testWidgets('status bar translates built-in statuses and honors labels', (
     tester,
@@ -55,6 +62,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel(RegExp('desde 1 hasta 3')), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('chart labels keep the brand sans family under a text override', (
+    tester,
+  ) async {
+    // Legend items and the donut digits set their own TextStyle; without an
+    // explicit family they fell back to the platform font instead of Geist.
+    await tester.pumpWidget(
+      _app(
+        const BeuiBarChart(
+          // The legend renders only with more than one series.
+          series: [
+            BeuiBarChartSeries(
+              id: 'x',
+              name: 'Subscriptions',
+              color: '#2563eb',
+              values: [40, 60],
+            ),
+            BeuiBarChartSeries(
+              id: 'y',
+              name: 'Services',
+              color: '#0d9488',
+              values: [20, 30],
+            ),
+          ],
+          categories: ['A', 'B'],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The legend and the sr-only data table both show the series name. The
+    // effective family is the text's own, or the DefaultTextStyle it inherits.
+    final legend = find.descendant(
+      of: find.byType(BeuiBarChartLegend),
+      matching: find.text('Subscriptions'),
+    );
+    expect(_effectiveFamily(tester, legend), const BeuiTextTheme().sansFamily);
+
+    await tester.pumpWidget(
+      _app(
+        const BeuiDonutChart(
+          segments: [
+            BeuiDonutSegment(id: 'a', name: 'A', color: '#2563eb', value: 60),
+            BeuiDonutSegment(id: 'b', name: 'B', color: '#0d9488', value: 40),
+          ],
+          child: BeuiDonutCenter(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The center readout is built from per-digit text, so check the first one.
+    expect(
+      _effectiveFamily(
+        tester,
+        find
+            .descendant(
+              of: find.byType(BeuiDonutCenter),
+              matching: find.byType(Text),
+            )
+            .first,
+      ),
+      const BeuiTextTheme().sansFamily,
+    );
   });
 
   testWidgets('returns calendar prints monthly numbers only on wide grids', (
