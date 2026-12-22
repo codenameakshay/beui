@@ -66,8 +66,10 @@ void main() {
         beuiTestApp(BeuiCommandPalette(items: _items([]))),
       );
       await _openWithShortcut(tester);
-      expect(find.text('ACTIONS'), findsOneWidget);
-      expect(find.text('LINKS'), findsOneWidget);
+      // Upstream draws the group label as written (`{entry.group}`, text-xs),
+      // not uppercased.
+      expect(find.text('Actions'), findsOneWidget);
+      expect(find.text('Links'), findsOneWidget);
     });
 
     testWidgets('Esc closes the palette', (tester) async {
