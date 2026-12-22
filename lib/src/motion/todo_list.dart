@@ -190,6 +190,7 @@ class BeuiTodoList extends StatefulWidget {
   });
 
   /// Per-instance overrides of the built-in strings, by key: `title`, `label`,
+  /// `progress` (with `{completed}` and `{total}`),
   /// `empty`, `pending`, `inProgress`, `completed`, `cancelled`. They win over
   /// the app's `BeuiLocaleProvider` and the themed [BeuiAgentStrings].
   final Map<String, String>? labels;
@@ -375,6 +376,13 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
             open: _currentOpen,
             allComplete: _allComplete,
             formatCount: (value) => t.formatNumber?.call(value) ?? '$value',
+            progress:
+                t.labels?['progress'] == null && t.provided?['progress'] == null
+                ? null
+                : t('progress', {
+                    'completed': _completed,
+                    'total': widget.items.length,
+                  }),
             title:
                 widget.title ??
                 Text(
@@ -472,7 +480,15 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
           widget.semanticsLabel ?? _todoText(t, 'label', strings.todoListLabel),
       // The card's bottom edge glides as the list folds or opens, instead of
       // snapping once the fold finishes. The 1px frame is the border.
-      child: BeuiClipResizeFrame(radius: radius, child: shell),
+      child: BeuiClipResizeFrame(
+        radius: radius,
+        borderWidth: agent.structure.borderWidth,
+        // Glass brings its own fill and blur: a solid one behind would hide it.
+        surface: agent.structure.useGlassSurfaces
+            ? const Color(0x00000000)
+            : null,
+        child: shell,
+      ),
     );
   }
 }
@@ -545,6 +561,7 @@ class _Header extends StatefulWidget {
     required this.total,
     required this.countColor,
     required this.formatCount,
+    required this.progress,
     required this.colors,
     required this.agent,
     required this.statusColors,
@@ -561,6 +578,10 @@ class _Header extends StatefulWidget {
 
   /// Formats the completed count through the translator's number formatting.
   final String Function(int value) formatCount;
+
+  /// The count in words, when the app translates it. Null uses the themed
+  /// sentence.
+  final String? progress;
   final BeuiColors colors;
   final BeuiAgentTheme agent;
   final BeuiAgentStatusColors statusColors;
@@ -666,11 +687,13 @@ class _HeaderState extends State<_Header> {
         container: true,
         button: true,
         expanded: widget.open,
-        label: agent.strings.todoHeaderLabel(
-          widget.completed,
-          widget.total,
-          widget.open,
-        ),
+        label:
+            widget.progress ??
+            agent.strings.todoHeaderLabel(
+              widget.completed,
+              widget.total,
+              widget.open,
+            ),
         child: FocusableActionDetector(
           onShowFocusHighlight: (v) {
             if (mounted) setState(() => _focused = v);

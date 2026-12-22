@@ -167,4 +167,45 @@ void main() {
       expect(find.text('Read the spec'), findsNothing);
     });
   });
+
+  testWidgets('the progress sentence can be translated', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiTodoList(
+          labels: {'progress': '{completed} sur {total} faites'},
+          items: [
+            BeuiTodoItem(
+              id: 'a',
+              title: Text('A'),
+              status: BeuiTodoItemStatus.completed,
+            ),
+            BeuiTodoItem(id: 'b', title: Text('B')),
+          ],
+        ),
+        width: 360,
+      ),
+    );
+    expect(
+      find.semantics.byLabel(RegExp('^1 sur 2 faites')).evaluate(),
+      isNotEmpty,
+    );
+  });
+
+  testWidgets('glass is not covered by a solid surface', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiTodoList(items: []),
+        width: 360,
+        extensions: [
+          const BeuiAgentTheme().copyWith(
+            structure: const BeuiAgentStructure(useGlassSurfaces: true),
+          ),
+        ],
+      ),
+    );
+    final frame = tester.widget<BeuiClipResizeFrame>(
+      find.byType(BeuiClipResizeFrame),
+    );
+    expect(frame.surface?.a, 0);
+  });
 }

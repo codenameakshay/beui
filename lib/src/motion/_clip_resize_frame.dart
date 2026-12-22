@@ -24,9 +24,6 @@ const _grow = CurvedMotion(Duration(milliseconds: 300), beuiEaseOut);
 /// the content inside has already gone (source `SHRINK`).
 const _shrink = CurvedMotion(Duration(milliseconds: 240), beuiEaseOut);
 
-/// The 1px frame around the surface: the border colour shows through it.
-const double _pad = 1;
-
 /// A bordered card whose moving edge glides as its content changes size.
 ///
 /// [horizontal] moves both ends in or out from the centre, on the morph spring,
@@ -40,6 +37,8 @@ class BeuiClipResizeFrame extends StatefulWidget {
     this.horizontal = false,
     this.fromTop = false,
     this.radius = 16,
+    this.borderWidth = 1,
+    this.surface,
     super.key,
   });
 
@@ -55,6 +54,13 @@ class BeuiClipResizeFrame extends StatefulWidget {
 
   /// Outer corner radius in logical pixels. The surface uses one less.
   final double radius;
+
+  /// Width of the frame around the surface, in logical pixels.
+  final double borderWidth;
+
+  /// Fill of the surface. Defaults to the page background; transparent lets a
+  /// [child] that paints its own surface, such as glass, show through.
+  final Color? surface;
 
   @override
   State<BeuiClipResizeFrame> createState() => _BeuiClipResizeFrameState();
@@ -109,8 +115,9 @@ class _BeuiClipResizeFrameState extends State<BeuiClipResizeFrame>
       horizontal: widget.horizontal,
       fromTop: widget.fromTop,
       radius: widget.radius,
+      borderWidth: widget.borderWidth,
       frameColor: colors.border,
-      surfaceColor: colors.background,
+      surfaceColor: widget.surface ?? colors.background,
       reduce: reduce,
       gap: _gap,
       startGlide: _startGlide,
@@ -134,6 +141,7 @@ class _ClipResizeFrameObject extends SingleChildRenderObjectWidget {
     required this.horizontal,
     required this.fromTop,
     required this.radius,
+    required this.borderWidth,
     required this.frameColor,
     required this.surfaceColor,
     required this.reduce,
@@ -146,6 +154,7 @@ class _ClipResizeFrameObject extends SingleChildRenderObjectWidget {
   final bool horizontal;
   final bool fromTop;
   final double radius;
+  final double borderWidth;
   final Color frameColor;
   final Color surfaceColor;
   final bool reduce;
@@ -159,6 +168,7 @@ class _ClipResizeFrameObject extends SingleChildRenderObjectWidget {
         horizontal: horizontal,
         fromTop: fromTop,
         radius: radius,
+        borderWidth: borderWidth,
         frameColor: frameColor,
         surfaceColor: surfaceColor,
         reduce: reduce,
@@ -176,6 +186,7 @@ class _ClipResizeFrameObject extends SingleChildRenderObjectWidget {
       ..horizontal = horizontal
       ..fromTop = fromTop
       ..radius = radius
+      ..borderWidth = borderWidth
       ..frameColor = frameColor
       ..surfaceColor = surfaceColor
       ..reduce = reduce
@@ -193,6 +204,7 @@ class _RenderClipResizeFrame extends RenderBox
   _RenderClipResizeFrame({
     required this._horizontal,
     required this._fromTop,
+    required double borderWidth,
     required this._radius,
     required this._frameColor,
     required this._surfaceColor,
@@ -200,7 +212,14 @@ class _RenderClipResizeFrame extends RenderBox
     required this._gap,
     required this._startGlide,
     required this._stopGlide,
-  });
+  }) : _pad = borderWidth;
+
+  double _pad;
+  set borderWidth(double value) {
+    if (_pad == value) return;
+    _pad = value;
+    markNeedsLayout();
+  }
 
   bool _horizontal;
   set horizontal(bool value) {
@@ -446,56 +465,51 @@ class _RenderClipResizeFrame extends RenderBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    final gap = _gap.value;
+    final gap = _gap.value.abs() > 0.5 ? _gap.value : 0.0;
     final bounds = Offset.zero & size;
-    final frameRadius = Radius.circular(_radius);
-    final surfaceRadius = Radius.circular(math.max(0, _radius - 1));
-    final surfaceBounds = bounds.deflate(_pad);
-
-    void paintContents(PaintingContext context, Offset offset) {
-      final canvas = context.canvas;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(bounds.shift(offset), frameRadius),
-        Paint()..color = _frameColor,
-      );
-      final surfaceClip = _clipRect(surfaceBounds, gap.abs() > 0.5 ? gap : 0);
-      void paintSurface(PaintingContext context, Offset offset) {
-        context.canvas.drawRRect(
-          RRect.fromRectAndRadius(surfaceBounds.shift(offset), surfaceRadius),
-          Paint()..color = _surfaceColor,
-        );
-        final child = this.child;
+    final outer = RRect.fromRectAndRadius(
+      _clipRect(bounds, gap),
+      Radius.circular(_radius),
+    );
+    final inner = RRect.fromRectAndRadius(
+      _clipRect(bounds.deflate(_pad), gap),
+      Radius.circular(math.max(0, _radius - _pad)),
+    );
+    // The border is the ring between the two, so it travels with the edge.
+    context.canvas.drawDRRect(
+      outer.shift(offset),
+      inner.shift(offset),
+      Paint()..color = _frameColor,
+    );
+    final child = this.child;
+    _clipLayer.layer = context.pushClipRRect(
+      needsCompositing,
+      offset,
+      inner.outerRect,
+      inner,
+      (context, offset) {
+        if (_surfaceColor.a > 0) {
+          context.canvas.drawRRect(
+            inner.shift(offset),
+            Paint()..color = _surfaceColor,
+          );
+        }
         if (child != null) {
           context.paintChild(
             child,
             offset + Offset(_pad + _childX, _pad + _childY),
           );
         }
-      }
+      },
+      oldLayer: _clipLayer.layer,
+    );
+  }
 
-      if (gap.abs() > 0.5) {
-        context.pushClipRRect(
-          true,
-          offset,
-          surfaceBounds,
-          RRect.fromRectAndRadius(surfaceClip, surfaceRadius),
-          paintSurface,
-        );
-      } else {
-        paintSurface(context, offset);
-      }
-    }
+  final LayerHandle<ClipRRectLayer> _clipLayer = LayerHandle<ClipRRectLayer>();
 
-    if (gap.abs() > 0.5) {
-      context.pushClipRRect(
-        true,
-        offset,
-        bounds,
-        RRect.fromRectAndRadius(_clipRect(bounds, gap), frameRadius),
-        paintContents,
-      );
-    } else {
-      paintContents(context, offset);
-    }
+  @override
+  void dispose() {
+    _clipLayer.layer = null;
+    super.dispose();
   }
 }

@@ -927,6 +927,10 @@ class _LineFadeInState extends State<_LineFadeIn>
     with SingleTickerProviderStateMixin {
   late final SingleMotionController _enter;
 
+  /// Once in, the line drops its Opacity, which would hold a layer for as long
+  /// as the diff is on screen.
+  bool _landed = false;
+
   @override
   void initState() {
     super.initState();
@@ -936,7 +940,10 @@ class _LineFadeInState extends State<_LineFadeIn>
       initialValue: 0,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _enter.animateTo(1);
+      if (!mounted) return;
+      _enter.animateTo(1).then((_) {
+        if (mounted) setState(() => _landed = true);
+      }, onError: (_) {});
     });
   }
 
@@ -948,6 +955,7 @@ class _LineFadeInState extends State<_LineFadeIn>
 
   @override
   Widget build(BuildContext context) {
+    if (_landed) return widget.child;
     return AnimatedBuilder(
       animation: _enter,
       builder: (context, child) =>

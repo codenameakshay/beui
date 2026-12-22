@@ -317,62 +317,75 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    ExcludeSemantics(
-                      child: Icon(
-                        agent.icons.file,
-                        size: 14,
-                        color: colors.mutedForeground.withValues(alpha: 0.7),
+                    // Everything before the status takes the free room, which
+                    // keeps the status and the copy button at the end.
+                    Expanded(
+                      child: Row(
+                        children: [
+                          ExcludeSemantics(
+                            child: Icon(
+                              agent.icons.file,
+                              size: 14,
+                              color: colors.mutedForeground.withValues(
+                                alpha: 0.7,
+                              ),
+                            ),
+                          ),
+                          if (filename != null) ...[
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: DefaultTextStyle(
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontFamilyFallback: const [
+                                    'Menlo',
+                                    'Monaco',
+                                    'Consolas',
+                                    'Courier New',
+                                  ],
+                                  fontSize: 12,
+                                  // Tailwind `tracking-normal`. Explicit because an
+                                  // unset letterSpacing inherits Material's body
+                                  // styles (0.25), widening every mono line.
+                                  letterSpacing: 0,
+                                  color: colors.foreground.withValues(
+                                    alpha: 0.8,
+                                  ),
+                                  height: 16 / 12, // text-xs default leading-4
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                child: filename,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(width: 10),
+                          // Scales down rather than overflowing the bar at large
+                          // text scales: the chrome is fixed-height.
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 96),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                widget.language.label.toUpperCase(),
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing:
+                                      0.25, // tracking-wide (0.025em @ 11px)
+                                  // Un-multiplied: which language a block is in is
+                                  // information, and at 0.55 alpha it measured 2.3:1.
+                                  color: colors.mutedForeground,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    if (filename != null) ...[
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: DefaultTextStyle(
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontFamilyFallback: const [
-                              'Menlo',
-                              'Monaco',
-                              'Consolas',
-                              'Courier New',
-                            ],
-                            fontSize: 12,
-                            // Tailwind `tracking-normal`. Explicit because an
-                            // unset letterSpacing inherits Material's body
-                            // styles (0.25), widening every mono line.
-                            letterSpacing: 0,
-                            color: colors.foreground.withValues(alpha: 0.8),
-                            height: 16 / 12, // text-xs default leading-4
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                          child: filename,
-                        ),
-                      ),
-                    ],
                     const SizedBox(width: 10),
-                    // Scales down rather than overflowing the bar at large
-                    // text scales: the chrome is fixed-height.
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          widget.language.label.toUpperCase(),
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing:
-                                0.25, // tracking-wide (0.025em @ 11px)
-                            // Un-multiplied: which language a block is in is
-                            // information, and at 0.55 alpha it measured 2.3:1.
-                            color: colors.mutedForeground,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
                     BeuiIconSwap(
                       id: _streaming,
                       child: BeuiStreamingStatusIcon(
@@ -387,7 +400,8 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
                       ),
                     ),
                     const SizedBox(width: 4),
-                    Flexible(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 96),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerEnd,

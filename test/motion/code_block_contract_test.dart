@@ -145,4 +145,18 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  testWidgets('the copy button sits at the end of the header', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiCodeBlock(code: 'a', filename: 'task.ts'),
+        width: 360,
+      ),
+    );
+    await tester.pump();
+    final block = tester.getRect(find.byType(BeuiCodeBlock));
+    final icon = tester.getRect(find.byIcon(LucideIcons.copy));
+    // 12px of padding, then a 28px button with its 14px icon centred.
+    expect(block.right - icon.right, moreOrLessEquals(12 + 7, epsilon: 0.5));
+  });
 }

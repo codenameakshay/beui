@@ -417,7 +417,11 @@ export 'src/motion/citations.dart'
         BeuiCitations,
         beuiFaviconUrl;
 export 'src/motion/code_block.dart'
-    show BeuiCodeBlock, BeuiCodeBlockStatus, BeuiCodeLanguage;
+    show
+        BeuiCodeBlock,
+        BeuiCodeBlockStatus,
+        BeuiCodeLanguage,
+        beuiCodeBlockMessages;
 export 'src/motion/file_diff.dart'
     show
         BeuiFileDiff,
@@ -425,7 +429,8 @@ export 'src/motion/file_diff.dart'
         BeuiFileDiffLine,
         BeuiFileDiffLineType,
         BeuiFileDiffStatus,
-        BeuiFileDiffWrap;
+        BeuiFileDiffWrap,
+        beuiFileDiffMessages;
 export 'src/motion/image_generation.dart'
     show
         BeuiImageGeneration,
@@ -489,7 +494,7 @@ export 'src/motion/streaming_response.dart'
         BeuiStreamingResponseFeedback,
         BeuiStreamingResponseStatus;
 export 'src/motion/todo_list.dart'
-    show BeuiTodoItem, BeuiTodoItemStatus, BeuiTodoList;
+    show BeuiTodoItem, BeuiTodoItemStatus, BeuiTodoList, beuiTodoListMessages;
 export 'src/motion/tool_approval.dart'
     show
         BeuiToolApproval,
@@ -503,7 +508,8 @@ export 'src/motion/tool_result.dart'
         BeuiToolResult,
         BeuiToolResultKind,
         BeuiToolResultOutput,
-        BeuiToolResultStatus;
+        BeuiToolResultStatus,
+        beuiToolResultMessages;
 
 // v3-components exports
 export 'src/motion/adaptive_stepper.dart'
