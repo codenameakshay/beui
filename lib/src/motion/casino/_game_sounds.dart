@@ -14,7 +14,7 @@ const List<int> _scale = [0, 2, 4, 7, 9];
 
 /// The frequency of the [step]th note of the pentatonic climb. Steps below
 /// zero play the lowest note.
-double casinoGemNote(int step) {
+double beuiCasinoGemNote(int step) {
   final clamped = math.max(0, step);
   final octave = clamped ~/ _scale.length;
   final semitones = _scale[clamped % _scale.length] + octave * 12;
@@ -24,8 +24,8 @@ double casinoGemNote(int step) {
 /// A gem chime for the [streak]th gem in a row, counted from 1. Each gem climbs
 /// the scale, capped two octaves up. Every fifth gem leads in with a quick
 /// two-note run, and from the third gem a sparkle a fifth above answers.
-BeuiSound casinoGemSound(int streak) {
-  final frequency = casinoGemNote(math.min(streak - 1, _scale.length * 2));
+BeuiSound beuiCasinoGemSound(int streak) {
+  final frequency = beuiCasinoGemNote(math.min(streak - 1, _scale.length * 2));
   final run = streak % 5 == 0;
   return BeuiSound(
     name: 'Gem',
@@ -36,7 +36,7 @@ BeuiSound casinoGemSound(int streak) {
         // The run runs ahead of the chime, which waits 0.06s for it.
         for (var index = 0; index < 2; index++) {
           v.tone(
-            freq: casinoGemNote(streak - 1 + (index == 0 ? -2 : -1)),
+            freq: beuiCasinoGemNote(streak - 1 + (index == 0 ? -2 : -1)),
             decay: 0.08,
             gain: 0.35,
             at: index * 0.03,
@@ -44,11 +44,15 @@ BeuiSound casinoGemSound(int streak) {
         }
       }
       final at = run ? 0.06 : 0.0;
-      // Glassy: a sine fundamental with a quiet partial an octave up. Upstream
-      // uses a triangle here; the engine has no triangle, and a sine is nearer
-      // than a sawtooth.
+      // Glassy: a sine fundamental with a quiet triangle an octave up.
       v.tone(freq: frequency, decay: 0.18, gain: 0.9, at: at);
-      v.tone(freq: frequency * 2, decay: 0.12, gain: 0.15, at: at);
+      v.tone(
+        freq: frequency * 2,
+        type: BeuiWaveform.triangle,
+        decay: 0.12,
+        gain: 0.15,
+        at: at,
+      );
       if (streak >= 3) {
         v.tone(freq: frequency * 1.5, decay: 0.1, gain: 0.25, at: at + 0.05);
       }
@@ -85,8 +89,13 @@ final BeuiSound casinoCashOutSound = BeuiSound(
     for (var index = 0; index < notes.length; index++) {
       final last = index == notes.length - 1;
       final at = index * 0.06;
-      // Upstream uses a triangle; the engine has no triangle, so a sine.
-      v.tone(freq: notes[index], decay: last ? 0.45 : 0.14, gain: 0.6, at: at);
+      v.tone(
+        freq: notes[index],
+        type: BeuiWaveform.triangle,
+        decay: last ? 0.45 : 0.14,
+        gain: 0.6,
+        at: at,
+      );
       if (last) {
         v.tone(freq: notes[index] * 2, decay: 0.5, gain: 0.15, at: at);
       }

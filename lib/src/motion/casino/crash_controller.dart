@@ -30,10 +30,10 @@ enum BeuiCrashPhase {
 const double crashGrowth = 0.12;
 
 /// Multiplier after [seconds] of flight.
-double crashGrowthAt(double seconds) => math.exp(crashGrowth * seconds);
+double beuiCrashGrowthAt(double seconds) => math.exp(crashGrowth * seconds);
 
 /// Seconds of flight to reach [multiplier].
-double crashTimeAt(double multiplier) => math.log(multiplier) / crashGrowth;
+double beuiCrashTimeAt(double multiplier) => math.log(multiplier) / crashGrowth;
 
 const double _maxCrash = 1000000;
 
@@ -56,21 +56,22 @@ int _roundCounter = 0;
 
 /// Floors to two decimals, the precision every game settles at. The 1e-9
 /// keeps 2.3 from flooring to 2.29.
-double crashFloor2(double value) => (value * 100 + 1e-9).floorToDouble() / 100;
+double beuiCrashFloor2(double value) =>
+    (value * 100 + 1e-9).floorToDouble() / 100;
 
 /// A crash point from one uniform draw in [0, 1): the round reaches `m` with
 /// probability `(1 − houseEdge) / m`, floored to two decimals and capped at
 /// 1,000,000×. The default edge of 0 is a fair game.
 ///
 /// Pass [random] for a seeded or provably fair round.
-double crashPoint({math.Random? random, double houseEdge = 0}) {
+double beuiCrashPoint({math.Random? random, double houseEdge = 0}) {
   final rng = random ?? math.Random();
-  return crashPointFromDraw(rng.nextDouble(), houseEdge: houseEdge);
+  return beuiCrashPointFromDraw(rng.nextDouble(), houseEdge: houseEdge);
 }
 
 /// [crashPoint] from a draw the caller already has, for a provably fair round
 /// that derives its draw from a hash.
-double crashPointFromDraw(double draw, {double houseEdge = 0}) {
+double beuiCrashPointFromDraw(double draw, {double houseEdge = 0}) {
   final edge = math.min(math.max(houseEdge, 0), 1).toDouble();
   final raw = (100 * (1 - edge) / (1 - draw)).floorToDouble() / 100;
   return math.min(_maxCrash, math.max(1, raw));
@@ -79,14 +80,14 @@ double crashPointFromDraw(double draw, {double houseEdge = 0}) {
 /// A passed crash point as the game plays it: at least 1 and floored to two
 /// decimals. The round ends on exactly the caller's value up to the 1e100
 /// ceiling. Anything not finite plays as 1.
-double crashSettle(double point) {
+double beuiCrashSettle(double point) {
   if (!point.isFinite) return 1;
-  return math.max(1, crashFloor2(math.min(point, crashCeiling)));
+  return math.max(1, beuiCrashFloor2(math.min(point, crashCeiling)));
 }
 
 /// Multipliers announced (and chimed) while the player is in: 2× to 5×, then
 /// 10×, 20×, 50×, 100× and on. [index] counts from 0.
-double crashMilestone(int index) {
+double beuiCrashMilestone(int index) {
   if (index < 4) return (index + 2).toDouble();
   const steps = <double>[10, 20, 50];
   final cycle = (index - 4) % 3;
@@ -280,12 +281,12 @@ class BeuiCrashController {
 
   /// Seconds into the flight, frozen at the crash.
   double get t =>
-      isCrashed && _crashedAt != null ? crashTimeAt(_crashedAt!) : _elapsed;
+      isCrashed && _crashedAt != null ? beuiCrashTimeAt(_crashedAt!) : _elapsed;
 
   /// The current multiplier, or the crash point once the round has ended.
   double get multiplier {
     if (isCrashed && _crashedAt != null) return _crashedAt!;
-    return crashFloor2(crashGrowthAt(t));
+    return beuiCrashFloor2(beuiCrashGrowthAt(t));
   }
 
   /// The multiplier the player cashed out at, or null.
@@ -303,6 +304,22 @@ class BeuiCrashController {
 
   /// Recent rounds, newest first, up to 12.
   List<({int id, double value})> get history => List.unmodifiable(_history);
+
+  /// The auto target on the stage: the locked one in flight, the menu's while
+  /// idle, and none once cashed out or crashed.
+  double? get target => _cashed != null || isCrashed
+      ? null
+      : isFlying
+      ? _roundAuto
+      : _auto;
+
+  /// Last round's crash point, a quiet trace to climb past, or null. The
+  /// current round's while it is over.
+  double? get ghost {
+    if (_history.isEmpty) return null;
+    if (isCrashed) return _history.length > 1 ? _history[1].value : null;
+    return _history.first.value;
+  }
 
   /// The auto target the current or last round played with.
   double? get roundAuto => _roundAuto;
@@ -356,6 +373,13 @@ class BeuiCrashController {
     _notify();
   }
 
+  /// Sets the target for the next round without calling back or notifying.
+  /// For a parent that has just rebuilt with a new controlled value: the
+  /// parent already knows, and notifying during its build would be an error.
+  void syncAutoCashOut(double? value) {
+    _auto = _normaliseAuto(value);
+  }
+
   /// Delivers a live round's crash point. A value for any other round is
   /// ignored. Pass null to withdraw the reveal.
   set reveal(BeuiCrashReveal? value) {
@@ -398,7 +422,7 @@ class BeuiCrashController {
     try {
       point = getCrashPoint != null
           ? getCrashPoint!()
-          : crashPoint(random: _random, houseEdge: houseEdge);
+          : beuiCrashPoint(random: _random, houseEdge: houseEdge);
     } catch (error, stack) {
       _reportError(error, stack);
       _failStart();
@@ -412,7 +436,7 @@ class BeuiCrashController {
       _notify();
       point.then(
         (value) {
-          if (_alive) _fly(id, crashSettle(value));
+          if (_alive) _fly(id, beuiCrashSettle(value));
         },
         onError: (Object error, StackTrace stack) {
           _reportError(error, stack);
@@ -421,7 +445,7 @@ class BeuiCrashController {
       );
       return;
     }
-    _fly(id, crashSettle(point));
+    _fly(id, beuiCrashSettle(point));
   }
 
   void _failStart() {
@@ -472,7 +496,7 @@ class BeuiCrashController {
       // The server already ended this live round; the display is catching up.
       if (overtaken || (_flight.live && _flight.crash.isFinite)) return;
       _flight.pressTime = now;
-      _cashOut(crashFloor2(crashGrowthAt(_flight.t)), _flight.t);
+      _cashOut(beuiCrashFloor2(beuiCrashGrowthAt(_flight.t)), _flight.t);
     } else {
       skip();
     }
@@ -483,7 +507,7 @@ class BeuiCrashController {
   void cashOut() {
     if (!isFlying || _cashedRef != null) return;
     _flight.pressTime = _clock();
-    _cashOut(crashFloor2(crashGrowthAt(_flight.t)), _flight.t);
+    _cashOut(beuiCrashFloor2(beuiCrashGrowthAt(_flight.t)), _flight.t);
   }
 
   void _cashOut(double value, double time) {
@@ -510,7 +534,7 @@ class BeuiCrashController {
     if (!f.crash.isFinite) return;
     f.rate = reduce
         ? 1e9
-        : math.max(1, (crashTimeAt(f.crash) - f.t) / _skipTime);
+        : math.max(1, (beuiCrashTimeAt(f.crash) - f.t) / _skipTime);
     _notify();
   }
 
@@ -526,10 +550,10 @@ class BeuiCrashController {
     // already behind the plane crashes at once, at that value. One ahead is a
     // display running late, so the flight runs out to it like a skip.
     if (f.live && !f.crash.isFinite && _reveal?.round == f.round) {
-      f.crash = crashSettle(_reveal!.value);
+      f.crash = beuiCrashSettle(_reveal!.value);
       f.rate = reduce
           ? 1e9
-          : math.max(1, (crashTimeAt(f.crash) - f.t) / _skipTime);
+          : math.max(1, (beuiCrashTimeAt(f.crash) - f.t) / _skipTime);
       // The server's crash came before the player's cash out: it never
       // happened, so the round is lost after all.
       if (_cashedRef != null && _cashedRef! > f.crash) {
@@ -543,7 +567,7 @@ class BeuiCrashController {
     // it any more, so it ends here. A held cash out was never confirmed by the
     // server, so it doesn't stand.
     if (f.live && !live && !f.crash.isFinite) {
-      f.crash = crashSettle(crashGrowthAt(f.t));
+      f.crash = beuiCrashSettle(beuiCrashGrowthAt(f.t));
       if (f.held) {
         f.held = false;
         _cashedRef = null;
@@ -557,21 +581,24 @@ class BeuiCrashController {
       final value = _cashedRef!;
       _call(() => onCashOut?.call(value));
     }
-    final end = crashTimeAt(f.crash);
-    f.t = math.min(math.min(end, f.t + dt * f.rate), crashTimeAt(crashCeiling));
-    final value = crashGrowthAt(f.t);
+    final end = beuiCrashTimeAt(f.crash);
+    f.t = math.min(
+      math.min(end, f.t + dt * f.rate),
+      beuiCrashTimeAt(crashCeiling),
+    );
+    final value = beuiCrashGrowthAt(f.t);
     if (_cashedRef == null) {
       // A target at or below the crash point always pays, at the target. The
       // crash check covers a target equal to the crash point.
       final auto = f.auto;
       if (auto != null && auto <= f.crash && (value >= auto || f.t >= end)) {
-        _cashOut(auto, crashTimeAt(auto));
+        _cashOut(auto, beuiCrashTimeAt(auto));
       } else if (f.rate == 1 &&
           f.t < end &&
           value.isFinite &&
-          value >= crashMilestone(f.milestone)) {
+          value >= beuiCrashMilestone(f.milestone)) {
         // A long frame can cross several; only the last is told.
-        while (value >= crashMilestone(f.milestone + 1)) {
+        while (value >= beuiCrashMilestone(f.milestone + 1)) {
           f.milestone++;
         }
         f.milestone++;
@@ -579,7 +606,7 @@ class BeuiCrashController {
         _announcements.add(
           BeuiCrashAnnouncement(
             BeuiCrashAnnouncementKind.milestone,
-            crashMilestone(f.milestone - 1),
+            beuiCrashMilestone(f.milestone - 1),
           ),
         );
         _notify();
@@ -654,7 +681,7 @@ class BeuiCrashController {
 
   static double? _normaliseAuto(double? value) {
     if (value == null || !value.isFinite) return null;
-    return math.max(1.01, crashFloor2(value));
+    return math.max(1.01, beuiCrashFloor2(value));
   }
 
   static double Function() _stopwatchClock() {

@@ -33,24 +33,24 @@ void runFor(BeuiCrashController controller, double seconds) {
 void main() {
   group('crash point', () {
     test('a zero draw is a 1× round, floored and never below 1', () {
-      expect(crashPointFromDraw(0), 1);
+      expect(beuiCrashPointFromDraw(0), 1);
     });
 
     test('the chance of reaching m is 1 / m, floored to two decimals', () {
       // draw 0.5 under a 1% edge: 99 / 0.5 = 198, so 1.98×.
-      expect(crashPointFromDraw(0.5, houseEdge: 0.01), 1.98);
+      expect(beuiCrashPointFromDraw(0.5, houseEdge: 0.01), 1.98);
     });
 
     test('caps at 1,000,000×', () {
-      expect(crashPointFromDraw(0.9999999999999), 1000000);
+      expect(beuiCrashPointFromDraw(0.9999999999999), 1000000);
     });
 
     test('a seeded generator gives the same round every time', () {
       final a = [
-        for (var i = 0; i < 20; i++) crashPoint(random: math.Random(7)),
+        for (var i = 0; i < 20; i++) beuiCrashPoint(random: math.Random(7)),
       ];
       final b = [
-        for (var i = 0; i < 20; i++) crashPoint(random: math.Random(7)),
+        for (var i = 0; i < 20; i++) beuiCrashPoint(random: math.Random(7)),
       ];
       expect(a, b);
     });
@@ -58,24 +58,24 @@ void main() {
 
   group('settle', () {
     test('a value that is not finite plays as 1×', () {
-      expect(crashSettle(double.nan), 1);
-      expect(crashSettle(double.infinity), 1);
+      expect(beuiCrashSettle(double.nan), 1);
+      expect(beuiCrashSettle(double.infinity), 1);
     });
 
     test('floors to two decimals, never rounds up', () {
-      expect(crashSettle(2.999), 2.99);
-      expect(crashSettle(0.5), 1);
+      expect(beuiCrashSettle(2.999), 2.99);
+      expect(beuiCrashSettle(0.5), 1);
     });
 
     test('a huge value settles at the 1e100 ceiling', () {
-      expect(crashSettle(1e200), closeTo(1e100, 1e90));
+      expect(beuiCrashSettle(1e200), closeTo(1e100, 1e90));
     });
   });
 
   group('milestones', () {
     test('2× to 5×, then 10×, 20×, 50× and on', () {
       expect(
-        [for (var i = 0; i < 10; i++) crashMilestone(i)],
+        [for (var i = 0; i < 10; i++) beuiCrashMilestone(i)],
         [2, 3, 4, 5, 10, 20, 50, 100, 200, 500],
       );
     });
@@ -83,12 +83,12 @@ void main() {
     test('keep growing, finite and positive, past the 1e100 ceiling', () {
       var previous = 0.0;
       for (var i = 0; i < 320; i++) {
-        final value = crashMilestone(i);
+        final value = beuiCrashMilestone(i);
         expect(value.isFinite, isTrue, reason: 'index $i');
         expect(value, greaterThan(previous), reason: 'index $i');
         previous = value;
       }
-      expect(crashMilestone(319), greaterThan(1e100));
+      expect(beuiCrashMilestone(319), greaterThan(1e100));
     });
   });
 

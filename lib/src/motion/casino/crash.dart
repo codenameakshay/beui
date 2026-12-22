@@ -12,6 +12,7 @@ import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '_crash_parts.dart';
 import '_game_parts.dart';
+import '_crash_game.dart';
 import 'crash_controller.dart';
 
 // Graph geometry in viewBox units, matching the 10:7 stage.
@@ -30,10 +31,13 @@ const double _headY = 0.72;
 
 /// A crash game: a paper plane flies the multiplier up a curve until it crashes
 /// at a random point. Cash out before it does.
-class BeuiCrash extends StatefulWidget {
-  /// Creates a plane crash game.
+/// A crash game: a paper plane flies the multiplier up a curve until it crashes
+/// at a random point. Cash out before it does.
+class BeuiCrash extends StatelessWidget {
+  /// Creates a plane crash game. See [BeuiCrashGame] for the props.
   const BeuiCrash({
     this.autoCashOut,
+    this.controlled,
     this.defaultAutoCashOut,
     this.onAutoCashOutChange,
     this.getCrashPoint,
@@ -52,38 +56,37 @@ class BeuiCrash extends StatefulWidget {
     super.key,
   });
 
-  /// The Auto cash-out target (controlled), or null. A null value leaves the
-  /// game uncontrolled, so the internal target applies.
+  /// The Auto cash-out target, or null for off.
   final double? autoCashOut;
 
-  /// The initial auto target when uncontrolled. Null is off.
+  /// Whether [autoCashOut] controls the target.
+  final bool? controlled;
+
+  /// The initial auto target when uncontrolled.
   final double? defaultAutoCashOut;
 
   /// Called when the Auto menu changes between rounds.
   final ValueChanged<double?>? onAutoCashOutChange;
 
-  /// Decides each round's crash point; may return a future. Null uses the
-  /// built-in fair crash point, drawn from [random].
+  /// Decides each round's crash point.
   final FutureOr<double> Function()? getCrashPoint;
 
-  /// Whether rounds are server-decided: their crash point arrives through
-  /// [crashAt] while flying.
+  /// Whether rounds are server-decided.
   final bool live;
 
-  /// The live reveal for the round [onStart] reported, or null.
+  /// The live reveal for the round [onStart] reported.
   final BeuiCrashReveal? crashAt;
 
-  /// Called when a round starts, with the round's number.
+  /// Called when a round starts.
   final ValueChanged<int>? onStart;
 
   /// Called when a cash out stands.
   final ValueChanged<double>? onCashOut;
 
-  /// Called when the round crashes, with the crash point and the cash-out
-  /// multiplier or null.
+  /// Called when the round crashes.
   final void Function(double crashPoint, double? cashedOut)? onCrash;
 
-  /// Whether sounds play (controlled). Null uses the internal state.
+  /// Whether sounds play (controlled).
   final bool? sound;
 
   /// The initial sound state when uncontrolled.
@@ -92,65 +95,42 @@ class BeuiCrash extends StatefulWidget {
   /// Called when the sound button is pressed.
   final ValueChanged<bool>? onSoundChange;
 
-  /// The game's accessible name. Default "Crash".
+  /// The game's accessible name.
   final String? semanticLabel;
 
   /// Per-instance strings.
   final BeuiMessages? labels;
 
-  /// Random source for the fair crash point; pass a seeded one in tests.
+  /// Random source for the fair crash point.
   final math.Random? random;
 
   /// House edge of the fair crash point, 0 to 1.
   final double houseEdge;
 
   @override
-  State<BeuiCrash> createState() => _BeuiCrashState();
-}
-
-class _BeuiCrashState extends State<BeuiCrash> {
-  late bool _internalSound;
-  late double? _internalAuto;
-
-  @override
-  void initState() {
-    super.initState();
-    _internalSound = widget.defaultSound;
-    _internalAuto = widget.defaultAutoCashOut;
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final label =
-        widget.semanticLabel ??
-        BeuiTranslator.of(context, 'Crash', crashMessages, widget.labels)(
-          'region',
-        );
-    return BeuiCrashShell(
+    return BeuiCrashGame(
       config: BeuiCrashShellConfig(
         paint: (look, repaint) => _PlanePainter(look: look, repaint: repaint),
         miniature: (miniature) => _MiniFlight(miniature: miniature),
       ),
-      sound: widget.sound ?? _internalSound,
-      onSoundChanged: (value) {
-        if (widget.sound == null) setState(() => _internalSound = value);
-        widget.onSoundChange?.call(value);
-      },
-      semanticLabel: label,
-      labels: widget.labels,
-      live: widget.live,
-      autoCashOut: widget.autoCashOut ?? _internalAuto,
-      onAutoChanged: (value) {
-        if (widget.autoCashOut == null) setState(() => _internalAuto = value);
-        widget.onAutoCashOutChange?.call(value);
-      },
-      onStart: widget.onStart,
-      onCashOut: widget.onCashOut,
-      onCrash: widget.onCrash,
-      getCrashPoint: widget.getCrashPoint,
-      reveal: widget.crashAt,
-      random: widget.random,
-      houseEdge: widget.houseEdge,
+      autoCashOut: autoCashOut,
+      controlled: controlled,
+      defaultAutoCashOut: defaultAutoCashOut,
+      onAutoCashOutChange: onAutoCashOutChange,
+      getCrashPoint: getCrashPoint,
+      live: live,
+      crashAt: crashAt,
+      onStart: onStart,
+      onCashOut: onCashOut,
+      onCrash: onCrash,
+      sound: sound,
+      defaultSound: defaultSound,
+      onSoundChange: onSoundChange,
+      semanticLabel: semanticLabel,
+      labels: labels,
+      random: random,
+      houseEdge: houseEdge,
     );
   }
 }
@@ -175,7 +155,7 @@ class _PlanePainter extends CustomPainter {
     final cashed = _c.cashed;
     final crashed = _c.isCrashed;
     final crashAt = _c.multiplier;
-    final m = crashGrowthAt(t);
+    final m = beuiCrashGrowthAt(t);
     final xMax = math.max(_xMin, t / _headX);
     final yMax = math.max(_yMin, 1 + (m - 1) / _headY);
     final plotW = _w - _padLeft - _padRight;
@@ -196,7 +176,7 @@ class _PlanePainter extends CustomPainter {
       for (var i = 0; i <= 48; i++) {
         final s = from + ((to - from) * i) / 48;
         final px = x(s);
-        final py = y(crashGrowthAt(s));
+        final py = y(beuiCrashGrowthAt(s));
         if (i == 0) {
           p.moveTo(px, py);
         } else {
@@ -206,7 +186,7 @@ class _PlanePainter extends CustomPainter {
       return p;
     }
 
-    final cashT = cashed == null ? null : crashTimeAt(cashed);
+    final cashT = cashed == null ? null : beuiCrashTimeAt(cashed);
     final flown = cashT == null ? t : math.min(t, cashT);
     final line = path(0, flown);
 
@@ -237,7 +217,7 @@ class _PlanePainter extends CustomPainter {
     // Axes and labels.
     final labelSize = 10 / scale;
     final muteStroke = Paint()..strokeWidth = 1;
-    final yStep = niceAtLeast((yMax - 1) / 4);
+    final yStep = beuiCrashNiceAtLeast((yMax - 1) / 4);
     final yTicks = <double>[1];
     for (var k = (1 / yStep + 1e-9).ceil(); k * yStep <= yMax + 1e-9; k++) {
       if (k * yStep - 1 >= yStep * 0.5) {
@@ -255,14 +235,14 @@ class _PlanePainter extends CustomPainter {
       );
       _label(
         canvas,
-        casinoFormatShort(value),
+        beuiCasinoFormatShort(value),
         Offset(_w - 2, y(value)),
         labelSize,
         muted,
         TextAlign.right,
       );
     }
-    final xStep = niceAtLeast(xMax / 4);
+    final xStep = beuiCrashNiceAtLeast(xMax / 4);
     final xCount = (xMax / xStep + 1e-9).floor();
     for (var i = 1; i <= xCount; i++) {
       final value = i * xStep;
@@ -300,7 +280,7 @@ class _PlanePainter extends CustomPainter {
       }
       _label(
         canvas,
-        look.text('autoMark', {'multiplier': casinoFormatShort(target)}) +
+        look.text('autoMark', {'multiplier': beuiCasinoFormatShort(target)}) +
             (above ? ' ↑' : ''),
         Offset(_w - _padRight - 4, above ? _padTop + 4 : ty - 6),
         labelSize,
@@ -443,7 +423,7 @@ class _PlanePainter extends CustomPainter {
     canvas.restore();
   }
 
-  double get crashT => crashTimeAt(_c.multiplier);
+  double get crashT => beuiCrashTimeAt(_c.multiplier);
 
   void _label(
     Canvas canvas,
@@ -611,18 +591,6 @@ double _wrap(double value, double span) => ((value % span) + span) % span;
 Color _primaryTint(BeuiCrashStageLook look, double alpha) =>
     look.colors.primary.withValues(alpha: alpha);
 
-/// A tick step of 1, 2 or 5 times a power of ten, at least [min]. Float noise
-/// is dropped, so steps add up cleanly.
-double niceAtLeast(double min) {
-  final power = math.pow(10, (math.log(min) / math.ln10).floor()).toDouble();
-  for (final unit in const [1, 2, 5, 10]) {
-    if (unit * power >= min) {
-      return double.parse((unit * power).toStringAsPrecision(12));
-    }
-  }
-  return double.parse((10 * power).toStringAsPrecision(12));
-}
-
 /// Points scattered over the plot by fixed strides.
 const double _plotH = _h - _padTop - _padBottom;
 final List<Offset> _far = [
@@ -677,7 +645,7 @@ class _MiniPainter extends CustomPainter {
       miniature.crash,
       math.max(miniature.target ?? 1, 1.01),
     );
-    final end = crashTimeAt(top);
+    final end = beuiCrashTimeAt(top);
     double x(double s) => 4 + (s / end) * (size.width - 8);
     double y(double v) =>
         size.height - 4 - ((v - 1) / (top - 1)) * (size.height - 8);
@@ -686,18 +654,18 @@ class _MiniPainter extends CustomPainter {
       for (var i = 0; i <= 24; i++) {
         final s = from + ((to - from) * i) / 24;
         if (i == 0) {
-          p.moveTo(x(s), y(crashGrowthAt(s)));
+          p.moveTo(x(s), y(beuiCrashGrowthAt(s)));
         } else {
-          p.lineTo(x(s), y(crashGrowthAt(s)));
+          p.lineTo(x(s), y(beuiCrashGrowthAt(s)));
         }
       }
       return p;
     }
 
-    final crashT = crashTimeAt(miniature.crash);
+    final crashT = beuiCrashTimeAt(miniature.crash);
     final cashT = miniature.cashed == null
         ? null
-        : crashTimeAt(miniature.cashed!);
+        : beuiCrashTimeAt(miniature.cashed!);
     canvas.drawLine(
       Offset(4, size.height - 4),
       Offset(size.width - 4, size.height - 4),
