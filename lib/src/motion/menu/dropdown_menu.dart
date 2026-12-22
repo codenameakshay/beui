@@ -939,6 +939,8 @@ class _DropdownPanelState extends State<_DropdownPanel> {
   void _activate(int index, {required bool keyboard}) {
     final row = _rows[index];
     if (!row.enabled) return;
+    // Picking a row with the pointer moves the highlight onto it, as hover does.
+    if (!keyboard && _active != index) _setActive(index, glide: true);
     if (row.sub != null) {
       setState(() {
         _openSub = index;
