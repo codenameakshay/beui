@@ -942,7 +942,10 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final spec = _spec(side);
     // calc(100vw - 16px), capped at 20rem: the same as the source's surface.
-    final maxWidth = math.min(320.0, MediaQuery.sizeOf(context).width - 16);
+    // A MediaQueryData built by hand, as apps do to turn animations off, has no
+    // size. Fall back to the fixed limit instead of a negative one.
+    final screen = MediaQuery.sizeOf(context).width;
+    final maxWidth = screen > 16 ? math.min(320.0, screen - 16) : 320.0;
 
     return Positioned(
       left: _surfacePosition.dx,
