@@ -23,7 +23,7 @@ const sankeyDemoNodes = <BeuiSankeyNode>[
   BeuiSankeyNode(
     id: 'marketplace',
     label: 'Marketplace',
-    color: Color(0xff6366f1),
+    color: Color(0xff06b6d4),
   ),
   BeuiSankeyNode(id: 'revenue', label: 'Revenue', color: Color(0xff64748b)),
   BeuiSankeyNode(

@@ -95,7 +95,7 @@ class _BumpChartDemoState extends State<_BumpChartDemo> {
                 id: 'studio',
                 name: 'Studio',
                 ranks: _ranks[0],
-                color: '#8b5cf6',
+                color: '#0285f7',
               ),
               BeuiBumpSeries(
                 id: 'canvas',
@@ -113,7 +113,7 @@ class _BumpChartDemoState extends State<_BumpChartDemo> {
                 id: 'orbit',
                 name: 'Orbit',
                 ranks: _ranks[3],
-                color: '#3b82f6',
+                color: '#16a34a',
               ),
               BeuiBumpSeries(
                 id: 'frame',

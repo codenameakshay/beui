@@ -328,7 +328,7 @@ void main() {
   });
 
   testWidgets(
-    'candle opacity delays every retarget and cancels stale delayed targets',
+    'candle opacity staggers only the first draw; later dim changes move at once',
     (tester) async {
       final many = [
         for (var i = 0; i < 48; i++)
@@ -366,22 +366,19 @@ void main() {
           )
           .opacity;
       expect(opacity(), 1);
+      // Upstream candlestick-chart/plot.tsx: "delay: reduce || entered ? 0 :
+      // Math.min(index * 0.012, 0.6)", so after the entrance the dim moves at once.
       update(() => active = '0');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(opacity(), 1);
       await tester.pump(const Duration(milliseconds: 64));
       await tester.pump(const Duration(milliseconds: 100));
       expect(opacity(), lessThan(1));
       expect(opacity(), greaterThan(.45));
-      final interrupted = opacity();
       update(() => active = '47');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       update(() => active = '0');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 470));
-      expect(opacity(), closeTo(interrupted, .001));
       await tester.pumpAndSettle();
       expect(opacity(), closeTo(.45, .001));
     },

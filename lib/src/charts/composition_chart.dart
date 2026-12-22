@@ -7,10 +7,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../motion/tooltip.dart';
 import '../motion/_engine.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiCompositionChart] (the source's
+/// `compositionChart` namespace).
+const _compositionMessages = <String, String>{
+  'label': 'Composition over time',
+  'empty': 'No composition data',
+  'noData': 'No data',
+  'inspect': 'Inspect period',
+  'highlight': 'Highlight {name}',
+  'missingValue': 'Missing value',
+  'incomplete': 'No complete data for this period.',
+};
 
 /// How composition data is visualized.
 enum BeuiCompositionView {
@@ -101,7 +114,8 @@ class BeuiCompositionChart extends StatefulWidget {
     this.defaultPeriod,
     this.onPeriodChange,
     this.formatValue,
-    this.label = 'Composition over time',
+    this.label,
+    this.labels,
     this.child,
   });
 
@@ -127,7 +141,11 @@ class BeuiCompositionChart extends StatefulWidget {
   final String Function(num value)? formatValue;
 
   /// Accessible chart label.
-  final String label;
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `compositionChart` message
+  /// names. Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Custom composition. Defaults to plot and legend.
   final Widget? child;
@@ -257,11 +275,20 @@ class _BeuiCompositionChartState extends State<BeuiCompositionChart>
     _focused = null;
   });
 
+  /// The chart's translator: [BeuiCompositionChart.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'compositionChart',
+    _compositionMessages,
+    widget.labels,
+  );
+
   @override
   Widget build(BuildContext context) => _CompositionScope(
     state: this,
     child: BeuiChartFrame(
-      label: widget.label,
+      label: widget.label ?? translate(context)('label'),
       child:
           widget.child ??
           (columns.isEmpty
@@ -358,7 +385,7 @@ class BeuiCompositionPlot extends StatelessWidget {
         height: 256,
         child: Center(
           child: Text(
-            'No composition data',
+            state.translate(context)('empty'),
             style: TextStyle(fontSize: 14, color: colors.mutedForeground),
           ),
         ),
@@ -387,7 +414,9 @@ class BeuiCompositionPlot extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('${column.period}${column.valid ? '' : ' · No data'}'),
+              Text(
+                '${column.period}${column.valid ? '' : ' · ${state.translate(context)('noData')}'}',
+              ),
               const Text('100%', style: TextStyle(fontFamily: 'monospace')),
             ],
           ),
@@ -486,7 +515,7 @@ class BeuiCompositionPlot extends StatelessWidget {
                           container: true,
                           slider: true,
                           label:
-                              '${state.widget.label}, ${column.period}, ${column.segments.where((segment) => segment.value != null).map((segment) => '${segment.series.name}: ${format(segment.value!)} (${segment.share.toStringAsFixed(1)}%)').join(', ')}',
+                              '${state.widget.label ?? state.translate(context)('label')}, ${column.period},${column.segments.where((segment) => segment.value != null).map((segment) => '${segment.series.name}: ${format(segment.value!)} (${segment.share.toStringAsFixed(1)}%)').join(', ')}',
                           value: column.period,
                           increasedValue: index < columns.length - 1
                               ? columns[index + 1].period
@@ -583,7 +612,7 @@ class BeuiCompositionPlot extends StatelessWidget {
                         const SizedBox(height: 8),
                         if (!column.valid)
                           Text(
-                            'No complete data for this period.',
+                            state.translate(context)('incomplete'),
                             style: TextStyle(
                               fontSize: 12,
                               color: colors.mutedForeground,
@@ -975,7 +1004,9 @@ class BeuiCompositionLegend extends StatelessWidget {
                         child: Semantics(
                           button: true,
                           toggled: state._pinned == segment.series.id,
-                          label: 'Highlight ${segment.series.name}',
+                          label: state.translate(context)('highlight', {
+                            'name': segment.series.name,
+                          }),
                           child: _CompositionOutline(
                             offset: 2,
                             radius: 6,
@@ -1041,7 +1072,7 @@ class BeuiCompositionLegend extends StatelessWidget {
                                         Text(
                                           column.valid
                                               ? '${segment.share.toStringAsFixed(1)}%'
-                                              : '—',
+                                              : '–',
                                           style: TextStyle(
                                             fontSize: 12,
                                             height: 16 / 12,

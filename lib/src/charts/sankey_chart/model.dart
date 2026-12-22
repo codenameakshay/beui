@@ -311,7 +311,7 @@ BeuiSankeyLayout beuiLayoutSankey(
   double nodePadding = 16,
   List<Color> colors = const [
     Color(0xff1d4ed8),
-    Color(0xff7c3aed),
+    Color(0xff4d7c0f),
     Color(0xff0f766e),
     Color(0xffb45309),
     Color(0xffbe123c),

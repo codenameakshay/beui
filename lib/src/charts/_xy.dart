@@ -10,10 +10,24 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/_engine.dart' show SingleMotionController;
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_shared.dart' show BeuiChartTicker, beuiChartColor;
+
+/// English defaults for the strings shared by bar, line and sparkline charts
+/// (the source's `xyChart` namespace). Charts pass their own translator in.
+const beuiXYChartMessages = <String, String>{
+  'noData': 'No data',
+  'missing': 'no data',
+  'dataCaption': '{label} data',
+  'category': 'Category',
+  'total': 'Total',
+  'series': 'Series',
+  'seriesValue': '{name} {value}',
+  'totalValue': 'Total {value}',
+};
 
 /// An indexed data series; values align with the category list by position.
 @immutable
@@ -409,6 +423,7 @@ class BeuiXYTooltipContent extends StatelessWidget {
     required this.formatValue,
     this.total,
     this.compact = false,
+    this.t,
     super.key,
   });
   final String title;
@@ -417,9 +432,13 @@ class BeuiXYTooltipContent extends StatelessWidget {
   final num? total;
   final bool compact;
 
+  /// Translator for the shared strings; English when omitted.
+  final BeuiTranslator? t;
+
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final tr = t ?? const BeuiTranslator(beuiXYChartMessages);
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -437,7 +456,7 @@ class BeuiXYTooltipContent extends StatelessWidget {
         ),
         for (var index = 0; index < rows.length; index++) ...[
           if (index > 0) SizedBox(height: compact ? 4 : 6),
-          _tooltipRow(rows[index], colors),
+          _tooltipRow(rows[index], colors, tr),
         ],
         if (total != null) ...[
           SizedBox(height: (compact ? 4 : 6) + 2),
@@ -447,7 +466,7 @@ class BeuiXYTooltipContent extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Total',
+                  tr('total'),
                   style: TextStyle(fontSize: 11, color: colors.mutedForeground),
                 ),
               ),
@@ -491,7 +510,11 @@ class BeuiXYTooltipContent extends StatelessWidget {
     );
   }
 
-  Widget _tooltipRow(BeuiXYTooltipRow row, BeuiColors colors) => Row(
+  Widget _tooltipRow(
+    BeuiXYTooltipRow row,
+    BeuiColors colors,
+    BeuiTranslator tr,
+  ) => Row(
     children: [
       Container(
         width: 4,
@@ -516,7 +539,7 @@ class BeuiXYTooltipContent extends StatelessWidget {
       const SizedBox(width: 8),
       if (row.value == null)
         Text(
-          'No data',
+          tr('noData'),
           style: TextStyle(fontSize: 11, color: colors.foreground),
         )
       else

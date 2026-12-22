@@ -17,8 +17,7 @@ Widget chart({int endDay = 23, bool reduce = false}) => beuiTestApp(
   reduce: reduce,
 );
 
-Finder legend(int level) =>
-    find.bySemanticsLabel('Filter activity level $level');
+Finder legend(int level) => find.bySemanticsLabel('Show activity level $level');
 Finder cell(int week, int day) =>
     find.byKey(ValueKey('beui-heat-cell-$week-$day'));
 bool selected(WidgetTester tester, int level) =>
@@ -281,8 +280,7 @@ void main() {
       final labels = <String>[];
       void visit(SemanticsNode node) {
         final label = node.getSemanticsData().label;
-        if (label.contains('commits on') ||
-            label.startsWith('Filter activity')) {
+        if (label.contains('commits on') || label.startsWith('Show activity')) {
           labels.add(label);
         }
         for (final child in node.debugListChildrenInOrder(
@@ -299,7 +297,7 @@ void main() {
         '6 commits on Wed, Sep 30',
       ]);
       expect(labels[25], '11 commits on Fri, Oct 23');
-      expect(labels[26], 'Filter activity level 0');
+      expect(labels[26], 'Show activity level 0');
     },
   );
 }

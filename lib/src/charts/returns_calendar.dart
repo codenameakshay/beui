@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/_engine.dart';
 import '../motion/_focus_ring.dart';
 import '../motion/tooltip.dart';
@@ -16,6 +17,22 @@ import '../theme/beui_colors.dart';
 import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiReturnsCalendar] (the source's `returnsCalendar`
+/// namespace).
+const _returnsCalendarMessages = <String, String>{
+  'year': 'Year',
+  'monthCell': '{month} {year} {value}',
+  'yearCell': '{year} {value} for the year',
+  'years': '{count} years',
+  'months': '{count} months',
+  'forYear': 'for the year',
+};
+
+/// Narrowest grid, in logical pixels, that shows the monthly numbers. Below
+/// this a cell is about 24px and only its colour carries the value; the value
+/// stays in the tooltip and the cell's label. (26.5rem.)
+const double _returnsNumberMinWidth = 424;
 
 // Preserve SPRING_PRESS physics and commit its exact source target at rest.
 final _returnsPressSpring = SpringMotion(
@@ -98,8 +115,13 @@ class BeuiReturnsCalendar extends StatefulWidget {
     this.defaultSelection,
     this.onSelectionChange,
     this.tooltipBuilder,
+    this.labels,
     this.child,
   });
+
+  /// Overrides built-in strings, keyed by the `returnsCalendar` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Row labels, one per row of [returns].
   final List<int> years;
@@ -350,7 +372,16 @@ class _BeuiReturnsCalendarState extends State<BeuiReturnsCalendar>
     );
   }
 
-  String? _spanNote(BeuiReturnsCalendarCell cell) {
+  /// The chart's translator: [BeuiReturnsCalendar.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'returnsCalendar',
+    _returnsCalendarMessages,
+    widget.labels,
+  );
+
+  String? _spanNote(BeuiReturnsCalendarCell cell, BeuiTranslator t) {
     final selected = _preview;
     final end = selected?.end;
     if (selected == null || end == null || _spanValue(cell) == null) {
@@ -358,14 +389,14 @@ class _BeuiReturnsCalendarState extends State<BeuiReturnsCalendar>
     }
     if (selected.start.month == 12) {
       final years = (selected.start.year - end.year).abs() + 1;
-      return years > 1 ? '$years years' : null;
+      return years > 1 ? t('years', {'count': years}) : null;
     }
     final months =
         ((selected.start.year * 12 + selected.start.month) -
                 (end.year * 12 + end.month))
             .abs() +
         1;
-    return months > 1 ? '$months months' : null;
+    return months > 1 ? t('months', {'count': months}) : null;
   }
 
   String _tipLabel(BeuiReturnsCalendarCell cell) {
@@ -596,6 +627,7 @@ class BeuiReturnsCalendarGrid extends StatelessWidget {
             : null);
     final rows = state._rowIdentities(state.widget.years);
     final selection = state._preview;
+    final t = state.translate(context);
     const months = [
       'J',
       'F',
@@ -636,6 +668,9 @@ class BeuiReturnsCalendarGrid extends StatelessWidget {
                     double.infinity,
                   )
                 : 34.0);
+        final numbersVisible =
+            !constraints.hasBoundedWidth ||
+            constraints.maxWidth >= _returnsNumberMinWidth;
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Focus(
@@ -695,12 +730,12 @@ class BeuiReturnsCalendarGrid extends StatelessWidget {
                             style: TextStyle(
                               fontFamily: typography.sansFamily,
                               fontFamilyFallback: typography.sansFamilyFallback,
-                              fontSize: 10,
+                              fontSize: 11,
                               color: state._hot?.month == m
                                   ? colors.foreground
                                   : colors.mutedForeground,
                             ),
-                            child: Text(months[m]),
+                            child: Text(m == 12 ? t('year') : months[m]),
                           ),
                         ),
                       ),
@@ -722,7 +757,7 @@ class BeuiReturnsCalendarGrid extends StatelessWidget {
                             style: TextStyle(
                               fontFamily: typography.monoFamily,
                               fontFamilyFallback: typography.monoFamilyFallback,
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.w400,
                               color: state._hot?.year == y
                                   ? colors.foreground
@@ -747,9 +782,21 @@ class BeuiReturnsCalendarGrid extends StatelessWidget {
                           height: monthWidth,
                           cellKey: 'beui-returns-cell-$y-$m',
                           semanticLabel: m == 12
-                              ? '${state.widget.years[y]} ${beuiChartSignedPercent(state._value(state._cell(y, m)))} for the year'
-                              : '${monthNames[m]} ${state.widget.years[y]} ${beuiChartSignedPercent(state._value(state._cell(y, m)))}',
+                              ? t('yearCell', {
+                                  'year': state.widget.years[y],
+                                  'value': beuiChartSignedPercent(
+                                    state._value(state._cell(y, m)),
+                                  ),
+                                })
+                              : t('monthCell', {
+                                  'month': monthNames[m],
+                                  'year': state.widget.years[y],
+                                  'value': beuiChartSignedPercent(
+                                    state._value(state._cell(y, m)),
+                                  ),
+                                }),
                           label: monthNames[m],
+                          numbersVisible: numbersVisible,
                           delay: Duration(
                             milliseconds: (y + (m == 12 ? 13 : m)) * 20,
                           ),
@@ -826,6 +873,7 @@ class _ReturnsCell extends StatefulWidget {
     required this.onTap,
     required this.delay,
     required this.annual,
+    this.numbersVisible = true,
     required this.hot,
     required this.canHover,
     required this.settled,
@@ -854,6 +902,10 @@ class _ReturnsCell extends StatefulWidget {
   final VoidCallback onTap;
   final Duration delay;
   final bool annual;
+
+  /// Whether a monthly cell prints its rounded value. Hidden on narrow grids,
+  /// where the colour and tooltip still carry it. Annual cells always print.
+  final bool numbersVisible;
   final bool hot;
   final bool canHover;
   final bool settled;
@@ -985,12 +1037,14 @@ class _ReturnsCellState extends State<_ReturnsCell> {
             children: [
               Center(
                 child: Text(
-                  _returnsCellLabel(label, value),
+                  widget.numbersVisible || annual
+                      ? _returnsCellLabel(label, value)
+                      : '',
                   maxLines: 1,
                   style: TextStyle(
                     fontFamily: typography.monoFamily,
                     fontFamilyFallback: typography.monoFamilyFallback,
-                    fontSize: annual ? 11 : 9,
+                    fontSize: 11,
                     fontWeight: FontWeight.w500,
                     color: annual
                         ? _returnsCalendarInk(tint, colors)
@@ -1225,8 +1279,8 @@ class BeuiReturnsCalendarTooltip extends StatelessWidget {
             label: state._tipLabel(cell),
             value: value,
             note:
-                state._spanNote(cell) ??
-                (cell.month == 12 ? 'for the year' : null),
+                state._spanNote(cell, state.translate(context)) ??
+                (cell.month == 12 ? state.translate(context)('forYear') : null),
           );
     final renderer = state.widget.tooltipBuilder ?? config?.builder ?? builder;
     final colors = BeuiColors.resolve(context);

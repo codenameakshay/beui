@@ -5,8 +5,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/_engine.dart' show MotionBuilder, OffsetMotionConverter;
 import '../theme/beui_colors.dart';
+import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart' show beuiEaseOut, beuiSpringLayout, motionFor;
 import '_shared.dart'
     show BeuiChartTicker, beuiChartColor, beuiChartFormatNumber;
@@ -14,6 +16,16 @@ import '_xy.dart';
 import '_xy_parts.dart' show BeuiXYFocusOutline;
 
 const double _sparklinePadding = 3;
+
+/// English defaults for [BeuiSparkline] (the source's `sparkline` namespace).
+const _sparklineMessages = <String, String>{
+  'inspect': '{label}: inspect samples',
+  'sample': 'Sample {index}',
+  'sampleValue': '{name}: {value}',
+  'range': 'from {first} to {last}',
+  'up': 'up {percent}%',
+  'down': 'down {percent}%',
+};
 
 /// A compact trend line for tables, stat cards, and inline text.
 ///
@@ -35,7 +47,13 @@ class BeuiSparkline extends StatefulWidget {
     this.invertDelta = false,
     this.interactive = false,
     this.formatValue,
+    this.messages,
   });
+
+  /// Overrides built-in strings, keyed by the `sparkline` and `xyChart`
+  /// message names. Named `messages` because [labels] holds the sample names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? messages;
 
   /// Samples in display order. Null, short, and non-finite values are gaps.
   final List<num?> data;
@@ -97,6 +115,18 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
         ? inheritedColor
         : beuiChartColor(widget.color, colors, fallback: inheritedColor);
     final formatValue = widget.formatValue ?? _formatNumber;
+    final t = BeuiTranslator.of(
+      context,
+      'sparkline',
+      _sparklineMessages,
+      widget.messages,
+    );
+    final xy = BeuiTranslator.of(
+      context,
+      'xyChart',
+      beuiXYChartMessages,
+      widget.messages,
+    );
     final values = widget.data
         .map<double?>((value) {
           if (value == null) return null;
@@ -151,11 +181,11 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
     final summary = <String>[
       widget.label,
       if (first != null && last != null)
-        'from ${formatValue(first)} to ${formatValue(last)}'
+        t('range', {'first': formatValue(first), 'last': formatValue(last)})
       else
-        'no data',
+        xy('missing'),
       if (delta != null && trend != _SparklineTrend.flat)
-        '${trend.name} ${delta.abs().toStringAsFixed(1)}%',
+        t(trend.name, {'percent': delta.abs().toStringAsFixed(1)}),
     ].join(', ');
     final canInspect = widget.interactive && present.isNotEmpty;
 
@@ -266,14 +296,20 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
                                 activeIndex: _activeIndex ?? -1,
                                 onActiveIndexChanged: (index) =>
                                     setState(() => _activeIndex = index),
-                                label: '${widget.label}: inspect samples',
+                                label: t('inspect', {'label': widget.label}),
                                 valueText: (index) {
                                   final value = values[index];
                                   final name = _sampleName(
                                     widget.labels,
                                     index,
+                                    t,
                                   );
-                                  return '$name: ${value == null ? 'no data' : formatValue(value)}';
+                                  return t('sampleValue', {
+                                    'name': name,
+                                    'value': value == null
+                                        ? xy('missing')
+                                        : formatValue(value),
+                                  });
                                 },
                                 mode: BeuiXYInspectionMode.point,
                                 open: _open,
@@ -302,10 +338,14 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
                 child: Semantics(
                   hidden: !inspecting,
                   child: DefaultTextStyle(
-                    style: const TextStyle(
+                    style: TextStyle(
+                      fontFamily: const BeuiTextTheme().sansFamily,
+                      fontFamilyFallback:
+                          const BeuiTextTheme().sansFamilyFallback,
+                      color: colors.foreground,
                       fontSize: 12,
                       height: 1.25,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -325,7 +365,7 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
                             ),
                           )
                         else
-                          const Text('No data', softWrap: false),
+                          Text(xy('noData'), softWrap: false),
                         AnimatedOpacity(
                           opacity: inspecting ? 1 : 0,
                           duration: const Duration(milliseconds: 120),
@@ -333,12 +373,12 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
                           child: ExcludeSemantics(
                             child: Text(
                               inspecting
-                                  ? _sampleName(widget.labels, _activeIndex!)
+                                  ? _sampleName(widget.labels, _activeIndex!, t)
                                   : '\u00a0',
                               softWrap: false,
                               maxLines: 1,
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 11,
                                 height: 1.25,
                                 color: colors.mutedForeground,
                               ),
@@ -357,10 +397,10 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
             Semantics(
               excludeSemantics: true,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: deltaBackground,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   deltaText,
@@ -403,10 +443,10 @@ Color _rose(BuildContext context) =>
 String _formatNumber(num value) =>
     beuiChartFormatNumber(value, maximumFractionDigits: 2);
 
-String _sampleName(List<String>? labels, int index) =>
+String _sampleName(List<String>? labels, int index, BeuiTranslator t) =>
     labels != null && index >= 0 && index < labels.length
     ? labels[index]
-    : 'Sample ${index + 1}';
+    : t('sample', {'index': index + 1});
 
 class _SparklinePainter extends CustomPainter {
   const _SparklinePainter({

@@ -6,10 +6,21 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/_focus_ring.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiTreemap] (the source's `treemap` namespace).
+const _treemapMessages = <String, String>{
+  'label': 'Treemap',
+  'ofTotal': '{share}% of total',
+};
+
+/// A tile's share of the total, as the source phrases it: "42.0% of total".
+String _ofTotal(BeuiTranslator t, double share) =>
+    t('ofTotal', {'share': (share * 100).toStringAsFixed(1)});
 
 /// A treemap node: a leaf with a value, or a group of children.
 @immutable
@@ -132,21 +143,26 @@ class BeuiTreemap extends StatefulWidget {
   const BeuiTreemap({
     required this.data,
     super.key,
-    this.label = 'Treemap',
+    this.label,
     this.formatValue,
     this.colors,
     this.textColor,
     this.activeId,
     this.defaultActiveId,
     this.onActiveChange,
+    this.labels,
     this.child,
   });
 
   /// Flat leaves or nested groups.
   final List<BeuiTreemapNode> data;
 
-  /// Accessible name.
-  final String label;
+  /// Accessible name. Defaults to "Treemap".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `treemap` message names. Wins
+  /// over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Value formatter. Defaults to a grouped integer.
   final String Function(double value)? formatValue;
@@ -239,12 +255,17 @@ class _BeuiTreemapState extends State<BeuiTreemap>
     );
   }
 
+  /// The chart's translator: [BeuiTreemap.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) =>
+      BeuiTranslator.of(context, 'treemap', _treemapMessages, widget.labels);
+
   @override
   Widget build(BuildContext context) {
     return _TreemapScope(
       state: this,
       child: BeuiChartFrame(
-        label: widget.label,
+        label: widget.label ?? translate(context)('label'),
         child:
             widget.child ??
             const Column(
@@ -570,7 +591,7 @@ class BeuiTreemapPlot extends StatelessWidget {
                           for (final tile in tiles)
                             Semantics(
                               label:
-                                  '${tile.path.join(' / ')}, ${state._format(tile.value)}, ${beuiChartPercent(tile.share)}',
+                                  '${tile.path.join(' / ')}, ${state._format(tile.value)}, ${_ofTotal(state.translate(context), tile.share)}',
                               child: const SizedBox.shrink(),
                             ),
                         ],
@@ -663,7 +684,7 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name =
-        '${tile.path.join(' / ')}, ${format(tile.value)}, ${beuiChartPercent(tile.share)}'
+        '${tile.path.join(' / ')}, ${format(tile.value)}, ${_ofTotal(_TreemapScope.of(context).translate(context), tile.share)}'
         '${tile.description == null ? '' : ', ${tile.description}'}';
     final showLabel = size.width >= 52 && size.height >= 32;
     final showValue = size.width >= 70 && size.height >= 56;
@@ -681,7 +702,7 @@ class _Tile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         color: tile.textColor,
                       ),
                     ),
@@ -692,7 +713,7 @@ class _Tile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontFamily: 'monospace',
                           fontFeatures: const [FontFeature.tabularFigures()],
                           color: tile.textColor.withValues(alpha: 0.8),

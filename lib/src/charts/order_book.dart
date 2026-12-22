@@ -3,9 +3,32 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiOrderBook] (the source's `orderBook` namespace).
+const _orderBookMessages = <String, String>{
+  'label': 'Order book',
+  'price': 'Price',
+  'size': 'Size',
+  'total': 'Total',
+  'cumulativeTotal': 'Cumulative total',
+  'asksTable': 'Asks · sell orders',
+  'bidsTable': 'Bids · buy orders',
+  'noAsks': 'No asks',
+  'noBids': 'No bids',
+  'referencePrice': 'Reference price:',
+  'spreadUnavailable': 'Spread unavailable',
+  'crossedBook': 'Crossed book',
+  'spread': 'Spread {spread} · {percent}%',
+  'bids': 'Bids',
+  'asks': 'Asks',
+  'visibleDepth': 'Visible depth',
+  'depthPlaceholder': 'Hover a level to see the cost of filling up to it',
+  'average': 'Avg',
+};
 
 /// An order-book price level.
 @immutable
@@ -102,7 +125,7 @@ class BeuiOrderBook extends StatefulWidget {
     super.key,
     this.levels = 9,
     this.lastPrice,
-    this.label = 'Order book',
+    this.label,
     this.baseSymbol = '',
     this.quoteSymbol = 'USD',
     this.formatPrice,
@@ -111,6 +134,7 @@ class BeuiOrderBook extends StatefulWidget {
     this.defaultActiveLevel,
     this.onActiveLevelChange,
     this.onLevelSelect,
+    this.labels,
     this.child,
   });
 
@@ -126,8 +150,12 @@ class BeuiOrderBook extends StatefulWidget {
   /// Reference price; otherwise the best-level midpoint is used.
   final double? lastPrice;
 
-  /// Accessible name.
-  final String label;
+  /// Accessible name. Defaults to "Order book".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `orderBook` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Base asset symbol.
   final String baseSymbol;
@@ -240,6 +268,12 @@ class _BeuiOrderBookState extends State<BeuiOrderBook>
     final formatSize =
         widget.formatSize ??
         (value) => beuiChartFormatNumber(value, compact: true);
+    final t = BeuiTranslator.of(
+      context,
+      'orderBook',
+      _orderBookMessages,
+      widget.labels,
+    );
     final scope = _OrderBookScope(
       bids: _book.bids,
       asks: _book.asks,
@@ -260,6 +294,7 @@ class _BeuiOrderBookState extends State<BeuiOrderBook>
         if (on || activeId == id) setActiveId(on ? id : null);
       },
       onSelect: widget.onLevelSelect,
+      t: t,
       child:
           widget.child ??
           const Column(
@@ -273,7 +308,11 @@ class _BeuiOrderBookState extends State<BeuiOrderBook>
             ],
           ),
     );
-    return Semantics(container: true, label: widget.label, child: scope);
+    return Semantics(
+      container: true,
+      label: widget.label ?? t('label'),
+      child: scope,
+    );
   }
 }
 
@@ -382,8 +421,10 @@ class _OrderBookScope extends StatelessWidget {
     required this.onActive,
     required this.onInspect,
     required this.onSelect,
+    required this.t,
     required this.child,
   });
+  final BeuiTranslator t;
   final List<BeuiOrderBookDepthLevel> bids, asks;
   final double maxTotal, bidTotal, askTotal;
   final double? spread, midpoint, price;
@@ -434,9 +475,9 @@ class BeuiOrderBookHeader extends StatelessWidget {
     final colors = BeuiColors.resolve(context);
     return _BookColumns(
       children: [
-        'Price${s.quoteSymbol.isEmpty ? '' : ' (${s.quoteSymbol})'}',
-        'Size${s.baseSymbol.isEmpty ? '' : ' (${s.baseSymbol})'}',
-        'Total',
+        '${s.t('price')}${s.quoteSymbol.isEmpty ? '' : ' (${s.quoteSymbol})'}',
+        '${s.t('size')}${s.baseSymbol.isEmpty ? '' : ' (${s.baseSymbol})'}',
+        s.t('total'),
       ],
       color: colors.mutedForeground,
       header: true,
@@ -467,7 +508,7 @@ class BeuiOrderBookSide extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         child: Center(
           child: Text(
-            'No ${side == BeuiOrderBookSideKind.bid ? 'bids' : 'asks'}',
+            side == BeuiOrderBookSideKind.bid ? s.t('noBids') : s.t('noAsks'),
           ),
         ),
       );
@@ -725,10 +766,15 @@ class BeuiOrderBookSpread extends StatelessWidget {
     final s = _OrderBookInherited.of(context);
     final colors = BeuiColors.resolve(context);
     final message = s.spread == null
-        ? 'Spread unavailable'
+        ? s.t('spreadUnavailable')
         : s.spread! < 0
-        ? 'Crossed book'
-        : 'Spread ${s.formatPrice(s.spread!)} · ${s.midpoint == 0 ? '—' : (s.spread! / s.midpoint! * 100).toStringAsFixed(3)}%';
+        ? s.t('crossedBook')
+        : s.t('spread', {
+            'spread': s.formatPrice(s.spread!),
+            'percent': s.midpoint == 0
+                ? '–'
+                : (s.spread! / s.midpoint! * 100).toStringAsFixed(3),
+          });
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -739,7 +785,7 @@ class BeuiOrderBookSpread extends StatelessWidget {
         children: [
           Expanded(
             child: s.price == null
-                ? const Text('—')
+                ? const Text('–')
                 : BeuiChartTicker(
                     value: s.price!,
                     format: (value) => s.formatPrice(value.toDouble()),
@@ -751,7 +797,7 @@ class BeuiOrderBookSpread extends StatelessWidget {
           ),
           Text(
             message,
-            style: TextStyle(fontSize: 10, color: colors.mutedForeground),
+            style: TextStyle(fontSize: 11, color: colors.mutedForeground),
           ),
         ],
       ),
@@ -762,13 +808,11 @@ class BeuiOrderBookSpread extends StatelessWidget {
 /// Polite readout for the inspected range of depth.
 class BeuiOrderBookDepthSummary extends StatelessWidget {
   /// Creates the depth readout.
-  const BeuiOrderBookDepthSummary({
-    super.key,
-    this.placeholder = 'Hover a level to inspect depth',
-  });
+  const BeuiOrderBookDepthSummary({super.key, this.placeholder});
 
-  /// Text shown when no level is inspected.
-  final String placeholder;
+  /// Text shown when no level is inspected. Defaults to "Hover a level to see
+  /// the cost of filling up to it".
+  final String? placeholder;
   @override
   Widget build(BuildContext context) {
     final s = _OrderBookInherited.of(context);
@@ -779,7 +823,7 @@ class BeuiOrderBookDepthSummary extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: summary == null
             ? Text(
-                placeholder,
+                placeholder ?? s.t('depthPlaceholder'),
                 style: TextStyle(
                   color: BeuiColors.resolve(context).mutedForeground,
                   fontSize: 11,
@@ -787,7 +831,9 @@ class BeuiOrderBookDepthSummary extends StatelessWidget {
               )
             : Row(
                 children: [
-                  Text('Avg ${s.formatPrice(summary.averagePrice)}'),
+                  Text(
+                    '${s.t('average')} ${s.formatPrice(summary.averagePrice)}',
+                  ),
                   const Spacer(),
                   Text(
                     '${s.formatSize(summary.size)}${s.baseSymbol.isEmpty ? '' : ' ${s.baseSymbol}'} · ${s.formatPrice(summary.quote)}${s.quoteSymbol.isEmpty ? '' : ' ${s.quoteSymbol}'}',
@@ -816,18 +862,18 @@ class BeuiOrderBookBalance extends StatelessWidget {
           Row(
             children: [
               Text(
-                'Bids ${total == 0 ? '—' : '${(ratio * 100).toStringAsFixed(1)}%'}',
-                style: TextStyle(fontSize: 10, color: colors.success),
+                '${s.t('bids')} ${total == 0 ? '–' : '${(ratio * 100).toStringAsFixed(1)}%'}',
+                style: TextStyle(fontSize: 11, color: colors.success),
               ),
               const Spacer(),
               Text(
-                'Visible depth',
-                style: TextStyle(fontSize: 10, color: colors.mutedForeground),
+                s.t('visibleDepth'),
+                style: TextStyle(fontSize: 11, color: colors.mutedForeground),
               ),
               const Spacer(),
               Text(
-                'Asks ${total == 0 ? '—' : '${((1 - ratio) * 100).toStringAsFixed(1)}%'}',
-                style: TextStyle(fontSize: 10, color: colors.destructive),
+                '${s.t('asks')} ${total == 0 ? '–' : '${((1 - ratio) * 100).toStringAsFixed(1)}%'}',
+                style: TextStyle(fontSize: 11, color: colors.destructive),
               ),
             ],
           ),

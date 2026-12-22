@@ -21,7 +21,7 @@ class _CompositionChartDemo extends StatelessWidget {
       ('direct', 'Direct', '#38bdf8', 24, 0.12),
       ('referral', 'Referrals', '#0d9488', 10, 0.32),
       ('social', 'Social', '#fbbf24', 12, 0.06),
-      ('email', 'Email', '#a78bfa', 5, 0.09),
+      ('email', 'Email', '#f472b6', 5, 0.09),
       ('other', 'Other', '#a1a1aa', 3, 0.02),
     ];
     final series = [

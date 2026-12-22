@@ -273,7 +273,7 @@ void main() {
         ),
       );
       expect(find.text('0 → 200 people'), findsOneWidget);
-      expect(find.text('—'), findsNWidgets(4));
+      expect(find.text('–'), findsNWidgets(4));
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(
@@ -289,7 +289,7 @@ void main() {
         '100 people',
       );
       expect(find.text('100 gained'), findsOneWidget);
-      expect(find.text('— from previous stage'), findsOneWidget);
+      expect(find.text('– from previous stage'), findsOneWidget);
     },
   );
   testWidgets('composition area uses the source duration-only ease-out fade', (

@@ -6,11 +6,20 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
+import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart';
 import '../motion/_scroll_geometry.dart';
 import '../motion/digit_swap.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiDonutChart] and [BeuiDonutCenter] (the source's
+/// `donutChart` namespace).
+const _donutMessages = <String, String>{
+  'label': 'Donut chart',
+  'total': 'Total',
+};
 
 /// A labeled donut slice.
 @immutable
@@ -257,7 +266,8 @@ class BeuiDonutChart extends StatefulWidget {
     this.onSelect,
     this.selectedId,
     this.formatValue,
-    this.label = 'Donut chart',
+    this.label,
+    this.labels,
     this.child,
   });
 
@@ -294,8 +304,12 @@ class BeuiDonutChart extends StatefulWidget {
   /// Value formatter.
   final String Function(double value)? formatValue;
 
-  /// Accessible chart name.
-  final String label;
+  /// Accessible chart name. Defaults to "Donut chart".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `donutChart` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Custom composition.
   final Widget? child;
@@ -425,11 +439,16 @@ class _BeuiDonutChartState extends State<BeuiDonutChart> {
 
   double get total => geometry.total;
 
+  /// The chart's translator: [BeuiDonutChart.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) =>
+      BeuiTranslator.of(context, 'donutChart', _donutMessages, widget.labels);
+
   @override
   Widget build(BuildContext context) => _DonutScope(
     state: this,
     child: BeuiChartFrame(
-      label: widget.label,
+      label: widget.label ?? translate(context)('label'),
       child:
           widget.child ??
           LayoutBuilder(
@@ -714,13 +733,13 @@ class BeuiDonutCenter extends StatefulWidget {
   /// Creates the center readout.
   const BeuiDonutCenter({
     super.key,
-    this.totalLabel = 'Total',
+    this.totalLabel,
     this.totalCaption,
     this.builder,
   });
 
-  /// Caption used when no segment is active.
-  final String totalLabel;
+  /// Caption used when no segment is active. Defaults to "Total".
+  final String? totalLabel;
 
   /// Optional composed caption used instead of [totalLabel] when total is shown.
   ///
@@ -783,6 +802,9 @@ class _BeuiDonutCenterState extends State<BeuiDonutCenter> {
                 value: state.format(value),
                 direction: _direction,
                 style: TextStyle(
+                  // Upstream center: "text-2xl font-medium tracking-tight".
+                  fontFamily: const BeuiTextTheme().sansFamily,
+                  fontFamilyFallback: const BeuiTextTheme().sansFamilyFallback,
                   fontSize: 24,
                   fontWeight: FontWeight.w500,
                   letterSpacing: -.6,
@@ -823,7 +845,13 @@ class _BeuiDonutCenterState extends State<BeuiDonutCenter> {
                         ? Center(
                             child:
                                 widget.totalCaption ??
-                                Text(widget.totalLabel, style: captionStyle),
+                                Text(
+                                  widget.totalLabel ??
+                                      (_DonutScope.of(
+                                        context,
+                                      ).translate(context))('total'),
+                                  style: captionStyle,
+                                ),
                           )
                         : Row(
                             mainAxisSize: MainAxisSize.min,
@@ -1092,6 +1120,11 @@ class BeuiDonutLegend extends StatelessWidget {
                                     ),
                                     child: DefaultTextStyle(
                                       style: TextStyle(
+                                        fontFamily:
+                                            const BeuiTextTheme().sansFamily,
+                                        fontFamilyFallback:
+                                            const BeuiTextTheme()
+                                                .sansFamilyFallback,
                                         color: colors.mutedForeground,
                                         fontSize: 12,
                                       ),

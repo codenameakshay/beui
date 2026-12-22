@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../motion/_engine.dart';
 import '../tokens/motion.dart';
@@ -14,6 +15,25 @@ import '../tokens/motion.dart';
 import 'package:flutter/services.dart';
 
 import '_shared.dart';
+
+/// English defaults for [BeuiBumpChart] (the source's `bumpChart` namespace).
+const _bumpChartMessages = <String, String>{
+  'label': 'Rankings over time',
+  'empty': 'No rankings yet',
+  'plot': '{label} plot, scroll horizontally for more periods',
+  'noData': 'No data',
+  'highlight': 'Highlight {name}',
+  'changeUnavailable': 'Change unavailable',
+  'unchanged': 'Unchanged',
+  'noPrevious': 'No previous rank',
+  'noChange': 'No change',
+  'upOne': 'Up 1 place',
+  'up': 'Up {count} places',
+  'downOne': 'Down 1 place',
+  'down': 'Down {count} places',
+  'previously': 'Previously #{rank} in {period}',
+  'point': '{name}, {period}: rank {rank}',
+};
 
 /// A series of ranks, one per period. Null values leave gaps in its path.
 @immutable
@@ -49,7 +69,8 @@ class BeuiBumpChart extends StatefulWidget {
     this.active,
     this.defaultActive,
     this.onActiveChange,
-    this.label = 'Bump chart',
+    this.label,
+    this.labels,
     this.child,
   });
 
@@ -68,8 +89,12 @@ class BeuiBumpChart extends StatefulWidget {
   /// Called when selection changes.
   final ValueChanged<String?>? onActiveChange;
 
-  /// Accessible chart label.
-  final String label;
+  /// Accessible chart label. Defaults to "Rankings over time".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `bumpChart` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Custom composition; defaults to plot and legend.
   final Widget? child;
@@ -140,6 +165,13 @@ class _BeuiBumpChartState extends State<BeuiBumpChart> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final t = BeuiTranslator.of(
+      context,
+      'bumpChart',
+      _bumpChartMessages,
+      widget.labels,
+    );
+    final label = widget.label ?? t('label');
     final seen = <String>{};
     final rows = <_BumpRow>[];
     for (var i = 0; i < widget.series.length; i++) {
@@ -180,13 +212,14 @@ class _BeuiBumpChartState extends State<BeuiBumpChart> {
       onHover: _setHoveredId,
       onFocus: _setFocusedId,
       onNodeFocus: _nodeFocus,
-      label: widget.label,
+      label: label,
+      t: t,
       maxRank: maxRank,
       height: height,
       child: FocusTraversalGroup(
         policy: OrderedTraversalPolicy(),
         child: BeuiChartFrame(
-          label: widget.label,
+          label: label,
           child:
               widget.child ??
               const Column(
@@ -228,6 +261,7 @@ class _BumpScope extends InheritedWidget {
     required this.onFocus,
     required this.onNodeFocus,
     required this.label,
+    required this.t,
     required this.maxRank,
     required this.height,
     required super.child,
@@ -243,6 +277,7 @@ class _BumpScope extends InheritedWidget {
   final ValueChanged<String?> onFocus;
   final void Function(String, FocusNode) onNodeFocus;
   final String label;
+  final BeuiTranslator t;
   final int maxRank;
   final double height;
 
@@ -274,7 +309,7 @@ class BeuiBumpPlot extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 64),
         child: Text(
-          'No rankings yet',
+          scope.t('empty'),
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 14,
@@ -314,7 +349,7 @@ class BeuiBumpPlot extends StatelessWidget {
                 (row.series.id, scope.periods[i]): Offset(x(i), y(rank)),
         };
         return _BumpScrollRegion(
-          label: '${scope.label} plot, scroll horizontally for more periods',
+          label: scope.t('plot', {'label': scope.label}),
           child: SizedBox(
             width: width,
             height: height,
@@ -382,7 +417,7 @@ class BeuiBumpPlot extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontFamily: 'monospace',
-                          fontSize: 10 * scale,
+                          fontSize: 11 * scale,
                           color: colors.mutedForeground,
                         ),
                       ),
@@ -709,7 +744,7 @@ class _BumpPathLayer extends StatelessWidget {
                         ? '${row.series.name.substring(0, 11)}…'
                         : row.series.name,
                     style: TextStyle(
-                      fontSize: 10 * scale,
+                      fontSize: 11 * scale,
                       color: row.color,
                       fontWeight: FontWeight.w500,
                     ),
@@ -847,11 +882,14 @@ class _BumpDotState extends State<_BumpDot> {
     final active = scope.highlightedId == row.series.id;
     final dimmed = scope.highlightedId != null && !active;
     final change = previous == null ? null : previous - rank;
+    final t = scope.t;
     final changeText = change == null
-        ? 'No previous rank'
+        ? t('noPrevious')
         : change == 0
-        ? 'No change'
-        : '${change > 0 ? 'Up' : 'Down'} ${change.abs()} ${change.abs() == 1 ? 'place' : 'places'}';
+        ? t('noChange')
+        : change.abs() == 1
+        ? t(change > 0 ? 'upOne' : 'downOne')
+        : t(change > 0 ? 'up' : 'down', {'count': change.abs()});
     void select() => scope.onToggle(row.series.id);
     return Focus(
       canRequestFocus: false,
@@ -912,8 +950,11 @@ class _BumpDotState extends State<_BumpDot> {
           button: true,
           onTap: select,
           selected: scope.activeId == row.series.id,
-          label:
-              '${row.series.name}, ${scope.periods[widget.period]}: rank $rank',
+          label: t('point', {
+            'name': row.series.name,
+            'period': scope.periods[widget.period],
+            'rank': rank,
+          }),
           child: MouseRegion(
             onEnter: (event) {
               if (event.kind == PointerDeviceKind.touch) return;
@@ -952,7 +993,7 @@ class _BumpDotState extends State<_BumpDot> {
                           Text(
                             row.series.name,
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               height: 1.5,
                               color: BeuiColors.resolve(
                                 context,
@@ -963,7 +1004,7 @@ class _BumpDotState extends State<_BumpDot> {
                           Text(
                             scope.periods[widget.period],
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               height: 1.5,
                               color: BeuiColors.resolve(
                                 context,
@@ -1002,9 +1043,12 @@ class _BumpDotState extends State<_BumpDot> {
                       if (previous != null) ...[
                         const SizedBox(height: 4),
                         Text(
-                          'Previously #$previous in ${scope.periods[widget.period - 1]}',
+                          t('previously', {
+                            'rank': previous,
+                            'period': scope.periods[widget.period - 1],
+                          }),
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             height: 1.5,
                             color: BeuiColors.resolve(context).mutedForeground,
                           ),
@@ -1099,7 +1143,7 @@ class _BumpDotState extends State<_BumpDot> {
                                         '$rank',
                                         style: TextStyle(
                                           fontFamily: 'monospace',
-                                          fontSize: 9,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w500,
                                           color: row.color,
                                         ),
@@ -1242,7 +1286,7 @@ class _BumpLegendButtonState extends State<_BumpLegendButton> {
           onFocus: _focus.requestFocus,
           button: true,
           selected: scope.activeId == row.series.id,
-          label: 'Highlight ${row.series.name}',
+          label: scope.t('highlight', {'name': row.series.name}),
           onTap: select,
           child: MouseRegion(
             onEnter: (event) {
@@ -1274,11 +1318,11 @@ class _BumpLegendButtonState extends State<_BumpLegendButton> {
                     opacity: opacity.clamp(0, 1),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 12,
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(999),
                         color: scope.activeId == row.series.id
                             ? colors.muted.withValues(alpha: .6)
                             : Colors.transparent,
@@ -1311,7 +1355,7 @@ class _BumpLegendButtonState extends State<_BumpLegendButton> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              last == null ? '—' : '#$last',
+                              last == null ? '–' : '#$last',
                               style: const TextStyle(fontFamily: 'monospace'),
                             ),
                             const SizedBox(width: 8),
@@ -1319,12 +1363,12 @@ class _BumpLegendButtonState extends State<_BumpLegendButton> {
                               constraints: const BoxConstraints(minWidth: 20),
                               child: Text(
                                 gain == null || gain == 0
-                                    ? '—'
+                                    ? '–'
                                     : '${gain > 0 ? '↑' : '↓'}${gain.abs()}',
                                 textAlign: TextAlign.right,
                                 style: TextStyle(
                                   fontFamily: 'monospace',
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   height: 1.5,
                                   color: colors.mutedForeground,
                                 ),
