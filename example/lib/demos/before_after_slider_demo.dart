@@ -1,6 +1,4 @@
-// Until BeuiBeforeAfterSlider is exported from beui.dart, the demo reaches into src.
-// ignore: implementation_imports
-import 'package:beui/src/motion/before_after_slider.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiBeforeAfterSlider], mirroring

@@ -19,7 +19,7 @@ import 'micro/_micro_button.dart' show microKeyframe;
 
 /// English defaults for [BeuiBeforeAfterSlider]. Override per instance with
 /// `labels`, or app-wide with a locale provider.
-const Map<String, String> beforeAfterSliderMessages = {
+const Map<String, String> beuiBeforeAfterSliderMessages = {
   'label': 'Before and after comparison',
   'before': 'Before',
   'after': 'After',
@@ -619,7 +619,7 @@ class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
     final t = BeuiTranslator.of(
       context,
       'beforeAfterSlider',
-      beforeAfterSliderMessages,
+      beuiBeforeAfterSliderMessages,
       widget.labels,
     );
     final current = _current;
@@ -658,47 +658,58 @@ class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
             onPointerMove: _onPointerMove,
             onPointerUp: _onPointerUp,
             onPointerCancel: _onPointerUp,
-            child: MouseRegion(
-              cursor: disabled
-                  ? SystemMouseCursors.basic
-                  : _dragging
-                  ? SystemMouseCursors.grabbing
-                  : SystemMouseCursors.resizeLeftRight,
-              child: ColoredBox(
-                color: colors.muted,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Images inside are the consumer's; keep the browser's
-                    // drag-out out of the way by not offering one.
-                    widget.after,
-                    ClipPath(
-                      clipper: _BeforeClipper(_glide, _bend),
-                      child: widget.before,
-                    ),
-                    ?labels,
-                    IgnorePointer(
-                      child: ExcludeSemantics(
-                        child: CustomPaint(
-                          painter: _DividerPainter(_glide, _bend, _stroke),
-                        ),
+            // Claims a sideways touch, so a page or a pager around the slider
+            // stays put for the rest of the drag. The listener above does the
+            // moving. A vertical swipe is left to the page.
+            child: GestureDetector(
+              excludeFromSemantics: true,
+              supportedDevices: const {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.stylus,
+              },
+              onHorizontalDragStart: disabled ? null : (_) {},
+              child: MouseRegion(
+                cursor: disabled
+                    ? SystemMouseCursors.basic
+                    : _dragging
+                    ? SystemMouseCursors.grabbing
+                    : SystemMouseCursors.resizeLeftRight,
+                child: ColoredBox(
+                  color: colors.muted,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // Images inside are the consumer's; keep the browser's
+                      // drag-out out of the way by not offering one.
+                      widget.after,
+                      ClipPath(
+                        clipper: _BeforeClipper(_glide, _bend),
+                        child: widget.before,
                       ),
-                    ),
-                    ListenableBuilder(
-                      listenable: _glide,
-                      child: handle,
-                      builder: (context, child) => FractionalTranslation(
-                        translation: Offset(_glide.value / 100, 0),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Transform.translate(
-                            offset: const Offset(-24, 0),
-                            child: child,
+                      ?labels,
+                      IgnorePointer(
+                        child: ExcludeSemantics(
+                          child: CustomPaint(
+                            painter: _DividerPainter(_glide, _bend, _stroke),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                      ListenableBuilder(
+                        listenable: _glide,
+                        child: handle,
+                        builder: (context, child) => FractionalTranslation(
+                          translation: Offset(_glide.value / 100, 0),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Transform.translate(
+                              offset: const Offset(-24, 0),
+                              child: child,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

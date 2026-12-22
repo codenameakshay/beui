@@ -5,6 +5,9 @@
 // site's sidebar, wired to the Flutter demo builders.
 import 'package:flutter/widgets.dart';
 
+import '../demos/split_flap_demo.dart';
+import '../demos/before_after_slider_demo.dart';
+import '../demos/qr_code_demo.dart';
 import '../demos/action_rails_demo.dart';
 import '../demos/action_swap_demo.dart';
 import '../demos/adaptive_stepper_demo.dart';
@@ -225,6 +228,31 @@ class _StackedDemos extends StatelessWidget {
 
 /// Components ("motion") — same order as beui.dev/components/motion (All).
 const List<ExploreEntry> kComponents = [
+  ExploreEntry(
+    title: 'Before After Slider',
+    slug: 'before-after-slider',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb: 'Compare two pictures with a divider that bends as you drag it.',
+    builder: beforeAfterSliderDemo,
+  ),
+  ExploreEntry(
+    title: 'QR Code',
+    slug: 'qr-code',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb: 'A QR code that builds itself piece by piece, in four styles.',
+    builder: qrCodeDemo,
+  ),
+  ExploreEntry(
+    title: 'Split-Flap',
+    slug: 'split-flap',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'An old departure board: every tile flips forward to its next letter.',
+    builder: splitFlapDemo,
+  ),
   ExploreEntry(
     title: 'Dropdown Menu',
     slug: 'dropdown-menu',

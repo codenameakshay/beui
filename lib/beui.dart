@@ -119,6 +119,7 @@ export 'src/motion/availability_scheduler/availability_scheduler.dart'
         BeuiTimeRange,
         BeuiWeekAvailability,
         beuiDefaultWeek;
+export 'src/motion/before_after_slider.dart' show BeuiBeforeAfterSlider;
 export 'src/motion/bloom_menu.dart'
     show BeuiBloomMenu, BeuiBloomMenuItem, beuiDefaultBloomMenuItems;
 export 'src/motion/bottom_sheet.dart' show BeuiBottomSheet;
@@ -226,6 +227,7 @@ export 'src/motion/preview_rail.dart'
         BeuiPreviewRailOrientation,
         BeuiPreviewRailPreviewSide,
         BeuiPreviewRailStyle;
+export 'src/motion/qr_code.dart' show BeuiQrCode, BeuiQrCodeVariant;
 export 'src/motion/radio.dart' show BeuiRadioGroup, BeuiRadioItem;
 export 'src/motion/range_slider.dart' show BeuiRangeSlider;
 export 'src/motion/scroll_progress.dart' show BeuiScrollProgress;
@@ -242,6 +244,8 @@ export 'src/motion/smooth_scroll.dart'
         BeuiSmoothScrollApi,
         BeuiSmoothScrollOrientation,
         beuiEaseScroll;
+export 'src/motion/split_flap.dart'
+    show BeuiSplitFlap, BeuiSplitFlapAlign, beuiSplitFlapCharacters;
 export 'src/motion/swap/swap.dart'
     show
         BeuiChain,

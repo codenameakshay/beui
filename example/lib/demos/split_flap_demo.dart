@@ -1,9 +1,6 @@
 import 'dart:async';
 
 import 'package:beui/beui.dart';
-// Until BeuiSplitFlap is exported from beui.dart, the demo reaches into src.
-// ignore: implementation_imports
-import 'package:beui/src/motion/split_flap.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiSplitFlap], mirroring `split-flap.preview.tsx`: a

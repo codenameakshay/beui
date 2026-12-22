@@ -1,6 +1,3 @@
-// Until BeuiQrCode is exported from beui.dart, the demo reaches into src.
-// ignore: implementation_imports
-import 'package:beui/src/motion/qr_code.dart';
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 
@@ -33,13 +30,18 @@ class _QrCodeDemoState extends State<_QrCodeDemo> {
         mainAxisSize: MainAxisSize.min,
         children: [
           BeuiTabs<BeuiQrCodeVariant>(
+            // Centred, as the source's `w-auto` list is.
+            wrap: true,
             value: _variant,
             onChanged: (value) => setState(() => _variant = value),
             tabs: [
               for (final entry in _labels.entries)
                 BeuiTab(
                   value: entry.key,
-                  label: Text(entry.value, style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    entry.value,
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
             ],
           ),

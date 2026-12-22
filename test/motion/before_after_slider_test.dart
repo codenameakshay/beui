@@ -1,4 +1,4 @@
-import 'package:beui/src/motion/before_after_slider.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
@@ -146,6 +146,44 @@ void main() {
     await touch.up();
     await tester.pump();
     expect(values, isEmpty);
+  });
+
+  testWidgets('a sideways touch keeps the page still for the whole drag', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final values = <double>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+        home: Scaffold(
+          body: ListView(
+            controller: scroll,
+            children: [
+              BeuiBeforeAfterSlider(
+                hint: false,
+                before: const ColoredBox(color: Colors.black),
+                after: const ColoredBox(color: Colors.white),
+                onChanged: values.add,
+              ),
+              const SizedBox(height: 2000),
+            ],
+          ),
+        ),
+      ),
+    );
+    final touch = await tester.startGesture(
+      tester.getCenter(find.byType(BeuiBeforeAfterSlider)),
+      kind: PointerDeviceKind.touch,
+    );
+    await touch.moveBy(const Offset(40, 0));
+    await touch.moveBy(const Offset(10, -120));
+    await touch.moveBy(const Offset(10, -120));
+    await touch.up();
+    await tester.pump();
+    expect(values, isNotEmpty);
+    expect(scroll.offset, 0);
   });
 
   testWidgets('a horizontal touch drag moves the divider with the finger', (
