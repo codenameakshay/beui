@@ -4,10 +4,14 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show SingleMotionBuilder;
+
+/// English defaults for the modal's strings (source `morphingModalMessages`).
+const BeuiMessages _morphingModalMessages = {'close': 'Close modal'};
 
 /// Where the modal sits in the viewport.
 enum BeuiModalPlacement {
@@ -26,10 +30,17 @@ enum BeuiModalPlacement {
 /// [viewId] (while open) cross-fades the view (blur + rise, 240ms in / 160ms
 /// out `EASE_OUT`) and springs the panel's height to the new content on
 /// `SPRING_PANEL`. `null` closes it. The panel enters with opacity + rise +
-/// scale (rise/scale on `SPRING_PANEL`) over a frosted, saturated backdrop;
-/// the exit eases *forward* to its own targets (opacity 0, y back out,
-/// scale 0.98) over 180ms `EASE_OUT`. Reduced motion fades opacity only and
-/// snaps the height.
+/// scale (rise/scale on `SPRING_PANEL`) over a frosted, saturated backdrop; the
+/// backdrop fades in over 200ms and out over 150ms. The exit eases *forward* to
+/// its own targets (opacity 0, y back out, scale 0.98) over 180ms `EASE_OUT`.
+///
+/// When a view changes while focus is inside the panel, focus moves to the
+/// first control of the new view, so it is not lost with the old one. A tall
+/// view is capped at the space above the keyboard and scrolls. Reduced motion
+/// fades opacity only and snaps the height.
+///
+/// Escape and a backdrop tap call [onClose]. The owner sets [viewId] to `null`
+/// to close, and the modal keeps open if it does not.
 class BeuiMorphingModal extends StatelessWidget {
   /// Creates a morphing modal showing [child] for the current [viewId].
   const BeuiMorphingModal({
@@ -37,6 +48,7 @@ class BeuiMorphingModal extends StatelessWidget {
     required this.onClose,
     required this.child,
     this.placement = BeuiModalPlacement.bottom,
+    this.labels,
     super.key,
   });
 
@@ -52,9 +64,20 @@ class BeuiMorphingModal extends StatelessWidget {
   /// Bottom-anchored or centered.
   final BeuiModalPlacement placement;
 
+  /// Overrides for the modal's built-in strings, keyed like the English
+  /// defaults (`close`). Missing keys fall back to the nearest locale provider,
+  /// then to English.
+  final BeuiMessages? labels;
+
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final t = BeuiTranslator.of(
+      context,
+      'morphingModal',
+      _morphingModalMessages,
+      labels,
+    );
 
     return BeuiOverlay(
       open: viewId != null,
@@ -62,8 +85,14 @@ class BeuiMorphingModal extends StatelessWidget {
       barrierColor: colors.background.withValues(
         alpha: 0.05,
       ), // bg-background/5
-      barrierBlur: 7, // backdrop blur(14px) → σ7
+      barrierBlur: beuiBlurSigma(10), // backdrop-blur(10px)
       barrierSaturation: 1.4, // saturate(140%), composed with the blur
+      // The backdrop fades in over 200ms and out over 150ms, both EASE_OUT.
+      barrierEnterDuration: const Duration(milliseconds: 200),
+      barrierExitDuration: const Duration(milliseconds: 150),
+      barrierCurve: beuiEaseOut,
+      barrierLabel: t('close'),
+      // Always given, so Escape closes this modal and never one beneath it.
       onDismiss: onClose,
       enterDuration: const Duration(milliseconds: 300),
       exitDuration: const Duration(milliseconds: 180),
@@ -102,6 +131,44 @@ class _MorphingPanelState extends State<_MorphingPanel> {
   final GlobalKey _sizerKey = GlobalKey();
   double? _contentHeight;
 
+  /// One focus scope per view, so focus can be handed to the new view.
+  final Map<String?, FocusScopeNode> _viewScopes = {};
+
+  FocusScopeNode _scopeFor(String? viewId) => _viewScopes.putIfAbsent(
+    viewId,
+    () => FocusScopeNode(debugLabel: 'beui morphing view $viewId'),
+  );
+
+  @override
+  void didUpdateWidget(_MorphingPanel old) {
+    super.didUpdateWidget(old);
+    if (widget.viewId == old.viewId) return;
+    // The focused control leaves with the old view, so hand focus to the first
+    // control of the new one once it is mounted.
+    final hadFocus = _viewScopes[old.viewId]?.hasFocus ?? false;
+    if (!hadFocus) return;
+    final viewId = widget.viewId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.viewId != viewId) return;
+      // The scope itself does not take focus into its children, so focus its
+      // first focusable control, as the source's `focusablesIn(view)[0]` does.
+      final scope = _scopeFor(viewId);
+      final first = scope.traversalDescendants.firstWhere(
+        (node) => node.canRequestFocus && !node.skipTraversal,
+        orElse: () => scope,
+      );
+      first.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final scope in _viewScopes.values) {
+      scope.dispose();
+    }
+    super.dispose();
+  }
+
   /// The source's height morph measures the active view (the ResizeObserver
   /// pattern): track the natural height of the live content so the panel can
   /// spring to it.
@@ -120,10 +187,16 @@ class _MorphingPanelState extends State<_MorphingPanel> {
   Widget build(BuildContext context) {
     final colors = widget.colors;
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final size = MediaQuery.sizeOf(context);
     final isBottom = widget.placement == BeuiModalPlacement.bottom;
-    final width = math.min(384.0, MediaQuery.of(context).size.width - 32);
+    final width = math.min(384.0, size.width - 32); // w-full max-w-sm
     final enterY = isBottom ? 40.0 : 20.0;
     final scaleOrigin = isBottom ? Alignment.bottomCenter : Alignment.center;
+    // inset-4 on every side, plus the bottom placement's pb-4, and the keyboard
+    // above it. The panel never grows past what is left.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final bottomInset = (isBottom ? 32.0 : 16.0) + keyboard;
+    final maxHeight = math.max(0.0, size.height - 16 - bottomInset);
     _scheduleMeasure();
 
     // The sizer holds only the incoming view in layout (exiting views are
@@ -155,36 +228,41 @@ class _MorphingPanelState extends State<_MorphingPanel> {
           transitionBuilder: (child, a) => _viewTransition(child, a, reduce),
           child: KeyedSubtree(
             key: ValueKey(widget.viewId),
-            child: widget.child,
+            child: FocusScope(
+              node: _scopeFor(widget.viewId),
+              child: widget.child,
+            ),
           ),
         ),
       ),
     );
 
+    // A view taller than the space above the keyboard scrolls inside the panel,
+    // and the panel clips it (overflow-hidden).
+    final scroll = SingleChildScrollView(child: sizer);
+
     // Height morph on SPRING_PANEL (the source springs the measured height;
     // AnimatedSize can't take a spring). The first frame renders unmeasured
-    // at natural height, then the post-frame measurement takes over. The
-    // GlobalKey keeps the switcher's state alive across the re-wrap.
+    // within the cap, then the post-frame measurement takes over. The GlobalKey
+    // keeps the switcher's state alive across the re-wrap.
     final measured = _contentHeight;
-    final Widget body = measured == null
-        ? sizer
-        : SingleMotionBuilder(
-            value: measured,
-            motion: motionFor(context, beuiSpringPanel, isMovement: true),
-            builder: (context, h, child) => SizedBox(
-              // NoMotion freezes rather than snaps — place at target directly.
-              height: reduce ? measured : h,
-              // The content keeps its natural height while the box springs;
-              // the panel's clip hides any overflow mid-morph.
-              child: OverflowBox(
-                minHeight: 0,
-                maxHeight: double.infinity,
-                alignment: Alignment.topCenter,
-                child: child,
-              ),
-            ),
-            child: sizer,
-          );
+    final Widget body;
+    if (measured == null) {
+      body = ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: scroll,
+      );
+    } else {
+      final target = math.min(measured, maxHeight);
+      body = SingleMotionBuilder(
+        value: target,
+        motion: motionFor(context, beuiSpringPanel, isMovement: true),
+        child: scroll,
+        // NoMotion freezes rather than snaps — place at target directly.
+        builder: (context, h, child) =>
+            SizedBox(height: reduce ? target : h, child: child),
+      );
+    }
 
     // RepaintBoundary isolates the panel's per-frame repaints (morph, view
     // blur, enter transform) from the full-screen backdrop layer, so the
@@ -195,12 +273,15 @@ class _MorphingPanelState extends State<_MorphingPanel> {
         decoration: BoxDecoration(
           color: colors.background, // source: bg-background
           border: Border.all(color: colors.border),
-          borderRadius: BorderRadius.circular(24), // rounded-3xl
+          borderRadius: BorderRadius.circular(16), // rounded-2xl
           boxShadow: const [
+            // Tailwind shadow-2xl: 0 25px 50px -12px, black at 25%. A blur of 50px
+            // is a standard deviation of 25, so blurRadius = (25 − 0.5) / 0.57735.
             BoxShadow(
               color: Color(0x40000000),
-              blurRadius: 40,
-              offset: Offset(0, 16),
+              offset: Offset(0, 25),
+              blurRadius: 42.44,
+              spreadRadius: -12,
             ),
           ],
         ),
@@ -212,11 +293,7 @@ class _MorphingPanelState extends State<_MorphingPanel> {
     return Align(
       alignment: isBottom ? Alignment.bottomCenter : Alignment.center,
       child: Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          bottom: isBottom ? 32 : 0,
-        ),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, bottomInset),
         child: SizedBox(
           width: width,
           child: AnimatedBuilder(
