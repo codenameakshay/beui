@@ -11,6 +11,7 @@ import '../sound/sounds.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '../tokens/shadows.dart';
 import '_engine.dart'
     show
         CurvedMotion,
@@ -100,18 +101,6 @@ const double _compactTriggerRadius = 16;
 
 /// Floating panels: source `rounded-2xl` (16px) with `p-2`, so rows are 8px.
 const double _panelRadius = 16;
-
-/// The one soft shadow of every floating panel (source
-/// `shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]`). CSS blur 24px is a Gaussian of
-/// σ 12, and Flutter's blurRadius maps to σ ≈ 0.577·r + 0.5, so r = 21.
-const List<BoxShadow> _panelShadow = [
-  BoxShadow(
-    color: Color(0x29000000),
-    blurRadius: 21,
-    spreadRadius: -8,
-    offset: Offset(0, 8),
-  ),
-];
 
 /// Option rows: `h-8` (32) with `px-3 py-1.5`.
 const double _rowMinHeight = 32;
@@ -1106,7 +1095,7 @@ class _BeuiSelectState extends State<BeuiSelect>
           color: colors.background,
           border: Border.all(color: colors.border),
           borderRadius: _panelCorners(_panelRadius * detach, isTop),
-          boxShadow: _panelShadow,
+          boxShadow: beuiPanelShadow,
         ),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(width: width, child: content),
@@ -1344,7 +1333,7 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
           color: colors.background,
           border: Border.all(color: colors.border),
           borderRadius: BorderRadius.circular(radius),
-          boxShadow: p > 0.02 ? _panelShadow : null,
+          boxShadow: p > 0.02 ? beuiPanelShadow : null,
         ),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(

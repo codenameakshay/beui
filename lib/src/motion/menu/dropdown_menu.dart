@@ -12,6 +12,7 @@ import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
+import '../../tokens/shadows.dart';
 import '../_engine.dart';
 import '_menu_highlight.dart';
 import '_menu_navigation.dart';
@@ -1169,15 +1170,7 @@ class _DropdownPanelState extends State<_DropdownPanel> {
               color: colors.background,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: colors.border),
-              boxShadow: const [
-                // The system's one floating shadow: 0 8px 24px -8px at 16% black.
-                BoxShadow(
-                  color: Color(0x29000000),
-                  blurRadius: 24,
-                  spreadRadius: -8,
-                  offset: Offset(0, 8),
-                ),
-              ],
+              boxShadow: beuiPanelShadow,
             ),
             // Scrolls inside the room the side leaves (source overflow-y-auto).
             child: SingleChildScrollView(

@@ -12,6 +12,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../locale/beui_locale.dart';
 import '../tokens/motion.dart';
+import '../tokens/shadows.dart';
 import '_engine.dart';
 import 'menu/_menu_highlight.dart';
 import 'menu/_menu_navigation.dart';
@@ -860,14 +861,7 @@ class _MenuPanel extends StatelessWidget {
             color: colors.background,
             border: Border.all(color: colors.border),
             borderRadius: BorderRadius.circular(_panelRadius),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x29000000),
-                blurRadius: 24,
-                spreadRadius: -8,
-                offset: Offset(0, 8),
-              ),
-            ],
+            boxShadow: beuiPanelShadow,
           ),
           child: Stack(
             key: listKey,
