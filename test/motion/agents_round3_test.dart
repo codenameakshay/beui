@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:beui/beui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -323,12 +324,17 @@ void main() {
         );
         await tester.pumpWidget(_diff(reduce: reduce));
         await tester.pumpAndSettle();
-        final header = tester.getRect(find.text('src/runner.ts'));
+        final box = tester.getRect(find.byType(BeuiFileDiff));
         final copy = find.byIcon(LucideIcons.copy);
         final copyRect = tester.getRect(copy);
-        final row = tester.getRect(find.textContaining('added'));
-        expect(copyRect.top, greaterThanOrEqualTo(row.bottom + 4));
-        expect(copyRect.right, lessThan(header.left + 512));
+        // The copy control floats in the body's top-right corner (source
+        // `absolute top-1.5 right-1.5`), below the header and inside the box,
+        // rather than on a row of its own under the rows.
+        // Body top (42) + 6 inset + 7 to the centred icon in its 28px button.
+        expect(copyRect.top, closeTo(box.top + 55, 1));
+        // The icon is centred in its 28px button, which sits 6px in from the
+        // right edge: the icon's centre is 6 + 14 in from the edge.
+        expect(copyRect.center.dx, closeTo(box.right - 20, 2));
         await tester.tap(copy);
         await tester.pump();
         expect(copied, ['literal source payload']);
@@ -340,7 +346,10 @@ void main() {
         await tester.tap(find.text('src/runner.ts'));
         await tester.pumpAndSettle();
         expect(find.textContaining('added'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 1600));
+        // The 1600ms hold, in 16ms frames: the icon swap is a spring.
+        for (var i = 0; i < 107; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
         expect(find.byIcon(LucideIcons.copy), findsOneWidget);
       },
     );
@@ -350,6 +359,9 @@ void main() {
     testWidgets('source diff row washes and gutter offsets, dark=$dark', (
       tester,
     ) async {
+      // Sample a pointer platform. The copy control is always shown on touch
+      // (upstream's `hover:none`), and it floats over the row's right edge.
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       await tester.pumpWidget(_diff(dark: dark));
       await tester.pumpAndSettle();
       final box = tester.getRect(find.byType(BeuiFileDiff));
@@ -367,14 +379,19 @@ void main() {
         await _pixel(tester, Offset(x, context.top + 5)),
         dark ? [27, 27, 27, 255] : [246, 246, 246, 255],
       );
+      // The row tints are bg-rose-500/10 and bg-emerald-500/10 (upstream moved
+      // from /7 to /10), over the context surface.
       expect(
         await _pixel(tester, Offset(x, removed.top + 5)),
-        dark ? [43, 27, 31, 255] : [247, 231, 235, 255],
+        dark ? [50, 28, 33, 255] : [247, 225, 230, 255],
       );
       expect(
         await _pixel(tester, Offset(x, added.top + 5)),
-        dark ? [25, 38, 34, 255] : [229, 242, 238, 255],
+        dark ? [24, 43, 37, 255] : [221, 240, 234, 255],
       );
+      // Reset inside the body: the binding checks this variable before the
+      // test's own teardown runs.
+      debugDefaultTargetPlatformOverride = null;
     });
   }
 }

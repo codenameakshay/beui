@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
@@ -10,15 +11,33 @@ import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
+import '_icon_swap.dart';
 import '_status_icon.dart';
 import '_syntax.dart';
 import '_viewport_follow.dart';
+import 'action_swap.dart';
+import 'tooltip.dart';
 
 // `BeuiCodeLanguage` moved to `_syntax.dart` — the language enum belongs with
 // the tokenizer, and keeping it here forced an import cycle once the shared
 // highlighter landed. Re-exported so the public API is unchanged: consumers
 // and the barrel still see it on this library.
 export '_syntax.dart' show BeuiCodeLanguage;
+
+/// English strings for [BeuiCodeBlock]. Override per instance with `labels`.
+///
+/// Namespace `codeBlock`, the same keys as the source's `codeBlockMessages`.
+const Map<String, String> beuiCodeBlockMessages = {
+  'writing': 'Writing',
+  'ready': 'Ready',
+  'copy': 'Copy code',
+  'copied': 'Copied',
+};
+
+/// A translated string. Order: per-instance `labels`, the app's provider, the
+/// themed [BeuiAgentStrings], then the English default.
+String _codeText(BeuiTranslator t, String key, String themed) =>
+    t.labels?[key] ?? t.provided?[key] ?? themed;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -32,6 +51,9 @@ enum BeuiCodeBlockStatus {
   /// Stream finished — shows the ready checkmark.
   complete,
 }
+
+/// How long the copied confirmation holds, in milliseconds (source `use-copy`).
+const _copiedHold = Duration(milliseconds: 1600);
 
 // ---------------------------------------------------------------------------
 // BeuiCodeBlock
@@ -47,11 +69,15 @@ enum BeuiCodeBlockStatus {
 /// dependencies. Visual fidelity is reduced relative to Shiki; structure
 /// (chrome, streaming follow, focus lines, copy feedback) matches the source.
 ///
-/// **Motion.** Copy-button press scales to 0.97 on [beuiSpringPress] — the
-/// library's single press token, which this widget used to undercut at 0.9.
-/// While [BeuiCodeBlockStatus.streaming], the viewport follows the live edge
-/// *until the reader scrolls away from it*, at which point following stops and
-/// a "Jump to latest" pill appears. The loader icon spins while writing.
+/// **Motion.** The status icon swaps with a blur and scale ([BeuiIconSwap]); the
+/// copy button presses to 0.95 on [beuiSpringPress] and swaps its icon too. The
+/// status text rolls. While [BeuiCodeBlockStatus.streaming], the viewport follows
+/// the live edge *until the reader scrolls away from it*, at which point
+/// following stops and a "Jump to latest" pill appears. The loader spins while
+/// writing.
+///
+/// **Copy.** The copied state shows only once the copy has worked: a throwing
+/// [onCopy] or a refused clipboard write leaves the button as it was.
 ///
 /// **Hidden content.** The viewport caps at [maxHeight] with scrollbars off, to
 /// match the source. A bottom fade plus an "N more lines" count make the
@@ -64,6 +90,7 @@ enum BeuiCodeBlockStatus {
 /// * `status` → [status]
 /// * `showLineNumbers` / `highlightLines` / `maxHeight` / `wrap` / `copyable` → same
 /// * `onCopy` → [onCopy]
+/// * `labels` → [labels]
 class BeuiCodeBlock extends StatefulWidget {
   /// Creates a code block surface.
   const BeuiCodeBlock({
@@ -79,6 +106,7 @@ class BeuiCodeBlock extends StatefulWidget {
     this.copyable = true,
     this.onCopy,
     this.emptyPlaceholder,
+    this.labels,
     super.key,
   });
 
@@ -102,10 +130,10 @@ class BeuiCodeBlock extends StatefulWidget {
   /// Whether to paint 1-based line numbers in a gutter (default `true`).
   final bool showLineNumbers;
 
-  /// 1-based line numbers to soft-highlight (source `highlightLines`).
+  /// 1-based line numbers to highlight (source `highlightLines`).
   ///
-  /// Rendered as a tinted row *and* a 2px leading bar: the wash alone measured
-  /// 1.08:1 against the code surface, which is not a cue.
+  /// Rendered as a 10% tint and a 2px leading edge in full blue: the wash alone
+  /// measured 1.08:1 against the code surface, which is not a cue.
   final List<int> highlightLines;
 
   /// Max viewport height in logical pixels (source `maxHeight`, default 280).
@@ -120,7 +148,7 @@ class BeuiCodeBlock extends StatefulWidget {
   final bool copyable;
 
   /// Optional override for the copy action. Defaults to clipboard write of
-  /// [code]. Called before the copied checkmark feedback.
+  /// [code]. The copied state shows once it has succeeded.
   final FutureOr<void> Function()? onCopy;
 
   /// Shown in place of the line list when [code] is empty and the block is not
@@ -130,6 +158,11 @@ class BeuiCodeBlock extends StatefulWidget {
   /// gutter `1` next to nothing, which reads as a bug rather than a state.
   final Widget? emptyPlaceholder;
 
+  /// Per-instance overrides of the built-in strings, by key: `writing`,
+  /// `ready`, `copy` and `copied`. They win over the app's `BeuiLocaleProvider`
+  /// and the themed `BeuiAgentStrings`.
+  final Map<String, String>? labels;
+
   @override
   State<BeuiCodeBlock> createState() => _BeuiCodeBlockState();
 }
@@ -138,9 +171,6 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
     with SingleTickerProviderStateMixin {
   late final BeuiLiveEdgeFollower _follow;
   bool _copied = false;
-  bool _copyHovered = false;
-  bool _copyPressed = false;
-  bool _copyFocused = false;
   Timer? _copyTimer;
   late final AnimationController _spin;
 
@@ -199,17 +229,25 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
     _follow.follow(context);
   }
 
+  /// Runs the copy and shows the confirmation only once it has worked. A
+  /// missing clipboard, a refused write or a throwing [BeuiCodeBlock.onCopy]
+  /// leaves the button as it was rather than claiming a copy that never
+  /// happened.
   Future<void> _handleCopy() async {
-    final custom = widget.onCopy;
-    if (custom != null) {
-      await custom();
-    } else {
-      await Clipboard.setData(ClipboardData(text: widget.code));
+    try {
+      final custom = widget.onCopy;
+      if (custom != null) {
+        await custom();
+      } else {
+        await Clipboard.setData(ClipboardData(text: widget.code));
+      }
+    } catch (_) {
+      return;
     }
     if (!mounted) return;
     setState(() => _copied = true);
     _copyTimer?.cancel();
-    _copyTimer = Timer(const Duration(milliseconds: 1600), () {
+    _copyTimer = Timer(_copiedHold, () {
       if (mounted) setState(() => _copied = false);
     });
   }
@@ -230,6 +268,14 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
     final reduce = MediaQuery.disableAnimationsOf(context);
     final palette = BeuiSyntaxPalette.of(theme.brightness);
     final highlight = widget.highlightLines.toSet();
+    final t = BeuiTranslator.of(
+      context,
+      'codeBlock',
+      beuiCodeBlockMessages,
+      widget.labels,
+    );
+    final copyLabel = _codeText(t, 'copy', agent.strings.copyCode);
+    final copiedLabel = _codeText(t, 'copied', agent.strings.copied);
 
     final lines = widget.code.split('\n');
 
@@ -246,9 +292,6 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
         ? (isLight ? writingBlue : writingBlueDark)
         : (isLight ? readyGreen : readyGreenDark);
 
-    // 0.97, the library press token. This widget used to press to 0.9, which
-    // read as a different component on the same screen.
-    final pressTarget = (_copyPressed && !reduce) ? 0.97 : 1.0;
     final filename = _resolveFilename();
     final surface = Color.alphaBlend(
       colors.muted.withValues(alpha: 0.8),
@@ -308,128 +351,71 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
                       ),
                     ],
                     const SizedBox(width: 10),
-                    Text(
-                      widget.language.label.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.25, // tracking-wide (0.025em @ 10px)
-                        // Un-multiplied: which language a block is in is
-                        // information, and at 0.55 alpha it measured 2.3:1.
-                        color: colors.mutedForeground,
+                    // Scales down rather than overflowing the bar at large
+                    // text scales: the chrome is fixed-height.
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          widget.language.label.toUpperCase(),
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing:
+                                0.25, // tracking-wide (0.025em @ 11px)
+                            // Un-multiplied: which language a block is in is
+                            // information, and at 0.55 alpha it measured 2.3:1.
+                            color: colors.mutedForeground,
+                          ),
+                        ),
                       ),
                     ),
                     const Spacer(),
-                    BeuiStreamingStatusIcon(
-                      icon: _streaming
-                          ? LucideIcons.loader_circle
-                          : LucideIcons.check,
-                      size: 12,
-                      streaming: _streaming,
-                      reduce: reduce,
-                      color: statusColor,
-                      spin: _spin,
+                    BeuiIconSwap(
+                      id: _streaming,
+                      child: BeuiStreamingStatusIcon(
+                        icon: _streaming
+                            ? LucideIcons.loader_circle
+                            : LucideIcons.check,
+                        size: 12,
+                        streaming: _streaming,
+                        reduce: reduce,
+                        color: statusColor,
+                        spin: _spin,
+                      ),
                     ),
                     const SizedBox(width: 4),
-                    Text(
-                      _streaming ? 'Writing' : 'Ready',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0, // tracking-normal
-                        color: statusColor,
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: BeuiActionSwapText(
+                          value: _streaming ? 'writing' : 'ready',
+                          text: _streaming ? t('writing') : t('ready'),
+                          variant: BeuiActionSwapVariant.roll,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0, // tracking-normal
+                            color: statusColor,
+                          ),
+                        ),
                       ),
                     ),
                     if (_showCopy) ...[
                       const SizedBox(width: 10), // gap-2.5
-                      // Outermost, so the 44px slop is not clipped by a
-                      // proxy ancestor sized to the 28px paint.
-                      BeuiMinHitTarget(
-                        child: Semantics(
-                          container: true,
-                          button: true,
-                          // Live only while the confirmation is up, so the
-                          // swap to "Copied" is announced instead of just
-                          // relabelling a silent node.
-                          liveRegion: _copied,
-                          label: _copied
-                              ? agent.strings.copied
-                              : agent.strings.copyCode,
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) => setState(() => _copyHovered = true),
-                            onExit: (_) => setState(() {
-                              _copyHovered = false;
-                              _copyPressed = false;
-                            }),
-                            child: FocusableActionDetector(
-                              mouseCursor: SystemMouseCursors.click,
-                              onShowFocusHighlight: (v) {
-                                if (mounted) setState(() => _copyFocused = v);
-                              },
-                              actions: <Type, Action<Intent>>{
-                                ActivateIntent: CallbackAction<ActivateIntent>(
-                                  onInvoke: (_) {
-                                    unawaited(_handleCopy());
-                                    return null;
-                                  },
-                                ),
-                              },
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTapDown: (_) =>
-                                    setState(() => _copyPressed = true),
-                                onTapUp: (_) =>
-                                    setState(() => _copyPressed = false),
-                                onTapCancel: () =>
-                                    setState(() => _copyPressed = false),
-                                onTap: _handleCopy,
-                                child: SingleMotionBuilder(
-                                  value: pressTarget,
-                                  motion: motionFor(
-                                    context,
-                                    beuiSpringPress,
-                                    isMovement: true,
-                                  ),
-                                  builder: (context, scale, child) =>
-                                      Transform.scale(
-                                        scale: scale,
-                                        child: child,
-                                      ),
-                                  child: BeuiFocusRing(
-                                    focused: _copyFocused,
-                                    borderRadius: BorderRadius.circular(999),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 150,
-                                      ),
-                                      width: 28,
-                                      height: 28,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: _copyHovered
-                                            ? colors.background.withValues(
-                                                alpha: 0.7,
-                                              )
-                                            : Colors.transparent,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        _copied
-                                            ? agent.icons.copied
-                                            : agent.icons.copy,
-                                        size: 14,
-                                        color: _copyHovered
-                                            ? colors.foreground
-                                            : colors.mutedForeground,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                      _CopyControl(
+                        copied: _copied,
+                        copyLabel: copyLabel,
+                        copiedLabel: copiedLabel,
+                        copyIcon: agent.icons.copy,
+                        copiedIcon: agent.icons.copied,
+                        background: colors.background,
+                        foreground: colors.foreground,
+                        muted: colors.mutedForeground,
+                        onPressed: () => unawaited(_handleCopy()),
                       ),
                     ],
                   ],
@@ -538,6 +524,120 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
   }
 }
 
+/// The copy button: a labelled button that presses to 0.95 on the library's
+/// press spring, swaps its icon, and announces "Copied" through a live region
+/// once the copy has worked. Keyboard and tooltip included.
+class _CopyControl extends StatefulWidget {
+  const _CopyControl({
+    required this.copied,
+    required this.copyLabel,
+    required this.copiedLabel,
+    required this.copyIcon,
+    required this.copiedIcon,
+    required this.background,
+    required this.foreground,
+    required this.muted,
+    required this.onPressed,
+  });
+
+  final bool copied;
+  final String copyLabel;
+  final String copiedLabel;
+  final IconData copyIcon;
+  final IconData copiedIcon;
+  final Color background;
+  final Color foreground;
+  final Color muted;
+  final VoidCallback onPressed;
+
+  @override
+  State<_CopyControl> createState() => _CopyControlState();
+}
+
+class _CopyControlState extends State<_CopyControl> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final label = widget.copied ? widget.copiedLabel : widget.copyLabel;
+    return BeuiTooltip(
+      content: Text(label),
+      child: BeuiMinHitTarget(
+        child: Semantics(
+          container: true,
+          button: true,
+          // Live only while the confirmation is up, so the swap to "Copied" is
+          // announced rather than just relabelling a silent node.
+          liveRegion: widget.copied,
+          label: label,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() {
+              _hovered = false;
+              _pressed = false;
+            }),
+            child: FocusableActionDetector(
+              mouseCursor: SystemMouseCursors.click,
+              onShowFocusHighlight: (v) {
+                if (mounted) setState(() => _focused = v);
+              },
+              actions: <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    widget.onPressed();
+                    return null;
+                  },
+                ),
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) => setState(() => _pressed = true),
+                onTapUp: (_) => setState(() => _pressed = false),
+                onTapCancel: () => setState(() => _pressed = false),
+                onTap: widget.onPressed,
+                child: SingleMotionBuilder(
+                  value: (_pressed && !reduce) ? 0.95 : 1.0,
+                  motion: motionFor(context, beuiSpringPress, isMovement: true),
+                  builder: (context, scale, child) =>
+                      Transform.scale(scale: scale, child: child),
+                  child: BeuiFocusRing(
+                    focused: _focused,
+                    borderRadius: BorderRadius.circular(999),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      width: 28,
+                      height: 28,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _hovered
+                            ? widget.background.withValues(alpha: 0.7)
+                            : Colors.transparent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: BeuiIconSwap(
+                        id: widget.copied,
+                        child: Icon(
+                          widget.copied ? widget.copiedIcon : widget.copyIcon,
+                          size: 14,
+                          color: _hovered ? widget.foreground : widget.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Empty-state body — a finished block with no code at all.
 class _EmptyCode extends StatelessWidget {
   const _EmptyCode({required this.colors, required this.placeholder});
@@ -630,10 +730,11 @@ class _CodeLines extends StatelessWidget {
             wrap: wrap,
             colors: colors,
             baseStyle: baseStyle,
-            // 0.10 fill (was 0.07 → a 1.08:1 wash) plus a 2px leading bar at
-            // 0.6, so the highlight survives as more than a rounding error.
+            // The source's `bg-blue-500/10` tint, and a full-strength 2px edge
+            // (`shadow-[inset_2px_0_0_var(--color-blue-500)]`). The edge is the
+            // cue: a tint alone melts into the panel.
             highlightFill: _highlightHue.withValues(alpha: 0.10),
-            highlightBar: _highlightHue.withValues(alpha: 0.6),
+            highlightBar: _highlightHue,
           ),
       ],
     );
@@ -720,14 +821,23 @@ class _CodeLineRow extends StatelessWidget {
 
     // Fill *and* a leading bar: colour alone at this alpha is not a cue, and a
     // 2px edge survives both low-contrast displays and colour blindness.
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: highlightFill,
-        border: BorderDirectional(
-          start: BorderSide(color: highlightBar, width: 2),
-        ),
+    // The edge is painted over the row, not drawn as a border, so the code does
+    // not move. The source's inset shadow costs no layout either.
+    return ColoredBox(
+      color: highlightFill,
+      child: Stack(
+        children: [
+          row,
+          Positioned.directional(
+            textDirection: Directionality.of(context),
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: 2,
+            child: ColoredBox(color: highlightBar),
+          ),
+        ],
       ),
-      child: row,
     );
   }
 }

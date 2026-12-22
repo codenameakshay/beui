@@ -248,14 +248,16 @@ void main() {
 
       // Mid-fade: still mounted, still painting, at a partial opacity.
       expect(find.text('Inspect the current data flow'), findsOneWidget);
+      // The list fades through an AnimatedSwitcher's FadeTransition now, not an
+      // Opacity widget, so read the fade's animation value.
       final opacity = tester
-          .widgetList<Opacity>(
+          .widgetList<FadeTransition>(
             find.ancestor(
               of: find.text('Inspect the current data flow'),
-              matching: find.byType(Opacity),
+              matching: find.byType(FadeTransition),
             ),
           )
-          .map((o) => o.opacity)
+          .map((o) => o.opacity.value)
           .fold<double>(1, (a, b) => a * b);
       expect(opacity, greaterThan(0.0));
       expect(opacity, lessThan(1.0));

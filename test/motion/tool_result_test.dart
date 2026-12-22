@@ -97,6 +97,14 @@ Color? _spanColor(WidgetTester tester, String text) {
   return found;
 }
 
+/// The shared tooltip that names an action. The copy and retry buttons wear
+/// [BeuiTooltip], as the source's `Tooltip` does, not Flutter's own `Tooltip`.
+Finder _tooltipNamed(String text) => find.byWidgetPredicate(
+  (w) =>
+      w is BeuiTooltip && w.content is Text && (w.content as Text).data == text,
+  description: 'BeuiTooltip "$text"',
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -171,8 +179,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Échec'), findsWidgets);
-      expect(find.byTooltip('Copier'), findsOneWidget);
-      expect(find.byTooltip('Relancer'), findsOneWidget);
+      expect(_tooltipNamed('Copier'), findsOneWidget);
+      expect(_tooltipNamed('Relancer'), findsOneWidget);
 
       // …and a per-instance label beats the theme.
       await tester.pumpWidget(
@@ -195,7 +203,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Kopieren'), findsOneWidget);
+      expect(_tooltipNamed('Kopieren'), findsOneWidget);
     });
 
     testWidgets('tapping header toggles open state (uncontrolled)', (
@@ -324,7 +332,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Copy result'));
+      await tester.tap(_tooltipNamed('Copy result'));
       await tester.pump();
       expect(
         logs.any(
@@ -334,7 +342,7 @@ void main() {
         ),
         isTrue,
       );
-      expect(find.byTooltip('Copied'), findsOneWidget);
+      expect(_tooltipNamed('Copied'), findsOneWidget);
 
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -360,7 +368,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Copy result'));
+      await tester.tap(_tooltipNamed('Copy result'));
       await tester.pump();
 
       final announced = _semanticsNodes(
@@ -387,7 +395,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Run again'));
+      await tester.tap(_tooltipNamed('Run again'));
       await tester.pump();
       expect(retries, 1);
     });
@@ -576,8 +584,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('line one'), findsNothing);
-      expect(find.byTooltip('Copy result'), findsOneWidget);
-      expect(find.byTooltip('Run again'), findsOneWidget);
+      expect(_tooltipNamed('Copy result'), findsOneWidget);
+      expect(_tooltipNamed('Run again'), findsOneWidget);
     });
 
     testWidgets(
@@ -595,7 +603,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byTooltip('Copy result'), findsNothing);
+        expect(_tooltipNamed('Copy result'), findsNothing);
       },
     );
 

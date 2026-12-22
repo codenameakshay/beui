@@ -92,8 +92,11 @@ void main() {
       expect(find.byIcon(LucideIcons.check), findsWidgets);
       // Status Ready check + copy feedback check.
 
-      // Wait out the 1600ms feedback window.
-      await tester.pump(const Duration(milliseconds: 1700));
+      // Wait out the 1600ms feedback window in 16ms frames. The icon swap is a
+      // spring, and one long pump jumps past it, leaving both icons mounted.
+      for (var i = 0; i < 107; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       expect(find.byIcon(LucideIcons.copy), findsOneWidget);
 
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -151,25 +154,37 @@ void main() {
         ),
       );
       expect(find.text('two'), findsOneWidget);
-      // A highlighted row carries two channels, not one: a ~0.10 fill (the old
-      // 0.07 wash measured 1.08:1) and a 2px leading bar at 0.6.
-      final decorated = tester
-          .widgetList<DecoratedBox>(
+      // A highlighted row carries two channels, not one: a 10% fill (the old
+      // 0.07 wash measured 1.08:1) and a 2px leading edge at full blue-500, as
+      // the source's inset shadow. The edge is painted over the row, so the
+      // code does not move.
+      final inBlock = find.descendant(
+        of: find.byType(BeuiCodeBlock),
+        matching: find.byType(ColoredBox),
+      );
+      final fills = tester
+          .widgetList<ColoredBox>(inBlock)
+          .map((box) => box.color)
+          .where((color) => (color.a - 0.10).abs() < 0.005)
+          .toList();
+      expect(fills, isNotEmpty);
+      final edges = tester
+          .widgetList<Positioned>(
             find.descendant(
               of: find.byType(BeuiCodeBlock),
-              matching: find.byType(DecoratedBox),
+              matching: find.byType(Positioned),
             ),
           )
-          .map((d) => d.decoration)
-          .whereType<BoxDecoration>()
-          .where((d) => d.border != null && d.color != null)
+          .where((p) => p.width == 2)
           .toList();
-      expect(decorated, isNotEmpty);
-      final highlight = decorated.first;
-      expect(highlight.color!.a, closeTo(0.10, 0.005));
-      final bar = (highlight.border! as BorderDirectional).start;
-      expect(bar.width, 2);
-      expect(bar.color.a, closeTo(0.6, 0.005));
+      expect(edges, hasLength(1));
+      final bar = tester.widget<ColoredBox>(
+        find.descendant(
+          of: find.byWidget(edges.single),
+          matching: find.byType(ColoredBox),
+        ),
+      );
+      expect(bar.color.a, closeTo(1.0, 0.005));
     });
   });
 
@@ -242,7 +257,7 @@ void main() {
       );
     });
 
-    testWidgets('press scales to 0.97, the library token', (tester) async {
+    testWidgets('press scales to 0.95, the copy control token', (tester) async {
       await tester.pumpWidget(
         _wrap(BeuiCodeBlock(code: 'x', onCopy: () async {})),
       );
@@ -265,7 +280,8 @@ void main() {
           )
           .map((t) => t.transform.storage[0])
           .reduce((a, b) => a * b);
-      // 0.97, not the 0.9 this widget used to undercut the library with.
+      // 0.95, the source's copy control press (not the 0.97 token, nor the 0.9
+      // this widget used to undercut the library with).
       expect(scale, lessThan(1.0));
       expect(scale, greaterThan(0.93));
       await gesture.up();

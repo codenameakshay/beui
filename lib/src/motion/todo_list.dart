@@ -4,16 +4,37 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_status_colors.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_chevron.dart';
-import '_disclosure.dart';
+import '_clip_resize_frame.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
 import 'action_swap.dart';
+
+/// English strings for [BeuiTodoList]. Override per instance with `labels`.
+///
+/// `progress` takes `{completed}` and `{total}`. Namespace `todoList`, the
+/// same key set as the source's `todoListMessages`.
+const Map<String, String> beuiTodoListMessages = {
+  'title': 'To-dos',
+  'label': 'Agent task list',
+  'progress': '{completed} of {total} tasks completed',
+  'empty': 'No tasks yet',
+  'pending': 'Pending',
+  'inProgress': 'In progress',
+  'completed': 'Completed',
+  'cancelled': 'Cancelled',
+};
+
+/// A translated string. Order: per-instance `labels`, the app's provider, the
+/// themed [BeuiAgentStrings], then the English default.
+String _todoText(BeuiTranslator t, String key, String themed) =>
+    t.labels?[key] ?? t.provided?[key] ?? themed;
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -164,8 +185,14 @@ class BeuiTodoList extends StatefulWidget {
     this.emptyLabel,
     this.emptyDescription,
     this.semanticsLabel,
+    this.labels,
     super.key,
   });
+
+  /// Per-instance overrides of the built-in strings, by key: `title`, `label`,
+  /// `empty`, `pending`, `inProgress`, `completed`, `cancelled`. They win over
+  /// the app's `BeuiLocaleProvider` and the themed [BeuiAgentStrings].
+  final Map<String, String>? labels;
 
   /// The task rows, top to bottom.
   final List<BeuiTodoItem> items;
@@ -252,7 +279,17 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
   @override
   void initState() {
     super.initState();
-    _previousAllComplete = _allComplete;
+    // Mounting already complete counts as finishing: a list that mounts done
+    // starts folded (no animation, as upstream: the fold happens before the
+    // first paint). Controlled, the parent hears about it after the frame.
+    if (_allComplete && widget.collapseOnComplete) {
+      _internalOpen = false;
+      if (widget.open == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onOpenChange?.call(false);
+        });
+      }
+    }
   }
 
   @override
@@ -313,15 +350,23 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
     final colors = BeuiColors.resolve(context);
     final agent = BeuiAgentTheme.of(context);
     final strings = agent.strings;
+    final t = BeuiTranslator.of(
+      context,
+      'todoList',
+      beuiTodoListMessages,
+      widget.labels,
+    );
     final statusColors = agent.statusColorsFor(colors.brightness);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    // The card's corner, from the theme. The surface inside uses one less.
+    final radius = agent.shapes.card.topLeft.x;
     // Was `isDark ? emerald-400 : emerald-600`, two Tailwind literals.
     final completeCountColor = _allComplete
         ? statusColors.palette(BeuiAgentStatus.success).foreground
         : colors.mutedForeground;
 
     Widget shell = ClipRRect(
-      borderRadius: agent.shapes.card,
+      borderRadius: BorderRadius.circular(radius - 1),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -329,10 +374,11 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
           _Header(
             open: _currentOpen,
             allComplete: _allComplete,
+            formatCount: (value) => t.formatNumber?.call(value) ?? '$value',
             title:
                 widget.title ??
                 Text(
-                  strings.todoListTitle,
+                  _todoText(t, 'title', strings.todoListTitle),
                   style: agent.typography.description.copyWith(
                     fontWeight: FontWeight.w500,
                     color: colors.foreground.withValues(alpha: 0.9),
@@ -347,39 +393,60 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
             reduce: reduce,
             onToggle: _toggle,
           ),
-          BeuiAgentDisclosureInternal(
-            open: _currentOpen,
-            reduce: reduce,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: widget.maxHeight),
-              child: widget.items.isEmpty
-                  ? _EmptyState(
-                      custom: widget.emptyState,
-                      label: widget.emptyLabel ?? strings.todoEmpty,
-                      description:
-                          widget.emptyDescription ??
-                          strings.todoEmptyDescription,
-                      colors: colors,
-                      agent: agent,
-                    )
-                  : ListView.builder(
-                      controller: _scroll,
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                      itemCount: widget.items.length,
-                      itemBuilder: (context, index) {
-                        final item = widget.items[index];
-                        return _TodoRow(
-                          key: ValueKey<String>(item.id),
-                          item: item,
-                          colors: colors,
-                          agent: agent,
-                          statusColors: statusColors,
-                          reduce: reduce,
-                        );
-                      },
-                    ),
+          // The list fades out and leaves the layout at once: the frame's glide
+          // keeps the old height in place, so the fade plays under the edge.
+          // It fades in as the edge drops.
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            reverseDuration: const Duration(milliseconds: 140),
+            switchInCurve: beuiEaseOut,
+            switchOutCurve: beuiEaseOut,
+            layoutBuilder: (current, previous) => Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (final child in previous)
+                  Positioned(top: 0, left: 0, right: 0, child: child),
+                ?current,
+              ],
             ),
+            transitionBuilder: (child, animation) =>
+                FadeTransition(opacity: animation, child: child),
+            child: !_currentOpen
+                ? const SizedBox.shrink(key: ValueKey('folded'))
+                : ConstrainedBox(
+                    key: const ValueKey('open'),
+                    constraints: BoxConstraints(maxHeight: widget.maxHeight),
+                    child: widget.items.isEmpty
+                        ? _EmptyState(
+                            custom: widget.emptyState,
+                            label:
+                                widget.emptyLabel ??
+                                _todoText(t, 'empty', strings.todoEmpty),
+                            description:
+                                widget.emptyDescription ??
+                                strings.todoEmptyDescription,
+                            colors: colors,
+                            agent: agent,
+                          )
+                        : ListView.builder(
+                            controller: _scroll,
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                            itemCount: widget.items.length,
+                            itemBuilder: (context, index) {
+                              final item = widget.items[index];
+                              return _TodoRow(
+                                key: ValueKey<String>(item.id),
+                                item: item,
+                                colors: colors,
+                                agent: agent,
+                                statusColors: statusColors,
+                                reduce: reduce,
+                                t: t,
+                              );
+                            },
+                          ),
+                  ),
           ),
         ],
       ),
@@ -401,18 +468,11 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
       // label. Explicit children keep the card a named container with a
       // button inside it.
       explicitChildNodes: true,
-      label: widget.semanticsLabel ?? strings.todoListLabel,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: agent.shapes.card, // rounded-2xl
-          border: Border.all(
-            // Decorative chrome, not content — the alpha stays.
-            color: colors.border.withValues(alpha: colors.border.a * 0.7),
-            width: agent.structure.borderWidth,
-          ),
-        ),
-        child: shell,
-      ),
+      label:
+          widget.semanticsLabel ?? _todoText(t, 'label', strings.todoListLabel),
+      // The card's bottom edge glides as the list folds or opens, instead of
+      // snapping once the fold finishes. The 1px frame is the border.
+      child: BeuiClipResizeFrame(radius: radius, child: shell),
     );
   }
 }
@@ -484,6 +544,7 @@ class _Header extends StatefulWidget {
     required this.completed,
     required this.total,
     required this.countColor,
+    required this.formatCount,
     required this.colors,
     required this.agent,
     required this.statusColors,
@@ -497,6 +558,9 @@ class _Header extends StatefulWidget {
   final int completed;
   final int total;
   final Color countColor;
+
+  /// Formats the completed count through the translator's number formatting.
+  final String Function(int value) formatCount;
   final BeuiColors colors;
   final BeuiAgentTheme agent;
   final BeuiAgentStatusColors statusColors;
@@ -559,7 +623,7 @@ class _HeaderState extends State<_Header> {
                 children: [
                   BeuiActionSwapText(
                     value: '${widget.completed}',
-                    text: '${widget.completed}',
+                    text: widget.formatCount(widget.completed),
                     variant: BeuiActionSwapVariant.roll,
                     style: countStyle,
                   ),
@@ -817,6 +881,7 @@ class _TodoRow extends StatefulWidget {
     required this.agent,
     required this.statusColors,
     required this.reduce,
+    required this.t,
     super.key,
   });
 
@@ -825,6 +890,7 @@ class _TodoRow extends StatefulWidget {
   final BeuiAgentTheme agent;
   final BeuiAgentStatusColors statusColors;
   final bool reduce;
+  final BeuiTranslator t;
 
   @override
   State<_TodoRow> createState() => _TodoRowState();
@@ -885,15 +951,16 @@ class _TodoRowState extends State<_TodoRow>
 
   String _statusLabel(BeuiTodoItemStatus status) {
     final strings = widget.agent.strings;
+    final t = widget.t;
     switch (status) {
       case BeuiTodoItemStatus.pending:
-        return strings.todoStatusPending;
+        return _todoText(t, 'pending', strings.todoStatusPending);
       case BeuiTodoItemStatus.inProgress:
-        return strings.todoStatusInProgress;
+        return _todoText(t, 'inProgress', strings.todoStatusInProgress);
       case BeuiTodoItemStatus.completed:
-        return strings.todoStatusCompleted;
+        return _todoText(t, 'completed', strings.todoStatusCompleted);
       case BeuiTodoItemStatus.cancelled:
-        return strings.todoStatusCancelled;
+        return _todoText(t, 'cancelled', strings.todoStatusCancelled);
     }
   }
 
@@ -1039,7 +1106,7 @@ class _StrikethroughTitleState extends State<_StrikethroughTitle> {
   @override
   Widget build(BuildContext context) {
     return Stack(
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       children: [
         widget.child,
         Positioned.fill(
@@ -1062,7 +1129,7 @@ class _StrikethroughTitleState extends State<_StrikethroughTitle> {
                     : t.clamp(0.0, 1.0);
                 if (tt <= 0) return const SizedBox.shrink();
                 return Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerStart,
                   child: FractionallySizedBox(
                     widthFactor: tt,
                     child: Container(
