@@ -49,6 +49,7 @@ class BeuiMorphingModal extends StatelessWidget {
     required this.child,
     this.placement = BeuiModalPlacement.bottom,
     this.labels,
+    this.label,
     super.key,
   });
 
@@ -63,6 +64,10 @@ class BeuiMorphingModal extends StatelessWidget {
 
   /// Bottom-anchored or centered.
   final BeuiModalPlacement placement;
+
+  /// Accessible name for the dialog. Without it, a screen reader starts from the
+  /// current view's own heading.
+  final String? label;
 
   /// Overrides for the modal's built-in strings, keyed like the English
   /// defaults (`close`). Missing keys fall back to the nearest locale provider,
@@ -100,6 +105,7 @@ class BeuiMorphingModal extends StatelessWidget {
         animation: animation,
         viewId: viewId,
         placement: placement,
+        label: label,
         colors: colors,
         child: child,
       ),
@@ -113,6 +119,7 @@ class _MorphingPanel extends StatefulWidget {
     required this.animation,
     required this.viewId,
     required this.placement,
+    required this.label,
     required this.colors,
     required this.child,
   });
@@ -120,6 +127,7 @@ class _MorphingPanel extends StatefulWidget {
   final Animation<double> animation;
   final String? viewId;
   final BeuiModalPlacement placement;
+  final String? label;
   final BeuiColors colors;
   final Widget child;
 
@@ -131,28 +139,36 @@ class _MorphingPanelState extends State<_MorphingPanel> {
   final GlobalKey _sizerKey = GlobalKey();
   double? _contentHeight;
 
-  /// One focus scope per view, so focus can be handed to the new view.
-  final Map<String?, FocusScopeNode> _viewScopes = {};
+  /// One focus scope per showing of a view, so focus can be handed to the new
+  /// one. Counted, not keyed by view: going back to a view that is still fading
+  /// out puts two of it on screen.
+  final List<FocusScopeNode> _scopes = [
+    FocusScopeNode(debugLabel: 'beui morphing view 0'),
+  ];
 
-  FocusScopeNode _scopeFor(String? viewId) => _viewScopes.putIfAbsent(
-    viewId,
-    () => FocusScopeNode(debugLabel: 'beui morphing view $viewId'),
-  );
+  /// The view on screen. Closing keeps the last one for the exit, whatever the
+  /// owner now passes.
+  late Widget _shown = widget.child;
 
   @override
   void didUpdateWidget(_MorphingPanel old) {
     super.didUpdateWidget(old);
+    if (widget.viewId != null) _shown = widget.child;
     if (widget.viewId == old.viewId) return;
     // The focused control leaves with the old view, so hand focus to the first
     // control of the new one once it is mounted.
-    final hadFocus = _viewScopes[old.viewId]?.hasFocus ?? false;
+    final hadFocus = _scopes.last.hasFocus;
+    // Closing keeps the last view, and its scope, for the exit.
+    if (widget.viewId == null) return;
+    final scope = FocusScopeNode(
+      debugLabel: 'beui morphing view ${_scopes.length}',
+    );
+    _scopes.add(scope);
     if (!hadFocus) return;
-    final viewId = widget.viewId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || widget.viewId != viewId) return;
+      if (!mounted || _scopes.last != scope) return;
       // The scope itself does not take focus into its children, so focus its
       // first focusable control, as the source's `focusablesIn(view)[0]` does.
-      final scope = _scopeFor(viewId);
       final first = scope.traversalDescendants.firstWhere(
         (node) => node.canRequestFocus && !node.skipTraversal,
         orElse: () => scope,
@@ -163,7 +179,7 @@ class _MorphingPanelState extends State<_MorphingPanel> {
 
   @override
   void dispose() {
-    for (final scope in _viewScopes.values) {
+    for (final scope in _scopes) {
       scope.dispose();
     }
     super.dispose();
@@ -227,11 +243,8 @@ class _MorphingPanelState extends State<_MorphingPanel> {
           ),
           transitionBuilder: (child, a) => _viewTransition(child, a, reduce),
           child: KeyedSubtree(
-            key: ValueKey(widget.viewId),
-            child: FocusScope(
-              node: _scopeFor(widget.viewId),
-              child: widget.child,
-            ),
+            key: ValueKey(_scopes.length),
+            child: FocusScope(node: _scopes.last, child: _shown),
           ),
         ),
       ),
@@ -267,26 +280,36 @@ class _MorphingPanelState extends State<_MorphingPanel> {
     // RepaintBoundary isolates the panel's per-frame repaints (morph, view
     // blur, enter transform) from the full-screen backdrop layer, so the
     // expensive BackdropFilter isn't re-rasterised while the panel animates.
-    final surface = RepaintBoundary(
-      child: Container(
-        key: const ValueKey('beui_modal_panel'),
-        decoration: BoxDecoration(
-          color: colors.background, // source: bg-background
-          border: Border.all(color: colors.border),
-          borderRadius: BorderRadius.circular(16), // rounded-2xl
-          boxShadow: const [
-            // Tailwind shadow-2xl: 0 25px 50px -12px, black at 25%. A blur of 50px
-            // is a standard deviation of 25, so blurRadius = (25 − 0.5) / 0.57735.
-            BoxShadow(
-              color: Color(0x40000000),
-              offset: Offset(0, 25),
-              blurRadius: 42.44,
-              spreadRadius: -12,
-            ),
-          ],
+    final surface = Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: widget.label,
+      child: RepaintBoundary(
+        child: Container(
+          key: const ValueKey('beui_modal_panel'),
+          decoration: BoxDecoration(
+            color: colors.background, // source: bg-background
+            border: Border.all(color: colors.border),
+            borderRadius: BorderRadius.circular(16), // rounded-2xl
+            boxShadow: const [
+              // Tailwind shadow-2xl: 0 25px 50px -12px, black at 25%. A blur of 50px
+              // is a standard deviation of 25, so blurRadius = (25 − 0.5) / 0.57735.
+              BoxShadow(
+                color: Color(0x40000000),
+                offset: Offset(0, 25),
+                blurRadius: 42.44,
+                spreadRadius: -12,
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias, // overflow-hidden
+          // The theme's own text colour, not Material's tinted default.
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: colors.foreground),
+            child: body,
+          ),
         ),
-        clipBehavior: Clip.antiAlias, // overflow-hidden
-        child: body,
       ),
     );
 
@@ -359,7 +382,6 @@ class _MorphingPanelState extends State<_MorphingPanel> {
     Animation<double> animation,
     bool reduce,
   ) {
-    if (reduce) return FadeTransition(opacity: animation, child: child);
     return AnimatedBuilder(
       animation: animation,
       child: child,
@@ -372,10 +394,25 @@ class _MorphingPanelState extends State<_MorphingPanel> {
         final exiting =
             animation.status == AnimationStatus.reverse ||
             animation.status == AnimationStatus.dismissed;
+        // The outgoing view is drawn over the incoming one but is inert: taps,
+        // Tab and a screen reader all go to the new view.
+        Widget body = IgnorePointer(
+          ignoring: exiting,
+          child: ExcludeFocus(
+            excluding: exiting,
+            child: ExcludeSemantics(excluding: exiting, child: inner!),
+          ),
+        );
         final double opacity;
         final double dy;
         final double blur;
-        if (exiting) {
+        if (reduce) {
+          opacity = exiting
+              ? 1 - beuiEaseOut.transform(1 - t)
+              : beuiEaseOut.transform(t);
+          dy = 0;
+          blur = 0;
+        } else if (exiting) {
           final p = beuiEaseOut.transform(1 - t); // exit progress 0 → 1
           opacity = 1 - p;
           dy = -8.0 * p;
@@ -386,7 +423,6 @@ class _MorphingPanelState extends State<_MorphingPanel> {
           dy = 8.0 * (1 - e);
           blur = beuiBlurSigma(4) * (1 - e);
         }
-        Widget body = inner!;
         if (blur > 0.05) {
           body = ImageFiltered(
             imageFilter: ImageFilter.blur(

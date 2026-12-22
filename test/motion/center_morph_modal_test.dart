@@ -81,6 +81,21 @@ Future<int> _settleMs(WidgetTester tester) async {
 void main() {
   _HostState host(WidgetTester t) => t.state<_HostState>(find.byType(_Host));
 
+  testWidgets('a press beside the panel closes it, one on it does not', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const _Host());
+    host(tester).show();
+    await tester.pumpAndSettle();
+    final panel = tester.getRect(find.byKey(_panel));
+    await tester.tapAt(panel.bottomCenter - const Offset(0, 8));
+    await tester.pumpAndSettle();
+    expect(host(tester).changes, isEmpty);
+    await tester.tapAt(panel.centerLeft - const Offset(40, 0));
+    await tester.pumpAndSettle();
+    expect(host(tester).changes, [false]);
+  });
+
   testWidgets('open shows content', (tester) async {
     await tester.pumpWidget(const _Host());
     expect(find.text('MODAL BODY'), findsNothing);
@@ -260,6 +275,10 @@ void main() {
     expect(find.byType(SingleChildScrollView), findsOneWidget);
 
     // The bottom of the panel is reachable by scrolling the layer.
+    final top = tester.getRect(find.byKey(_panel)).top;
+    await tester.dragFrom(const Offset(180, 500), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byKey(_panel)).top, lessThan(top - 200));
   });
 
   testWidgets('disposing mid animation is clean', (tester) async {

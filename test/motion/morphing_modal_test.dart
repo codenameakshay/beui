@@ -127,6 +127,56 @@ class _HostState extends State<_Host> {
 }
 
 void main() {
+  testWidgets('the outgoing view is inert, and going back at once is safe', (
+    tester,
+  ) async {
+    var view = 'a';
+    final taps = <String>[];
+    late StateSetter set;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              set = setState;
+              final shown = view;
+              return BeuiMorphingModal(
+                viewId: shown,
+                label: 'Wallet',
+                onClose: () {},
+                child: SizedBox(
+                  height: 80,
+                  child: Center(
+                    child: TextButton(
+                      onPressed: () => taps.add(shown),
+                      child: Text('GO $shown'),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    set(() => view = 'b');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.text('GO a'), findsOneWidget, reason: 'still fading out');
+    await tester.tap(find.text('GO b'));
+    expect(taps, ['b']);
+    set(() => view = 'a');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(find.text('GO a'), findsOneWidget);
+    expect(find.text('GO b'), findsNothing);
+    expect(find.bySemanticsLabel('Wallet'), findsOneWidget);
+  });
+
   _HostState host(WidgetTester t) => t.state<_HostState>(find.byType(_Host));
   double panelHeight(WidgetTester t) => t.getSize(find.byKey(_panel)).height;
 

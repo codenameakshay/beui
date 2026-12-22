@@ -138,6 +138,7 @@ class BeuiCenterMorphModal extends StatelessWidget {
         closeButtonLabel: closeButtonLabel ?? t('close'),
         closeIcon: closeIcon ?? LucideIcons.x,
         onClose: () => onOpenChange(false),
+        onTapOutside: dismissible ? () => onOpenChange(false) : null,
         child: child,
       ),
       child: const SizedBox.shrink(),
@@ -154,6 +155,7 @@ class _CenterMorphPanel extends StatelessWidget {
     required this.closeButtonLabel,
     required this.closeIcon,
     required this.onClose,
+    required this.onTapOutside,
     required this.child,
   });
 
@@ -164,6 +166,9 @@ class _CenterMorphPanel extends StatelessWidget {
   final String closeButtonLabel;
   final IconData closeIcon;
   final VoidCallback onClose;
+
+  /// A press beside the panel. The scroll layer lies over the barrier there.
+  final VoidCallback? onTapOutside;
   final Widget child;
 
   @override
@@ -324,16 +329,31 @@ class _CenterMorphPanel extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.all(16), // inset-4
       child: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32), // py-8
-                child: IgnorePointer(
-                  ignoring: !interactive,
-                  // w-full: the panel fills its capped width, whatever its content.
-                  child: SizedBox(width: width, child: child),
+        builder: (context, constraints) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onTapOutside,
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 32), // py-8
+                  child: IgnorePointer(
+                    ignoring: !interactive,
+                    // w-full: the panel fills its capped width, whatever its
+                    // content.
+                    child: SizedBox(
+                      width: width,
+                      // A press on the panel is not a press beside it.
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: () {},
+                        child: child,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
