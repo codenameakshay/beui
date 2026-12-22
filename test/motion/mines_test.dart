@@ -22,8 +22,10 @@ void main() {
       expect(beuiMinesMultiplier(25, 0, 24), 1);
       expect(beuiFormatMinesMultiplier(2.5), '2.50×');
       expect(beuiFormatMinesMultiplier(10000), '10K×');
-      expect(beuiFormatMinesMultiplier(999999), '1M×');
-      expect(beuiFormatMinesMultiplier(1.3e18), '1.3E18×');
+      // Upstream game-parts.tsx truncates (999.999K reads 999.9K, never 1M)
+      // and writes scientific values with a lowercase e.
+      expect(beuiFormatMinesMultiplier(999999), '999.9K×');
+      expect(beuiFormatMinesMultiplier(1.3e18), '1.3e18×');
     });
   });
 
