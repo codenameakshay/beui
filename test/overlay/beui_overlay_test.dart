@@ -396,4 +396,77 @@ void main() {
     expect(dismissed, 1);
     handle.dispose();
   });
+
+  testWidgets('a closing overlay lets the page beneath take the tap', (
+    tester,
+  ) async {
+    var open = true;
+    var taps = 0;
+    late StateSetter set;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              set = setState;
+              return BeuiOverlay(
+                open: open,
+                onDismiss: () {},
+                overlayBuilder: (context, animation, link) =>
+                    const SizedBox.shrink(),
+                child: Center(
+                  child: TextButton(
+                    onPressed: () => taps++,
+                    child: const Text('beneath'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('beneath'), warnIfMissed: false);
+    expect(taps, 0);
+    set(() => open = false);
+    await tester.pump();
+    await tester.tap(find.text('beneath'));
+    expect(taps, 1);
+    await tester.pumpAndSettle();
+  });
+
+  for (final child in [null, const SizedBox.shrink(), const Text('anchor')]) {
+    testWidgets('a screen reader sees the surface (anchor: $child)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                const Text('page'),
+                BeuiOverlay(
+                  open: true,
+                  barrierLabel: 'Close',
+                  onDismiss: () {},
+                  overlayBuilder: (context, animation, link) =>
+                      const Center(child: Text('panel')),
+                  child: child,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.semantics.byLabel('Close'), findsOne);
+      expect(find.semantics.byLabel('panel'), findsOne);
+      if (child == null) {
+        expect(tester.getSize(find.byType(BeuiOverlay)), Size.zero);
+      }
+      handle.dispose();
+    });
+  }
 }

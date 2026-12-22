@@ -36,7 +36,7 @@ class BeuiOverlay extends StatefulWidget {
   const BeuiOverlay({
     required this.open,
     required this.overlayBuilder,
-    required this.child,
+    this.child,
     this.onDismiss,
     this.barrier = true,
     this.barrierColor,
@@ -59,8 +59,9 @@ class BeuiOverlay extends StatefulWidget {
   /// Builds the floating content.
   final BeuiOverlayBuilder overlayBuilder;
 
-  /// The trigger / anchor subtree, always in the tree.
-  final Widget child;
+  /// The trigger / anchor subtree, always in the tree. Null for a surface with
+  /// no anchor, such as a modal: the overlay then takes no room where it sits.
+  final Widget? child;
 
   /// Called on barrier tap or Esc. The consumer should set [open] to false.
   final VoidCallback? onDismiss;
@@ -408,7 +409,9 @@ class _BeuiOverlayState extends State<BeuiOverlay>
         canRequestFocus: widget.trapFocus,
         includeSemantics: widget.trapFocus,
         autofocus: widget.trapFocus,
-        child: content,
+        // A closing overlay lets go at once: the page beneath takes the next tap
+        // while the exit still plays (source `PresenceGate`).
+        child: IgnorePointer(ignoring: !widget.open, child: content),
       ),
     );
   }
@@ -428,16 +431,38 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     ]);
   }
 
+  /// Whether there is no anchor to speak of. Callers used to pass an empty box.
+  bool get _detached => switch (widget.child) {
+    null => true,
+    SizedBox(width: 0, height: 0, child: null) => true,
+    _ => false,
+  };
+
   @override
   Widget build(BuildContext context) {
-    return CompositedTransformTarget(
-      link: _link,
-      child: OverlayPortal(
-        controller: _portal,
-        overlayLocation: OverlayChildLocation.rootOverlay,
-        overlayChildBuilder: _buildOverlay,
-        child: widget.child,
-      ),
+    final detached = _detached;
+    Widget portal = OverlayPortal(
+      controller: _portal,
+      overlayLocation: OverlayChildLocation.rootOverlay,
+      overlayChildBuilder: _buildOverlay,
+      child: detached ? const SizedBox.square(dimension: 1) : widget.child,
     );
+    if (detached) {
+      // Flutter files the overlay's semantics under this spot in the tree, and
+      // drops everything under a node with an empty rectangle. On an empty box
+      // the whole surface would be missing for a screen reader, so the portal
+      // keeps one invisible pixel that takes no room.
+      portal = SizedBox.shrink(
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: 1,
+          maxWidth: 1,
+          minHeight: 1,
+          maxHeight: 1,
+          child: portal,
+        ),
+      );
+    }
+    return CompositedTransformTarget(link: _link, child: portal);
   }
 }
