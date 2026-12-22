@@ -215,5 +215,40 @@ void main() {
         reason: 'and back up again',
       );
     });
+
+    testWidgets('a key chip is 20px tall, not the height of its row', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(BeuiCommandPalette(items: _items([]))),
+      );
+      await _openWithShortcut(tester);
+
+      // The chip is the nearest DecoratedBox around the hint '⌘N'.
+      final chip = find.ancestor(
+        of: find.text('⌘N'),
+        matching: find.byType(DecoratedBox),
+      );
+      expect(tester.getSize(chip.first).height, closeTo(20, 0.5));
+    });
+
+    testWidgets('row labels keep the theme font, not the default one', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(BeuiCommandPalette(items: _items([]))),
+      );
+      await _openWithShortcut(tester);
+
+      // AnimatedDefaultTextStyle replaces the style rather than merging into it,
+      // which dropped the app's font family from every row.
+      final rowFamily = DefaultTextStyle.of(
+        tester.element(find.text('New file')),
+      ).style.fontFamily;
+      final inputFamily = DefaultTextStyle.of(
+        tester.element(find.byType(EditableText)),
+      ).style.fontFamily;
+      expect(rowFamily, inputFamily);
+    });
   });
 }

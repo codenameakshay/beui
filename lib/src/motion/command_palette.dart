@@ -762,10 +762,14 @@ class _CommandRow extends StatelessWidget {
                     milliseconds: 150,
                   ), // transition-colors
                   curve: beuiEaseOut,
-                  style: TextStyle(
-                    fontSize: 14, // text-sm
-                    height: 20 / 14,
-                    color: color,
+                  // Merged into the theme's style: AnimatedDefaultTextStyle
+                  // replaces it, which would drop the app's font family.
+                  style: DefaultTextStyle.of(context).style.merge(
+                    TextStyle(
+                      fontSize: 14, // text-sm
+                      height: 20 / 14,
+                      color: color,
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -892,18 +896,29 @@ class _Kbd extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 4), // px-1
-      decoration: BoxDecoration(
-        color: onRow ? colors.background : null,
-        border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(6), // rounded-md
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 11, color: colors.mutedForeground),
+    // Fixed at 20px tall. A Container with an alignment would stretch to fill
+    // its row, so the label is centred inside a box that is only as wide as it.
+    return SizedBox(
+      height: 20, // h-5
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 20), // min-w-5
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: onRow ? colors.background : null,
+            border: Border.all(color: colors.border),
+            borderRadius: BorderRadius.circular(6), // rounded-md
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4), // px-1
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                style: TextStyle(fontSize: 11, color: colors.mutedForeground),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
