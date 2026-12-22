@@ -300,10 +300,13 @@ void main() {
               image.dispose();
             }
           }))!;
-          // Black alpha 26 with sigma 14.36, sampled 3.5px inside its shifted
-          // bottom edge, composites to about 239 over white.
+          // Upstream select.tsx: "shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]",
+          // replacing the old shadow-lg. Sampled 8px below the panel, the
+          // shadow's edge sits on the panel's bottom (8 offset - 8 spread), so
+          // the point is a 16% black Gaussian tail (σ≈12.5) about 0.26 of the
+          // way through: it composites to about 245 over white.
           for (final channel in pixel.take(3)) {
-            expect(channel, closeTo(239, 2));
+            expect(channel, closeTo(245, 2));
           }
           expect(pixel[3], 255);
         } finally {

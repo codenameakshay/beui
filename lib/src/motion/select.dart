@@ -1,20 +1,24 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../overlay/beui_overlay.dart';
+import '../sound/sound_provider.dart';
+import '../sound/sounds.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart'
     show
         CurvedMotion,
+        NoMotion,
         SingleMotionBuilder,
         SingleMotionController,
         SpringMotion;
+import 'menu/_menu_highlight.dart';
 
 /// One selectable option in a [BeuiSelect] / [BeuiMorphSelect].
 ///
@@ -72,27 +76,51 @@ const _unfoldSpring = SpringMotion(
   SpringDescription(mass: 1, stiffness: 685.389, damping: 46.076),
 );
 
-/// Source `UNFOLD_EXIT = {duration: .2, ease: EASE_OUT}`.
-const _unfoldExit = CurvedMotion(Duration(milliseconds: 200), beuiEaseOut);
+/// Source `UNFOLD_EXIT = {duration: .15, ease: EASE_OUT}`.
+const _unfoldExit = CurvedMotion(Duration(milliseconds: 150), beuiEaseOut);
 
 const _rowsEnter = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
 const _rowsExit = CurvedMotion(Duration(milliseconds: 80), beuiEaseOut);
 
-/// Morph Select retains its independent chevron transition.
-const _morphChevronSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 247, damping: 22),
-);
-
-/// Shared-layout morph — source `MORPH = { duration: 0.5, bounce: 0.22 }`.
-/// ω = 2π/0.5 ≈ 12.57, ζ = 0.78 → stiffness ≈ 158, damping ≈ 20. Drives the
-/// trigger↔panel size morph in [BeuiMorphSelect].
-const _morphSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 158, damping: 20),
+/// Source `MORPH_CLOSE = {type: "spring", duration: 0.35, bounce: 0}`: the fold
+/// back into the trigger. ω = 2π/0.35 ≈ 17.95 with ζ = 1, so stiffness ≈ 322.2
+/// and damping ≈ 35.9 at mass 1.
+const _morphCloseSpring = SpringMotion(
+  SpringDescription(mass: 1, stiffness: 322.2, damping: 35.9),
 );
 
 const double _gap = 8; // source GAP / panel pull-away
 const double _lip = 8; // source LIP / initial near-edge reveal
-const double _radius = 12; // rounded-xl
+
+/// The pill trigger: half its h-10 (40px) height. Source `TRIGGER_RADIUS`.
+const double _triggerRadius = 20;
+
+/// The compact trigger is h-8, so its pill radius is 16.
+const double _compactTriggerRadius = 16;
+
+/// Floating panels: source `rounded-2xl` (16px) with `p-2`, so rows are 8px.
+const double _panelRadius = 16;
+
+/// The one soft shadow of every floating panel (source
+/// `shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]`). CSS blur 24px is a Gaussian of
+/// σ 12, and Flutter's blurRadius maps to σ ≈ 0.577·r + 0.5, so r = 21.
+const List<BoxShadow> _panelShadow = [
+  BoxShadow(
+    color: Color(0x29000000),
+    blurRadius: 21,
+    spreadRadius: -8,
+    offset: Offset(0, 8),
+  ),
+];
+
+/// Option rows: `h-8` (32) with `px-3 py-1.5`.
+const double _rowMinHeight = 32;
+
+/// The field height of the standard trigger (source `h-10`).
+const double _fieldHeight = 40;
+
+const int _staggerMs = 35; // source staggerChildren 0.035
+const int _itemDurMs = 300;
 
 enum _Placement { bottom, top }
 
@@ -100,16 +128,14 @@ class _OpenSelectIntent extends Intent {
   const _OpenSelectIntent();
 }
 
-const int _staggerMs = 35; // source staggerChildren 0.035
-const int _itemDurMs = 300;
-
 // ===========================================================================
-// BeuiSelect — the default (gooey accordion) dropdown.
+// BeuiSelect — the default (unfold) dropdown.
 // ===========================================================================
 
 /// The trigger style of a [BeuiSelect].
 enum BeuiSelectVariant {
-  /// The bordered field trigger: 14px label, 12×8 padding, full width.
+  /// The bordered pill trigger: 40px tall, 14px label, 16px horizontal padding,
+  /// full width.
   standard,
 
   /// A borderless trigger sized to its label up to 208px: 32px tall (growing
@@ -120,9 +146,9 @@ enum BeuiSelectVariant {
 }
 
 /// A dropdown select whose panel unfolds out of the trigger — the Flutter port
-/// of beUI's `select` (the gooey/accordion variant), built on [BeuiOverlay] and
-/// anchored to the trigger with a [LayerLink] + [CompositedTransformFollower],
-/// the same overlay pattern as [BeuiTooltip].
+/// of beUI's `select` (the unfold variant), built on [BeuiOverlay] and anchored
+/// to the trigger with a [LayerLink] + [CompositedTransformFollower], the same
+/// overlay pattern as [BeuiTooltip].
 ///
 /// **Open choreography**: one source-derived unfold progress controls the
 /// full-size panel's near-edge clip, its 8px pull-away gap and corners, and the
@@ -130,6 +156,9 @@ enum BeuiSelectVariant {
 /// close, without blur or stagger. The trigger remains laid out at full size;
 /// only paint/transform properties animate. The panel flips above the trigger
 /// when there isn't room below.
+///
+/// **Keyboard** opens, moves and closes without motion; the pointer keeps it.
+/// The highlight glides after the pointer and jumps after a key.
 ///
 /// **Controlled or uncontrolled**: pass [value] + [onChanged] to control it, or
 /// omit [value] and seed [defaultValue] for internal state. **Keyboard**: Enter
@@ -149,6 +178,7 @@ class BeuiSelect extends StatefulWidget {
     this.placeholder = 'Select',
     this.enabled = true,
     this.variant = BeuiSelectVariant.standard,
+    this.sound = false,
     super.key,
   });
 
@@ -182,36 +212,60 @@ class BeuiSelect extends StatefulWidget {
   /// The trigger style. Defaults to [BeuiSelectVariant.standard].
   final BeuiSelectVariant variant;
 
+  /// Plays the open and close swishes, and a select sound on a pick. Off by
+  /// default; a [BeuiSoundProvider] can mute it app-wide.
+  final bool sound;
+
   @override
   State<BeuiSelect> createState() => _BeuiSelectState();
 }
 
 /// The state shared by [BeuiSelect] and [BeuiMorphSelect]: the controlled /
 /// uncontrolled value, the trigger + off-stage measurement plumbing, the
-/// active-option index, and the keyboard contract (Enter/Space/ArrowDown to
-/// open, Up/Down to move, Enter to commit). Both variants open and close
-/// their panel with different motion, so [_setOpen] stays abstract.
+/// active-option index and its highlight, and the keyboard contract (Enter/Space/
+/// ArrowDown to open, Up/Down to move, Enter to commit). Both variants open and
+/// close their panel with different motion, so [_setOpen] stays abstract.
 mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
   List<BeuiSelectOption> get _options;
   String? get _controlledValue;
   String? get _defaultValue;
   ValueChanged<String>? get _onChanged;
-  void _setOpen(bool next);
+  bool get _sound;
+  bool get _isOpenNow;
+  void _setOpen(bool next, {bool quiet = false, bool instant = false});
 
   final GlobalKey _triggerKey = GlobalKey();
   final GlobalKey _measureKey = GlobalKey();
+  final GlobalKey _stackKey = GlobalKey();
   final FocusNode _panelFocus = FocusNode(debugLabel: 'beui_select_panel');
+  final Map<String, GlobalKey> _rowKeys = {};
 
   String? _internalValue;
   Size _triggerSize = Size.zero;
   double _panelHeight = 0;
   int _active = -1;
+  String? _activeValue;
+
+  /// Whether the highlight glides to the active row (pointer) or jumps (key).
+  bool _glide = true;
+
+  /// The active row's rect in the panel's own Stack, or null before layout.
+  Rect? _highlight;
+
+  /// Whether the latest open or close skipped its animation (keyboard).
+  bool _instant = false;
+
+  /// Whether the latest pick came from the keyboard, so the label swaps at once.
+  bool _pickInstant = false;
 
   String? get _value => _controlledValue ?? _internalValue;
 
   /// Bounded width for the panel (and its off-stage measurement); falls back to
   /// a sensible default until the trigger has been measured.
   double get _panelWidth => _triggerSize.width > 0 ? _triggerSize.width : 240;
+
+  GlobalKey _rowKey(String value) =>
+      _rowKeys.putIfAbsent(value, () => GlobalKey());
 
   @override
   void initState() {
@@ -245,13 +299,45 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
     }
   }
 
-  void _select(int index) {
+  /// Makes [i] the active option. A pointer glides the highlight; a key jumps it.
+  void _setActiveIndex(int i, {required bool glide}) {
+    if (i < 0 || i >= _options.length || !_options[i].enabled) return;
+    setState(() {
+      _active = i;
+      _activeValue = _options[i].value;
+      _glide = glide;
+    });
+    _updateHighlight();
+  }
+
+  /// Measures the active row once this frame has laid it out. A panel that has
+  /// only just mounted may not have its rows yet, so it retries a few frames.
+  void _updateHighlight([int attempt = 0]) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final key = _active >= 0 && _active < _options.length
+          ? _rowKeys[_options[_active].value]
+          : null;
+      final next = key == null ? null : beuiMenuRowRect(key, _stackKey);
+      if (next == null && _active >= 0 && attempt < 3) {
+        _updateHighlight(attempt + 1);
+        return;
+      }
+      if (next != _highlight) setState(() => _highlight = next);
+    });
+  }
+
+  /// Commits option [index]. A pick by the keyboard closes at once.
+  void _select(int index, {bool keyboard = false}) {
     if (index < 0 || index >= _options.length) return;
     final opt = _options[index];
-    if (!opt.enabled) return;
+    if (!opt.enabled || !_isOpenNow) return;
+    _pickInstant = keyboard;
     if (_controlledValue == null) setState(() => _internalValue = opt.value);
     _onChanged?.call(opt.value);
-    _setOpen(false);
+    beuiPlaySound(context, BeuiSounds.select, enabled: _sound);
+    // The pick already made its sound, so the close is quiet.
+    _setOpen(false, quiet: true, instant: keyboard);
   }
 
   void _moveActive(int delta) {
@@ -262,7 +348,7 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
       i = (i + delta) % n;
       if (i < 0) i += n;
       if (_options[i].enabled) {
-        setState(() => _active = i);
+        _setActiveIndex(i, glide: false);
         return;
       }
     }
@@ -275,7 +361,7 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
         k == LogicalKeyboardKey.numpadEnter ||
         k == LogicalKeyboardKey.space ||
         k == LogicalKeyboardKey.arrowDown) {
-      _setOpen(true);
+      _setOpen(true, instant: true);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -293,7 +379,7 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
-      _select(_active);
+      _select(_active, keyboard: true);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -312,7 +398,6 @@ class _BeuiSelectState extends State<BeuiSelect>
   late final Listenable _motion;
   final FocusNode _triggerFocus = FocusNode(debugLabel: 'beui_select_trigger');
   final Map<String, FocusNode> _rowFocusNodes = {};
-  String? _activeValue;
   String? _spacePressedValue;
   String _typedPrefix = '';
   DateTime? _typedAt;
@@ -321,6 +406,10 @@ class _BeuiSelectState extends State<BeuiSelect>
 
   bool get _isOpen => widget.open ?? _open;
 
+  @override
+  bool get _isOpenNow => _isOpen;
+  @override
+  bool get _sound => widget.sound;
   @override
   List<BeuiSelectOption> get _options => widget.options;
   @override
@@ -340,6 +429,7 @@ class _BeuiSelectState extends State<BeuiSelect>
     super.initState();
     _open = widget.defaultOpen;
     _syncActive(reset: true);
+    if (_isOpen) _updateHighlight();
     _unfold = SingleMotionController(
       vsync: this,
       motion: _unfoldSpring,
@@ -382,6 +472,7 @@ class _BeuiSelectState extends State<BeuiSelect>
       for (final value in _rowFocusNodes.keys.toList()) {
         if (!values.contains(value)) _rowFocusNodes.remove(value)?.dispose();
       }
+      _updateHighlight();
       if (_isOpen) _focusActiveAfterFrame();
     }
   }
@@ -423,6 +514,7 @@ class _BeuiSelectState extends State<BeuiSelect>
 
   double _compactPanelOffsetX(BuildContext context) {
     if (widget.variant != BeuiSelectVariant.compact) return 0;
+    if (Directionality.of(context) == TextDirection.rtl) return 0;
     final trigger = _triggerKey.currentContext?.findRenderObject();
     final overlay = Overlay.of(
       context,
@@ -451,24 +543,45 @@ class _BeuiSelectState extends State<BeuiSelect>
     return shiftedOrigin.dx;
   }
 
+  /// Whether focus is on the panel or one of its options.
+  bool get _focusInsidePanel =>
+      _panelFocus.hasFocus ||
+      _rowFocusNodes.values.any((node) => node.hasPrimaryFocus);
+
   @override
-  void _setOpen(bool next, {bool restoreFocus = true}) {
+  void _setOpen(
+    bool next, {
+    bool restoreFocus = true,
+    bool quiet = false,
+    bool instant = false,
+  }) {
     if (next == _isOpen) return;
+    if (!quiet) {
+      beuiPlaySound(
+        context,
+        next ? BeuiSounds.open : BeuiSounds.close,
+        enabled: widget.sound,
+      );
+    }
     widget.onOpenChange?.call(next);
     if (widget.open != null) return;
     _open = next;
-    _animateOpen(next, restoreFocus: restoreFocus);
+    _animateOpen(next, restoreFocus: restoreFocus, instant: instant);
   }
 
   void _animateOpen(
     bool next, {
     bool setStateNeeded = true,
     bool restoreFocus = true,
+    bool instant = false,
   }) {
+    _instant = instant;
     if (!next) _spacePressedValue = null;
     if (next) {
+      _highlight = null;
       _decidePlacement();
       _syncActive(reset: true);
+      _updateHighlight();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _isOpen) _focusActiveAfterFrame();
       });
@@ -476,7 +589,7 @@ class _BeuiSelectState extends State<BeuiSelect>
       _triggerFocus.requestFocus();
     }
     final reduce = MediaQuery.disableAnimationsOf(context);
-    if (reduce) {
+    if (reduce || instant) {
       _unfold.value = next ? 1 : 0;
       _rows.value = next ? 1 : 0;
     } else {
@@ -511,10 +624,7 @@ class _BeuiSelectState extends State<BeuiSelect>
     while (i + delta >= 0 && i + delta < _options.length) {
       i += delta;
       if (_options[i].enabled) {
-        setState(() {
-          _active = i;
-          _activeValue = _options[i].value;
-        });
+        _setActiveIndex(i, glide: false);
         _focusActiveAfterFrame();
         return;
       }
@@ -528,10 +638,7 @@ class _BeuiSelectState extends State<BeuiSelect>
     ];
     if (indices.isEmpty) return;
     final i = last ? indices.last : indices.first;
-    setState(() {
-      _active = i;
-      _activeValue = _options[i].value;
-    });
+    _setActiveIndex(i, glide: false);
     _focusActiveAfterFrame();
   }
 
@@ -555,10 +662,7 @@ class _BeuiSelectState extends State<BeuiSelect>
       final i = (start + step) % _options.length;
       final option = _options[i];
       if (option.enabled && option.label.toLowerCase().startsWith(query)) {
-        setState(() {
-          _active = i;
-          _activeValue = option.value;
-        });
+        _setActiveIndex(i, glide: false);
         _focusActiveAfterFrame();
         return;
       }
@@ -577,19 +681,19 @@ class _BeuiSelectState extends State<BeuiSelect>
         final pressed = _spacePressedValue;
         _spacePressedValue = null;
         if (pressed != null && pressed == _activeValue && activeFocused) {
-          _selectDefault(_active);
+          _select(_active, keyboard: true);
         }
       }
       return KeyEventResult.handled;
     }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (key == LogicalKeyboardKey.escape) {
-      _setOpen(false);
+      _setOpen(false, instant: true);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.tab) {
       final backwards = HardwareKeyboard.instance.isShiftPressed;
-      _setOpen(false, restoreFocus: false);
+      _setOpen(false, restoreFocus: false, instant: true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _triggerFocus.requestFocus();
@@ -621,7 +725,7 @@ class _BeuiSelectState extends State<BeuiSelect>
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      _selectDefault(_active);
+      _select(_active, keyboard: true);
       return KeyEventResult.handled;
     }
     if (!HardwareKeyboard.instance.isControlPressed &&
@@ -633,16 +737,6 @@ class _BeuiSelectState extends State<BeuiSelect>
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
-  }
-
-  void _selectDefault(int index) {
-    if (index < 0 || index >= _options.length || !_options[index].enabled) {
-      return;
-    }
-    final option = _options[index];
-    if (_controlledValue == null) setState(() => _internalValue = option.value);
-    widget.onChanged?.call(option.value);
-    _setOpen(false);
   }
 
   FocusNode _focusNodeForOption(int index) => _rowFocusNodes.putIfAbsent(
@@ -681,7 +775,7 @@ class _BeuiSelectState extends State<BeuiSelect>
           barrierColor: const Color(0x00000000),
           barrierDismissible: true,
           trapFocus: false,
-          onDismiss: () => _setOpen(false, restoreFocus: false),
+          onDismiss: () => _setOpen(false, restoreFocus: _focusInsidePanel),
           enterDuration: Duration(milliseconds: reduced ? 120 : 200),
           exitDuration: Duration(milliseconds: reduced ? 120 : 200),
           overlayBuilder: (context, animation, link) =>
@@ -730,6 +824,7 @@ class _BeuiSelectState extends State<BeuiSelect>
     final label = selectedOption?.label ?? widget.placeholder;
     final icon = _selectedIcon;
     final compact = widget.variant == BeuiSelectVariant.compact;
+    final radius = compact ? _compactTriggerRadius : _triggerRadius;
 
     return Semantics(
       label: label,
@@ -757,7 +852,7 @@ class _BeuiSelectState extends State<BeuiSelect>
           actions: {
             _OpenSelectIntent: CallbackAction<_OpenSelectIntent>(
               onInvoke: (_) {
-                _setOpen(true);
+                _setOpen(true, instant: true);
                 return null;
               },
             ),
@@ -780,29 +875,33 @@ class _BeuiSelectState extends State<BeuiSelect>
                   : null,
               child: Builder(
                 builder: (context) {
-                  final labelText = Text(
-                    label,
-                    maxLines: compact ? 1 : null,
-                    overflow: TextOverflow.ellipsis,
-                    style: compact
-                        ? TextStyle(
-                            fontSize: 12,
-                            height: 16 / 12,
-                            color: colors.mutedForeground,
-                          )
-                        : TextStyle(
-                            fontSize: 14,
-                            color: selected
-                                ? colors.foreground
-                                : colors.mutedForeground,
-                          ),
-                  );
+                  final labelStyle = compact
+                      ? TextStyle(
+                          fontSize: 12,
+                          height: 16 / 12,
+                          color: colors.mutedForeground,
+                        )
+                      : TextStyle(
+                          fontSize: 14,
+                          color: selected
+                              ? colors.foreground
+                              : colors.mutedForeground,
+                        );
+                  final labelText = selectedOption?.labelWidget != null
+                      ? null
+                      : _RollingLabel(
+                          text: label,
+                          style: labelStyle,
+                          instant: _pickInstant,
+                          reduce: MediaQuery.disableAnimationsOf(context),
+                          maxLines: compact ? 1 : null,
+                        );
                   return Opacity(
                     opacity: widget.enabled ? 1 : 0.5,
                     child: Container(
                       constraints: compact
                           ? const BoxConstraints(minHeight: 32, maxWidth: 208)
-                          : null,
+                          : const BoxConstraints.tightFor(height: _fieldHeight),
                       decoration: BoxDecoration(
                         color: compact
                             ? (widget.enabled && _triggerHovered
@@ -816,7 +915,10 @@ class _BeuiSelectState extends State<BeuiSelect>
                                     ? colors.borderStrong
                                     : colors.border,
                               ),
-                        borderRadius: _triggerCorners(_triggerNear(progress)),
+                        borderRadius: _triggerCorners(
+                          _triggerNear(progress, radius),
+                          radius,
+                        ),
                         boxShadow: _triggerFocused
                             ? [
                                 BoxShadow(
@@ -830,10 +932,7 @@ class _BeuiSelectState extends State<BeuiSelect>
                       ),
                       padding: compact
                           ? const EdgeInsets.symmetric(horizontal: 8)
-                          : const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
+                          : const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
                         mainAxisSize: compact
                             ? MainAxisSize.min
@@ -851,9 +950,9 @@ class _BeuiSelectState extends State<BeuiSelect>
                               case final labelWidget?)
                             Flexible(child: labelWidget)
                           else if (compact)
-                            Flexible(child: labelText)
+                            Flexible(child: labelText!)
                           else
-                            Expanded(child: labelText),
+                            Expanded(child: labelText!),
                           const SizedBox(width: 8),
                           _Chevron(
                             progress: progress,
@@ -873,9 +972,9 @@ class _BeuiSelectState extends State<BeuiSelect>
   }
 
   /// The trigger's corner radii — the edge facing the panel uses [near], the
-  /// other three stay rounded.
-  BorderRadius _triggerCorners(double near) {
-    final r = Radius.circular(_radius);
+  /// other three stay at [radius].
+  BorderRadius _triggerCorners(double near, double radius) {
+    final r = Radius.circular(radius);
     final n = Radius.circular(near);
     return _placement == _Placement.top
         ? BorderRadius.only(
@@ -892,11 +991,11 @@ class _BeuiSelectState extends State<BeuiSelect>
           );
   }
 
-  double _triggerNear(double progress) {
+  double _triggerNear(double progress, double radius) {
     final p = progress.clamp(0.0, 1.0);
-    if (p < 0.2) return _radius * (1 - p / 0.2);
+    if (p < 0.2) return radius * (1 - p / 0.2);
     if (p < 0.4) return 0;
-    return _radius * ((p - 0.4) / 0.6);
+    return radius * ((p - 0.4) / 0.6);
   }
 
   Widget _buildPanel(
@@ -909,13 +1008,21 @@ class _BeuiSelectState extends State<BeuiSelect>
     final isTop = _placement == _Placement.top;
     final width = _panelWidth;
     final offsetX = _compactPanelOffsetX(context);
+    // The panel hangs off the trigger's leading edge: left in LTR, right in RTL.
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final targetAnchor = isTop
+        ? (rtl ? Alignment.topRight : Alignment.topLeft)
+        : (rtl ? Alignment.bottomRight : Alignment.bottomLeft);
+    final followerAnchor = isTop
+        ? (rtl ? Alignment.bottomRight : Alignment.bottomLeft)
+        : (rtl ? Alignment.topRight : Alignment.topLeft);
 
     return CompositedTransformFollower(
       link: link,
       showWhenUnlinked: false,
       offset: Offset(offsetX, 0),
-      targetAnchor: isTop ? Alignment.topLeft : Alignment.bottomLeft,
-      followerAnchor: isTop ? Alignment.bottomLeft : Alignment.topLeft,
+      targetAnchor: targetAnchor,
+      followerAnchor: followerAnchor,
       child: Focus(
         focusNode: _panelFocus,
         skipTraversal: true,
@@ -978,16 +1085,17 @@ class _BeuiSelectState extends State<BeuiSelect>
       togetherReveal: true,
       rovingFocus: true,
       focusNodeForOption: _focusNodeForOption,
+      stackKey: _stackKey,
+      rowKeyFor: _rowKey,
+      highlight: _highlight,
+      glide: _glide,
       onHover: (i) {
         if (widget.options[i].enabled && _active != i) {
-          setState(() {
-            _active = i;
-            _activeValue = widget.options[i].value;
-          });
+          _setActiveIndex(i, glide: true);
           _focusActiveAfterFrame();
         }
       },
-      onTap: _selectDefault,
+      onTap: (i) => _select(i),
     );
 
     final panel = ClipRect(
@@ -997,14 +1105,8 @@ class _BeuiSelectState extends State<BeuiSelect>
         decoration: BoxDecoration(
           color: colors.background,
           border: Border.all(color: colors.border),
-          borderRadius: _panelCorners(_radius * detach, isTop),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x1A000000),
-              blurRadius: 24,
-              offset: Offset(0, 12),
-            ),
-          ],
+          borderRadius: _panelCorners(_panelRadius * detach, isTop),
+          boxShadow: _panelShadow,
         ),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(width: width, child: content),
@@ -1018,9 +1120,9 @@ class _BeuiSelectState extends State<BeuiSelect>
   }
 
   BorderRadius _panelCorners(double near, bool isTop) {
-    final r = Radius.circular(_radius);
+    final r = Radius.circular(_panelRadius);
     final n = Radius.circular(near);
-    // Near edge (facing the trigger) rounds from 0→12; the far edge stays 12.
+    // Near edge (facing the trigger) rounds from 0→16; the far edge stays 16.
     return isTop
         ? BorderRadius.only(
             topLeft: r,
@@ -1047,20 +1149,20 @@ class _BeuiSelectState extends State<BeuiSelect>
 ///
 /// The source shares a `layoutId` between the closed trigger and the open panel;
 /// both are `inset-x-0` (same width), so the morph is a pure **height** grow on
-/// [_morphSpring] (`duration 0.5, bounce 0.22`). Ported onto [BeuiOverlay]
+/// [beuiSpringMorph] (`duration 0.5, bounce 0.22`). Ported onto [BeuiOverlay]
 /// (anchored to the trigger's top-left at the trigger's width) so the panel is
 /// hit-testable where it overflows the surrounding layout; the closed trigger
 /// stays in the base tree as the anchor and is covered by the opaque panel while
 /// open. The panel header mirrors the trigger row (seamless morph) and collapses
 /// the panel when tapped; its chevron rotates 180°. Below a hairline the options
 /// **stagger in** (source `staggerChildren 0.035, delayChildren 0.08`), each
-/// rising 6px through a blur(3px)→0 fade. Enter springs from 0; exit eases the
-/// height back down.
+/// rising 6px through a blur(3px)→0 fade. Enter springs from 0; the fold back
+/// uses the shorter, bounce-free close spring.
 ///
 /// **Controlled or uncontrolled** ([value] + [onChanged], or [defaultValue]).
-/// **Keyboard**: Enter / Space / ArrowDown open; Up/Down move the highlight;
-/// Enter commits; Esc closes. Reduced motion keeps the height morph brief and
-/// fades options without movement.
+/// **Keyboard**: Enter / Space / ArrowDown open without motion; Up/Down move the
+/// highlight; Enter commits; Esc closes. Reduced motion keeps the height morph
+/// brief and fades options without movement.
 class BeuiMorphSelect extends StatefulWidget {
   /// Creates a morph select over [options].
   const BeuiMorphSelect({
@@ -1070,6 +1172,7 @@ class BeuiMorphSelect extends StatefulWidget {
     this.onChanged,
     this.placeholder = 'Select',
     this.enabled = true,
+    this.sound = false,
     super.key,
   });
 
@@ -1091,6 +1194,10 @@ class BeuiMorphSelect extends StatefulWidget {
   /// Whether the trigger is interactive.
   final bool enabled;
 
+  /// Plays the open and close swishes, and a select sound on a pick. Off by
+  /// default; a [BeuiSoundProvider] can mute it app-wide.
+  final bool sound;
+
   @override
   State<BeuiMorphSelect> createState() => _BeuiMorphSelectState();
 }
@@ -1099,6 +1206,10 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
     with _SelectStateMixin<BeuiMorphSelect> {
   bool _open = false;
 
+  @override
+  bool get _isOpenNow => _open;
+  @override
+  bool get _sound => widget.sound;
   @override
   List<BeuiSelectOption> get _options => widget.options;
   @override
@@ -1109,17 +1220,31 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
   ValueChanged<String>? get _onChanged => widget.onChanged;
 
   double get _triggerHeight =>
-      _triggerSize.height > 0 ? _triggerSize.height : 41;
+      _triggerSize.height > 0 ? _triggerSize.height : _fieldHeight;
 
   @override
-  void _setOpen(bool next) {
+  void _setOpen(bool next, {bool quiet = false, bool instant = false}) {
     if (next == _open) return;
+    if (!quiet) {
+      beuiPlaySound(
+        context,
+        next ? BeuiSounds.open : BeuiSounds.close,
+        enabled: widget.sound,
+      );
+    }
     if (next) {
       final sel = _selectedIndex();
       _active = sel >= 0 ? sel : _firstEnabled();
+      _activeValue = _active >= 0 ? _options[_active].value : null;
+      _glide = true;
+      _highlight = null;
     }
-    setState(() => _open = next);
+    setState(() {
+      _open = next;
+      _instant = instant;
+    });
     if (next) {
+      _updateHighlight();
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _panelFocus.requestFocus(),
       );
@@ -1147,7 +1272,7 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
       trapFocus: false,
       onDismiss: () => _setOpen(false),
       enterDuration: Duration(milliseconds: reduce ? 160 : 560),
-      exitDuration: Duration(milliseconds: reduce ? 120 : 320),
+      exitDuration: Duration(milliseconds: reduce ? 120 : 400),
       overlayBuilder: (context, animation, link) =>
           _buildPanel(context, animation, link, colors, reduce),
       child: Stack(
@@ -1208,23 +1333,18 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
     final width = _panelWidth;
     final triggerH = _triggerHeight;
     final panelH = _panelHeight > 0 ? _panelHeight : triggerH;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
 
     Widget surface(double p, double clock) {
       final h = triggerH + (panelH - triggerH) * p;
+      // The corners travel from the pill to the panel's rounded-2xl as it grows.
+      final radius = _triggerRadius + (_panelRadius - _triggerRadius) * p;
       return Container(
         decoration: BoxDecoration(
           color: colors.background,
           border: Border.all(color: colors.border),
-          borderRadius: BorderRadius.circular(_radius),
-          boxShadow: p > 0.02
-              ? const [
-                  BoxShadow(
-                    color: Color(0x1A000000),
-                    blurRadius: 24,
-                    offset: Offset(0, 12),
-                  ),
-                ]
-              : null,
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: p > 0.02 ? _panelShadow : null,
         ),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
@@ -1253,8 +1373,8 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
     return CompositedTransformFollower(
       link: link,
       showWhenUnlinked: false,
-      targetAnchor: Alignment.topLeft,
-      followerAnchor: Alignment.topLeft,
+      targetAnchor: rtl ? Alignment.topRight : Alignment.topLeft,
+      followerAnchor: rtl ? Alignment.topRight : Alignment.topLeft,
       child: Focus(
         focusNode: _panelFocus,
         onKeyEvent: _onPanelKey,
@@ -1264,16 +1384,18 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
             animation: animation,
             builder: (context, _) {
               final t = animation.value.clamp(0.0, 1.0);
-              final exiting =
-                  animation.status == AnimationStatus.reverse ||
-                  animation.status == AnimationStatus.dismissed;
               if (reduce) return surface(t, t);
-              if (exiting) return surface(beuiEaseOut.transform(t), t);
+              // The panel springs open from 0 and folds back on the close
+              // spring. An instant change from the keyboard has no motion.
               return SingleMotionBuilder(
-                value: 1.0,
+                value: _open ? 1.0 : 0.0,
                 from: 0.0,
-                motion: _morphSpring,
-                builder: (context, p, _) => surface(p.clamp(0.0, 1.0), t),
+                motion: _instant
+                    ? const NoMotion()
+                    : _open
+                    ? beuiSpringMorph
+                    : _morphCloseSpring,
+                builder: (context, p, _) => surface(p.clamp(0.0, 1.0), p),
               );
             },
           ),
@@ -1293,6 +1415,7 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
     required double clock,
     double morphProgress = 1,
   }) {
+    final still = reduce || measuring || _instant;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1312,15 +1435,19 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
           value: _value,
           active: _active,
           colors: colors,
-          clock: (reduce || measuring) ? null : clock,
-          reduce: reduce || measuring,
+          clock: still ? null : clock,
+          reduce: still,
           delayChildrenMs: 80,
+          stackKey: measuring ? null : _stackKey,
+          rowKeyFor: measuring ? null : _rowKey,
+          highlight: measuring ? null : _highlight,
+          glide: _glide,
           onHover: (i) {
             if (widget.options[i].enabled && _active != i) {
-              setState(() => _active = i);
+              _setActiveIndex(i, glide: true);
             }
           },
-          onTap: _select,
+          onTap: (i) => _select(i),
         ),
       ],
     );
@@ -1383,6 +1510,7 @@ class _MorphRowState extends State<_MorphRow> {
         : _MorphChevron(open: false, color: colors.mutedForeground);
 
     Widget row = Container(
+      height: _fieldHeight,
       decoration: widget.bordered
           ? BoxDecoration(
               color: colors.background,
@@ -1390,7 +1518,7 @@ class _MorphRowState extends State<_MorphRow> {
               border: Border.all(
                 color: _hovered ? colors.borderStrong : colors.border,
               ),
-              borderRadius: BorderRadius.circular(_radius),
+              borderRadius: BorderRadius.circular(_triggerRadius),
               // focus-visible:ring-2 ring-foreground/20
               boxShadow: _focused
                   ? [
@@ -1402,8 +1530,8 @@ class _MorphRowState extends State<_MorphRow> {
                   : null,
             )
           : null,
-      // Source ROW: px-3.5 py-2.5.
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      // Source ROW: h-10 px-4.
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
           if (widget.icon != null) ...[
@@ -1509,7 +1637,7 @@ class _MorphChevron extends StatelessWidget {
     value: open ? 1 : 0,
     motion: motionFor(
       context,
-      _morphChevronSpring,
+      beuiSpringMorph,
       isMovement: true,
       reducedFallback: beuiSpringSnap,
     ),
@@ -1517,6 +1645,93 @@ class _MorphChevron extends StatelessWidget {
         Transform.rotate(angle: progress * math.pi, child: child),
     child: Icon(LucideIcons.chevron_down, size: 16, color: color),
   );
+}
+
+/// The trigger's label. It rolls when the value changes: the old label rises
+/// out, faster than the new one rises in, with a 2px blur that hides the
+/// overlap. A pick from the keyboard, or reduced motion, swaps it at once.
+class _RollingLabel extends StatelessWidget {
+  const _RollingLabel({
+    required this.text,
+    required this.style,
+    required this.instant,
+    required this.reduce,
+    this.maxLines,
+  });
+
+  final String text;
+  final TextStyle style;
+  final bool instant;
+  final bool reduce;
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = instant || reduce;
+    // A keyboard pick has no roll to play: the new label is simply there.
+    if (instant) {
+      return Text(
+        text,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: instant
+            ? Duration.zero
+            : reduce
+            ? const Duration(milliseconds: 120)
+            : const Duration(milliseconds: 180),
+        reverseDuration: instant
+            ? Duration.zero
+            : const Duration(milliseconds: 120),
+        switchInCurve: beuiEaseOut,
+        switchOutCurve: beuiEaseOut,
+        layoutBuilder: (current, previous) => Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [...previous, ?current],
+        ),
+        transitionBuilder: (child, animation) {
+          final fade = FadeTransition(opacity: animation, child: child);
+          if (still) return fade;
+          // The outgoing label runs 1→0 in reverse, so it leaves upward.
+          final outgoing = animation.status == AnimationStatus.reverse;
+          final slide = SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset(0, outgoing ? -0.7 : 0.7),
+              end: Offset.zero,
+            ).animate(animation),
+            child: fade,
+          );
+          return AnimatedBuilder(
+            animation: animation,
+            child: slide,
+            builder: (context, child) {
+              final sigma = beuiBlurSigma(2) * (1 - animation.value);
+              if (sigma < 0.05) return child!;
+              return ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                  sigmaX: sigma,
+                  sigmaY: sigma,
+                  tileMode: TileMode.decal,
+                ),
+                child: child,
+              );
+            },
+          );
+        },
+        child: Text(
+          text,
+          key: ValueKey<String>(text),
+          maxLines: maxLines,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
+    );
+  }
 }
 
 class _UnfoldClipper extends CustomClipper<Rect> {
@@ -1541,6 +1756,10 @@ class _UnfoldClipper extends CustomClipper<Rect> {
 }
 
 /// Option rows with default Select's together reveal or unchanged Morph motion.
+///
+/// Only the visible list passes [stackKey]: the off-stage measuring copy has
+/// none, so the same row keys are never used twice. The highlight is one
+/// [BeuiMenuHighlight] behind the rows, positioned on [highlight].
 class _OptionColumn extends StatelessWidget {
   const _OptionColumn({
     required this.options,
@@ -1552,6 +1771,10 @@ class _OptionColumn extends StatelessWidget {
     this.togetherReveal = false,
     this.rovingFocus = false,
     this.focusNodeForOption,
+    this.stackKey,
+    this.rowKeyFor,
+    this.highlight,
+    this.glide = true,
     required this.onHover,
     required this.onTap,
     this.delayChildrenMs = 50,
@@ -1569,6 +1792,19 @@ class _OptionColumn extends StatelessWidget {
   final bool togetherReveal;
   final bool rovingFocus;
   final FocusNode? Function(int index)? focusNodeForOption;
+
+  /// Marks the Stack that the highlight and row keys are measured against.
+  final GlobalKey? stackKey;
+
+  /// The key of each row's box, looked up by option value.
+  final GlobalKey Function(String value)? rowKeyFor;
+
+  /// The active row's rect in the Stack, or null when no row is active.
+  final Rect? highlight;
+
+  /// Whether the highlight glides to [highlight] (pointer) or jumps (key).
+  final bool glide;
+
   final ValueChanged<int> onHover;
   final ValueChanged<int> onTap;
   final int delayChildrenMs;
@@ -1578,16 +1814,34 @@ class _OptionColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = reduce ? null : clock;
-    return Padding(
-      padding: const EdgeInsets.all(4), // p-1
+    final list = Padding(
+      padding: const EdgeInsets.all(8), // p-2
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < options.length; i++) _wrapReveal(i, c, _row(i)),
+          for (var i = 0; i < options.length; i++)
+            _keyed(i, _wrapReveal(i, c, _row(i))),
         ],
       ),
     );
+    final stack = stackKey;
+    if (stack == null) return list;
+    return Stack(
+      key: stack,
+      clipBehavior: Clip.none,
+      children: [
+        BeuiMenuHighlight(rect: highlight, glide: glide, reduce: reduce),
+        list,
+      ],
+    );
+  }
+
+  /// Keys the row outside its reveal transform, so the highlight measures the
+  /// row's resting place rather than its 4px travel.
+  Widget _keyed(int i, Widget child) {
+    final key = rowKeyFor?.call(options[i].value);
+    return key == null ? child : KeyedSubtree(key: key, child: child);
   }
 
   Widget _wrapReveal(int i, double? c, Widget row) {
@@ -1628,7 +1882,7 @@ class _OptionColumn extends StatelessWidget {
     final opt = options[i];
     final isSelected = opt.value == value;
     final isActive = i == active;
-    final highlight = isSelected || isActive;
+    final ink = colors.foreground;
     final row = MouseRegion(
       onEnter: opt.enabled ? (_) => onHover(i) : null,
       cursor: opt.enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -1637,22 +1891,14 @@ class _OptionColumn extends StatelessWidget {
         onTap: opt.enabled ? () => onTap(i) : null,
         child: Opacity(
           opacity: opt.enabled ? 1 : 0.5,
+          // px-3 py-1.5 on an h-8 row. The highlight is drawn by the panel.
           child: Container(
-            decoration: BoxDecoration(
-              color: highlight ? colors.muted : Colors.transparent,
-              borderRadius: BorderRadius.circular(8), // rounded-lg
-            ),
-            // px-2.5 py-1.5
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            constraints: const BoxConstraints(minHeight: _rowMinHeight),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(
               children: [
-                if (opt.icon != null) ...[
-                  _OptionIcon(
-                    icon: opt.icon!,
-                    color: highlight
-                        ? colors.foreground
-                        : colors.mutedForeground,
-                  ),
+                if (opt.icon case final icon?) ...[
+                  _OptionIcon(icon: icon, color: ink),
                   const SizedBox(width: 8),
                 ],
                 Expanded(
@@ -1661,17 +1907,13 @@ class _OptionColumn extends StatelessWidget {
                       Text(
                         opt.label,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: highlight
-                              ? colors.foreground
-                              : colors.mutedForeground,
-                        ),
+                        style: TextStyle(fontSize: 14, color: ink),
                       ),
                 ),
+                // The selection check sits at the end of the row.
                 if (isSelected) ...[
                   const SizedBox(width: 8),
-                  Icon(LucideIcons.check, size: 14, color: colors.foreground),
+                  Icon(LucideIcons.check, size: 14, color: ink),
                 ],
               ],
             ),
