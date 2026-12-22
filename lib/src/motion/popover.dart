@@ -158,6 +158,21 @@ class _BeuiPopoverState extends State<BeuiPopover> {
   /// Reduced motion only: the fade has finished and the panel is folded away.
   bool _folded = false;
 
+  /// Bounds of the open panel and its neck. A press inside them is not outside:
+  /// a `TapRegion` only counts presses inside its own trigger-sized box.
+  final GlobalKey _layerKey = GlobalKey();
+
+  /// Whether a pointer press lands on the layer (the neck and panel).
+  bool _insideLayer(Offset global) {
+    final box = _layerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return false;
+    return (box.localToGlobal(Offset.zero) & box.size).contains(global);
+  }
+
+  void _outsideTap(PointerDownEvent event) {
+    if (!_insideLayer(event.position)) _setOpen(false);
+  }
+
   bool get _open => widget.open ?? _internalOpen;
 
   @override
@@ -340,6 +355,7 @@ class _BeuiPopoverState extends State<BeuiPopover> {
                     child: _fadeLayer(
                       reduce: reduce,
                       open: _open,
+                      boundsKey: _layerKey,
                       child: _GooContent(
                         geo: geo,
                         progress: p,
@@ -372,7 +388,7 @@ class _BeuiPopoverState extends State<BeuiPopover> {
         focusNode: _focusNode,
         canRequestFocus: _open && isClick,
         child: TapRegion(
-          onTapOutside: _open && isClick ? (_) => _setOpen(false) : null,
+          onTapOutside: _open && isClick ? _outsideTap : null,
           child: stack,
         ),
       ),
@@ -385,18 +401,22 @@ class _BeuiPopoverState extends State<BeuiPopover> {
     required bool reduce,
     required bool open,
     required Widget child,
+    GlobalKey? boundsKey,
   }) {
-    if (!reduce) return child;
-    return TweenAnimationBuilder<double>(
-      // Begins at 0 so a panel that mounts while opening fades in.
-      tween: Tween<double>(begin: 0, end: open ? 1 : 0),
-      duration: open ? _fadeInDuration : _fadeOutDuration,
-      onEnd: () {
-        if (mounted && !_open) setState(() => _folded = true);
-      },
-      builder: (context, value, child) => Opacity(opacity: value, child: child),
-      child: child,
-    );
+    final layer = !reduce
+        ? child
+        : TweenAnimationBuilder<double>(
+            // Begins at 0 so a panel that mounts while opening fades in.
+            tween: Tween<double>(begin: 0, end: open ? 1 : 0),
+            duration: open ? _fadeInDuration : _fadeOutDuration,
+            onEnd: () {
+              if (mounted && !_open) setState(() => _folded = true);
+            },
+            builder: (context, value, child) =>
+                Opacity(opacity: value, child: child),
+            child: child,
+          );
+    return KeyedSubtree(key: boundsKey, child: layer);
   }
 
   void _scheduleOpen() {
