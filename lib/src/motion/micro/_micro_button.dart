@@ -8,7 +8,8 @@
 /// node. The helpers below cover what the buttons share: [MicroTween] (a value
 /// that springs or eases to a target and can jump and replay), [MicroSwitch]
 /// (one face leaves while the next enters), [MicroMorphWidth] (a box that
-/// springs to the width of its content) and [MicroGlyph] (a 24-unit glyph).
+/// springs to the width of its content), [MicroGlyph] (exact icon paths) and
+/// the clippers the fills use.
 library;
 
 import 'dart:async';
@@ -23,6 +24,7 @@ import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '../_focus_ring.dart';
 import '../_hit_target.dart';
+import '../_svg_path.dart';
 
 /// Faces that leave: 120ms, ease-out, the same curve as entrances.
 const microExit = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
@@ -30,107 +32,63 @@ const microExit = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
 /// Opacity-only fade used where a spring would move. Reduced motion keeps it.
 const microFade = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
 
-/// Lucide's heart, sampled to a closed polygon in 24-unit space. The fill sits
-/// under the Lucide outline, so the two only need to agree at the edge.
-final List<Offset> microHeartPoints = [
-  const Offset(12, 20.5),
-  ..._cubic(
-    const Offset(12, 20.5),
-    const Offset(12, 20.5),
-    const Offset(3, 15),
-    const Offset(3, 8.5),
-  ),
-  ..._cubic(
-    const Offset(3, 8.5),
-    const Offset(3, 5.5),
-    const Offset(5.2, 3.5),
-    const Offset(7.8, 3.5),
-  ),
-  ..._cubic(
-    const Offset(7.8, 3.5),
-    const Offset(9.6, 3.5),
-    const Offset(11.2, 4.5),
-    const Offset(12, 6),
-  ),
-  ..._cubic(
-    const Offset(12, 6),
-    const Offset(12.8, 4.5),
-    const Offset(14.4, 3.5),
-    const Offset(16.2, 3.5),
-  ),
-  ..._cubic(
-    const Offset(16.2, 3.5),
-    const Offset(18.8, 3.5),
-    const Offset(21, 5.5),
-    const Offset(21, 8.5),
-  ),
-  ..._cubic(
-    const Offset(21, 8.5),
-    const Offset(21, 15),
-    const Offset(12, 20.5),
-    const Offset(12, 20.5),
-  ),
-];
+// Exact path data. Lucide's icons are 24 units with a 2-unit stroke, so these
+// go through [MicroGlyph] at the same scale as the icon font. The strings are
+// the source's own: Lucide's for the icons, bookmark-button.tsx's for the
+// bookmark, and copy-button.tsx's, download-button.tsx's and
+// follow-button.tsx's for the rest.
 
-/// Lucide's star as a ten-point polygon in 24-unit space.
-final List<Offset> microStarPoints = [
-  for (var i = 0; i < 10; i++)
-    Offset(
-      12 + (i.isEven ? 10.0 : 4.6) * math.cos(-math.pi / 2 + i * math.pi / 5),
-      12.3 + (i.isEven ? 10.0 : 4.6) * math.sin(-math.pi / 2 + i * math.pi / 5),
-    ),
-];
+/// Lucide `heart`.
+const microHeartD =
+    'M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5';
 
-/// Lucide's arrow-big-up as a polygon in 24-unit space.
-const microArrowPoints = [
-  Offset(9, 18),
-  Offset(9, 12),
-  Offset(5, 12),
-  Offset(12, 5),
-  Offset(19, 12),
-  Offset(15, 12),
-  Offset(15, 18),
-  Offset(14, 19),
-  Offset(10, 19),
-];
+/// Lucide `star`.
+const microStarD =
+    'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z';
 
-/// The bookmark ribbon in 24-unit space, with its corners as straight edges.
-const microRibbonPoints = [
-  Offset(7, 3.5),
-  Offset(17, 3.5),
-  Offset(18.5, 5),
-  Offset(18.5, 20.5),
-  Offset(12, 16.5),
-  Offset(5.5, 20.5),
-  Offset(5.5, 5),
-];
+/// Lucide `arrow-big-up`.
+const microArrowUpD =
+    'M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z';
 
-/// The check mark used by the confirm states, in 24-unit space.
-const microCheckPoints = [
-  Offset(4.5, 12.5),
-  Offset(9.5, 17.5),
-  Offset(19.5, 7),
-];
+/// bookmark-button.tsx `RIBBON`.
+const microRibbonD =
+    'M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v15.5L12 16.5l-6.5 4V5A1.5 1.5 0 0 1 7 3.5z';
 
-/// Samples a cubic Bézier into [steps] points, excluding the start point.
-List<Offset> _cubic(
-  Offset p0,
-  Offset p1,
-  Offset p2,
-  Offset p3, {
-  int steps = 8,
-}) {
-  return [
-    for (var i = 1; i <= steps; i++)
-      () {
-        final t = i / steps;
-        final u = 1 - t;
-        return p0 * (u * u * u) +
-            p1 * (3 * u * u * t) +
-            p2 * (3 * u * t * t) +
-            p3 * (t * t * t);
-      }(),
-  ];
+/// bookmark-button.tsx `CHECK`, cut into the ribbon when saved.
+const microBookmarkCheckD = 'M9 9.75l2.1 2.1L15 8';
+
+/// copy-button.tsx and delete-button.tsx check.
+const microCheckD = 'M4.5 12.5l5 5L19.5 7';
+
+/// download-button.tsx tray, arrow shaft and arrow head.
+const microTrayD = 'M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3';
+const microShaftD = 'M12 3v11';
+const microHeadD = 'M7.5 9.5L12 14l4.5-4.5';
+
+/// follow-button.tsx and delete-button.tsx spinner arc.
+const microSpinnerArcD = 'M12 4a8 8 0 0 1 8 8';
+
+/// The parsed paths, shared by every button that draws them.
+final Path microHeart = beuiSvgPath(microHeartD);
+final Path microStar = beuiSvgPath(microStarD);
+final Path microArrowUp = beuiSvgPath(microArrowUpD);
+final Path microRibbon = beuiSvgPath(microRibbonD);
+final Path microBookmarkCheck = beuiSvgPath(microBookmarkCheckD);
+final Path microCheck = beuiSvgPath(microCheckD);
+final Path microTray = beuiSvgPath(microTrayD);
+final Path microShaft = beuiSvgPath(microShaftD);
+final Path microHead = beuiSvgPath(microHeadD);
+
+/// An open polyline through [points], in the same units as the paths above.
+/// Used only where a glyph morphs between point sets.
+Path microLine(List<Offset> points) {
+  final path = Path();
+  if (points.isEmpty) return path;
+  path.moveTo(points.first.dx, points.first.dy);
+  for (final point in points.skip(1)) {
+    path.lineTo(point.dx, point.dy);
+  }
+  return path;
 }
 
 /// Shell for one micro button: press spring, focus ring, hover, keyboard
@@ -286,6 +244,9 @@ class _MicroPressableState extends State<MicroPressable> {
 /// * [animateOnMount] runs from [from] on mount. Without it the value starts
 ///   at [target], so a resting state never animates on first build.
 /// * [reduce] jumps straight to [target], for reduced motion.
+///
+/// A new [target] mid-move continues from the current value, since the
+/// controller retargets from wherever it is.
 class MicroTween extends StatefulWidget {
   /// Creates a tween that settles on [target].
   const MicroTween({
@@ -390,14 +351,16 @@ class _MicroTweenState extends State<MicroTween>
   }
 }
 
-/// One face of a [MicroSwitch]. Keeps the builder it last rendered, so a face
+/// One face of a [MicroSwitch]. Keeps the builders it last rendered, so a face
 /// that is leaving shows the content it had, not the new content.
 class _MicroFace {
-  _MicroFace(this.id, this.build, this.controller);
+  _MicroFace(this.id, this.build, this.leave, this.controller);
 
   final Object id;
   Widget Function(double progress) build;
+  Widget Function(double progress)? leave;
   final SingleMotionController controller;
+  bool leaving = false;
   bool _disposed = false;
 
   void dispose() {
@@ -411,12 +374,14 @@ class _MicroFace {
 /// [enter], the old one leaves on [exit] and is removed once it has gone.
 ///
 /// [face] receives a progress from 0 to 1 for the face's own transition, so
-/// each face decides what opacity, scale, blur or offset means for it.
+/// each face decides what opacity, scale, blur or offset means for it. A face
+/// that leaves may use [leave] instead, when it must move the other way.
 class MicroSwitch extends StatefulWidget {
   /// Creates a switch showing the face for [id].
   const MicroSwitch({
     required this.id,
     required this.face,
+    this.leave,
     this.enter = beuiSpringSwap,
     this.exit = microExit,
     super.key,
@@ -427,6 +392,10 @@ class MicroSwitch extends StatefulWidget {
 
   /// Builds the face. Progress is 1 when fully shown.
   final Widget Function(double progress) face;
+
+  /// Builds the face while it leaves, with progress running from 1 to 0. Null
+  /// reuses [face].
+  final Widget Function(double progress)? leave;
 
   /// Motion for the entering face.
   final Motion enter;
@@ -440,17 +409,19 @@ class MicroSwitch extends StatefulWidget {
 
 class _MicroSwitchState extends State<MicroSwitch>
     with TickerProviderStateMixin {
-  late _MicroFace _current = _newFace(widget.id, widget.face, 1);
+  late _MicroFace _current = _newFace(widget.id, widget.face, widget.leave, 1);
   final List<_MicroFace> _leaving = [];
 
   _MicroFace _newFace(
     Object id,
     Widget Function(double progress) face,
+    Widget Function(double progress)? leave,
     double start,
   ) {
     return _MicroFace(
       id,
       face,
+      leave,
       SingleMotionController(
         motion: widget.enter,
         vsync: this,
@@ -463,10 +434,12 @@ class _MicroSwitchState extends State<MicroSwitch>
   void didUpdateWidget(MicroSwitch oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.id == _current.id) {
-      _current.build = widget.face;
+      _current
+        ..build = widget.face
+        ..leave = widget.leave;
       return;
     }
-    final previous = _current;
+    final previous = _current..leaving = true;
     _leaving.add(previous);
     previous.controller.motion = widget.exit;
     // Motor reports `dismissed` only against the controller's own start value,
@@ -480,7 +453,7 @@ class _MicroSwitchState extends State<MicroSwitch>
       });
     });
 
-    _current = _newFace(widget.id, widget.face, 0);
+    _current = _newFace(widget.id, widget.face, widget.leave, 0);
     _current.controller.animateTo(1);
   }
 
@@ -496,7 +469,12 @@ class _MicroSwitchState extends State<MicroSwitch>
   Widget _faceWidget(_MicroFace face) {
     return AnimatedBuilder(
       animation: face.controller,
-      builder: (context, _) => face.build(face.controller.value),
+      builder: (context, _) {
+        final build = face.leaving && face.leave != null
+            ? face.leave!
+            : face.build;
+        return build(face.controller.value);
+      },
     );
   }
 
@@ -613,38 +591,36 @@ class _RenderSizeReport extends RenderProxyBox {
   }
 }
 
-/// A 24-unit glyph: filled polygons, then stroked polylines. [progress] draws
-/// each stroke over its own length, so a check can draw itself on.
+/// A 24-unit icon drawn from exact paths. Each path is filled with [fillColor]
+/// (when set) and then stroked with [strokeColor] (when set), so a filled
+/// Lucide icon is its path with both, in one colour. [progress] draws each
+/// path's stroke over its own length; a shorter list repeats its last value.
 class MicroGlyph extends StatelessWidget {
   /// Creates a glyph of [size] logical pixels.
   const MicroGlyph({
-    this.polygons = const [],
-    this.strokes = const [],
+    this.paths = const [],
     this.fillColor,
     this.strokeColor,
     this.strokeWidth = 2,
-    this.progress = 1,
+    this.progress = const [1],
     this.size = 16,
     super.key,
   });
 
-  /// Closed shapes to fill, in 24-unit space.
-  final List<List<Offset>> polygons;
+  /// Paths in 24-unit space, as returned by [beuiSvgPath].
+  final List<Path> paths;
 
-  /// Open polylines to stroke, in 24-unit space.
-  final List<List<Offset>> strokes;
-
-  /// Fill colour for [polygons]. Null draws no fill.
+  /// Fill colour for [paths]. Null draws no fill.
   final Color? fillColor;
 
-  /// Stroke colour for [strokes]. Null draws no stroke.
+  /// Stroke colour for [paths]. Null draws no stroke.
   final Color? strokeColor;
 
   /// Stroke width, in 24-unit space.
   final double strokeWidth;
 
-  /// How much of each stroke is drawn, from 0 to 1.
-  final double progress;
+  /// How much of each path's stroke is drawn, from 0 to 1, per path.
+  final List<double> progress;
 
   /// Edge length in logical pixels.
   final double size;
@@ -655,8 +631,7 @@ class MicroGlyph extends StatelessWidget {
       dimension: size,
       child: CustomPaint(
         painter: _GlyphPainter(
-          polygons: polygons,
-          strokes: strokes,
+          paths: paths,
           fillColor: fillColor,
           strokeColor: strokeColor,
           strokeWidth: strokeWidth,
@@ -669,31 +644,18 @@ class MicroGlyph extends StatelessWidget {
 
 class _GlyphPainter extends CustomPainter {
   const _GlyphPainter({
-    required this.polygons,
-    required this.strokes,
+    required this.paths,
     required this.fillColor,
     required this.strokeColor,
     required this.strokeWidth,
     required this.progress,
   });
 
-  final List<List<Offset>> polygons;
-  final List<List<Offset>> strokes;
+  final List<Path> paths;
   final Color? fillColor;
   final Color? strokeColor;
   final double strokeWidth;
-  final double progress;
-
-  static Path _path(List<Offset> points, {required bool close}) {
-    final path = Path();
-    if (points.isEmpty) return path;
-    path.moveTo(points.first.dx, points.first.dy);
-    for (final point in points.skip(1)) {
-      path.lineTo(point.dx, point.dy);
-    }
-    if (close) path.close();
-    return path;
-  }
+  final List<double> progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -701,28 +663,28 @@ class _GlyphPainter extends CustomPainter {
     final fill = fillColor;
     if (fill != null) {
       final paint = Paint()..color = fill;
-      for (final polygon in polygons) {
-        canvas.drawPath(_path(polygon, close: true), paint);
+      for (final path in paths) {
+        canvas.drawPath(path, paint);
       }
     }
     final stroke = strokeColor;
-    if (stroke != null) {
-      final paint = Paint()
-        ..color = stroke
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
-      final t = progress.clamp(0.0, 1.0);
-      for (final line in strokes) {
-        final path = _path(line, close: false);
-        if (t >= 1) {
-          canvas.drawPath(path, paint);
-          continue;
-        }
-        for (final metric in path.computeMetrics()) {
-          canvas.drawPath(metric.extractPath(0, metric.length * t), paint);
-        }
+    if (stroke == null) return;
+    final paint = Paint()
+      ..color = stroke
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (var i = 0; i < paths.length; i++) {
+      final t =
+          (progress.isEmpty ? 1.0 : progress[math.min(i, progress.length - 1)])
+              .clamp(0.0, 1.0);
+      if (t >= 1) {
+        canvas.drawPath(paths[i], paint);
+        continue;
+      }
+      for (final metric in paths[i].computeMetrics()) {
+        canvas.drawPath(metric.extractPath(0, metric.length * t), paint);
       }
     }
   }
@@ -749,6 +711,25 @@ class MicroCircleClipper extends CustomClipper<Path> {
   @override
   bool shouldReclip(MicroCircleClipper oldClipper) =>
       oldClipper.radius != radius || oldClipper.centre != centre;
+}
+
+/// Reveals the bottom [level] of a box: `clip-path: inset(100-level% 0 0 0)`.
+/// Level 0 reveals nothing; level 1 reveals everything.
+class MicroRiseClipper extends CustomClipper<Rect> {
+  /// Creates a clipper that reveals [level] of the height, from the bottom.
+  const MicroRiseClipper(this.level);
+
+  /// Fraction of the height revealed, from 0 to 1.
+  final double level;
+
+  @override
+  Rect getClip(Size size) {
+    final visible = size.height * level.clamp(0.0, 1.0);
+    return Rect.fromLTWH(0, size.height - visible, size.width, visible);
+  }
+
+  @override
+  bool shouldReclip(MicroRiseClipper oldClipper) => oldClipper.level != level;
 }
 
 /// The three-quarter spinner used while an action is in flight. Under
@@ -837,24 +818,15 @@ class _SpinnerPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
-    canvas.drawArc(
-      Rect.fromCircle(center: centre, radius: 8),
-      -math.pi / 2,
-      math.pi / 2,
-      false,
-      arc,
-    );
+    canvas.drawPath(beuiSvgPath(microSpinnerArcD), arc);
   }
 
   @override
   bool shouldRepaint(_SpinnerPainter oldDelegate) => oldDelegate.color != color;
 }
 
-/// Re-exported so the image filter for blurred faces is built one way.
+/// The image filter for a blurred face, from its CSS blur radius in pixels.
 ui.ImageFilter microBlur(double cssPx) {
   final sigma = beuiBlurSigma(cssPx);
   return ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
 }
-
-/// Stops a flat polyline so it draws as a closed shape.
-List<Offset> microClosed(List<Offset> points) => [...points, points.first];

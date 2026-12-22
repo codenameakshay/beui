@@ -229,9 +229,12 @@ class _BeuiLikeButtonState extends State<BeuiLikeButton> {
                           radius: bloom * 0.75 * 16,
                           centre: const Offset(8, 8.8),
                         ),
+                        // Lucide's fill: the heart's path, filled and stroked
+                        // in one colour.
                         child: MicroGlyph(
-                          polygons: [microHeartPoints],
+                          paths: [microHeart],
                           fillColor: ink,
+                          strokeColor: ink,
                         ),
                       ),
                     ),
@@ -255,8 +258,8 @@ class _BeuiLikeButtonState extends State<BeuiLikeButton> {
         duration: const Duration(milliseconds: 200),
         curve: Curves.ease,
         height: 32,
+        // No alignment: it would stretch to a loose parent's full width.
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: _hovered ? colors.muted.withValues(alpha: 0.6) : null,
           borderRadius: BorderRadius.circular(999),

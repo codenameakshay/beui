@@ -125,10 +125,10 @@ class _BeuiCopyButtonState extends State<BeuiCopyButton> {
                   motion: _checkDraw,
                   reduce: reduce,
                   builder: (context, draw) => MicroGlyph(
-                    strokes: [microCheckPoints],
+                    paths: [microCheck],
                     strokeColor: ink,
                     strokeWidth: 2.5,
-                    progress: draw,
+                    progress: [draw],
                   ),
                 )
               : Icon(LucideIcons.copy, size: 16, color: ink);
@@ -141,8 +141,8 @@ class _BeuiCopyButtonState extends State<BeuiCopyButton> {
       duration: const Duration(milliseconds: 200),
       curve: Curves.ease,
       height: 32,
+      // No alignment: it would stretch to a loose parent's full width.
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: copied
             ? colors.primary.withValues(alpha: 0.1)
@@ -212,13 +212,12 @@ class _BeuiCopyButtonState extends State<BeuiCopyButton> {
 Widget _iconSwap(double progress, bool reduce, Widget child) {
   final p = progress.clamp(0.0, 1.0);
   final scale = reduce ? 1.0 : 0.5 + 0.5 * p;
-  Widget swapped = Transform.scale(scale: scale, child: child);
-  if (!reduce && p < 0.999) {
-    swapped = ImageFiltered(
-      imageFilter: microBlur(4 * (1 - p)),
-      child: swapped,
-    );
-  }
+  // Always wrapped, with a zero blur once settled: a wrapper that comes and
+  // goes would remount the icon, and with it any check that is drawing.
+  final swapped = ImageFiltered(
+    imageFilter: microBlur(reduce ? 0 : 4 * (1 - p)),
+    child: Transform.scale(scale: scale, child: child),
+  );
   return Opacity(
     opacity: p,
     child: Center(child: swapped),

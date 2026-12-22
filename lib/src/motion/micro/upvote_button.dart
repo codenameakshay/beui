@@ -25,7 +25,8 @@ enum UpvoteButtonOrientation {
 
 const _riseMotion = CurvedMotion(Duration(milliseconds: 340), beuiEaseOut);
 const _drainMotion = CurvedMotion(Duration(milliseconds: 240), beuiEaseOut);
-const _floatMotion = CurvedMotion(Duration(milliseconds: 600), beuiEaseOut);
+// Linear, so the opacity keyframes run evenly; the rise applies its own ease.
+const _floatMotion = CurvedMotion(Duration(milliseconds: 600), Curves.linear);
 
 /// The arrow travels through its slot: a vote sends the old arrow out the top
 /// as the new one rises in from below; taking the vote back runs the other way.
@@ -144,8 +145,9 @@ class _BeuiUpvoteButtonState extends State<BeuiUpvoteButton> {
                   children: [
                     if (voted)
                       MicroGlyph(
-                        polygons: [microArrowPoints],
+                        paths: [microArrowUp],
                         fillColor: ink,
+                        strokeColor: ink,
                         size: 18,
                       ),
                     Icon(LucideIcons.arrow_big_up, size: 18, color: ink),
@@ -193,9 +195,10 @@ class _BeuiUpvoteButtonState extends State<BeuiUpvoteButton> {
               target: voted ? 1 : 0,
               motion: voted ? _riseMotion : _drainMotion,
               reduce: reduce,
-              builder: (context, level) => Align(
-                alignment: Alignment.bottomCenter,
-                heightFactor: level.clamp(0.0, 1.0),
+              // Clipped, not sized: an Align under a tight Positioned.fill
+              // ignores its heightFactor and fills the pill at rest.
+              builder: (context, level) => ClipRect(
+                clipper: MicroRiseClipper(level),
                 child: SizedBox.expand(
                   child: ColoredBox(color: colors.primary),
                 ),
@@ -272,10 +275,14 @@ class _BeuiUpvoteButtonState extends State<BeuiUpvoteButton> {
                   target: 1,
                   animateOnMount: true,
                   motion: _floatMotion,
+                  // Opacity keyframes 0, 1, 0 over the float; the rise eases out.
                   builder: (context, progress) => Opacity(
                     opacity: 1 - (2 * progress - 1).abs(),
                     child: Transform.translate(
-                      offset: Offset(0, 4 - 22 * progress),
+                      offset: Offset(
+                        0,
+                        4 - 22 * beuiEaseOut.transform(progress),
+                      ),
                       child: Text(
                         '+1',
                         style: inherited.copyWith(

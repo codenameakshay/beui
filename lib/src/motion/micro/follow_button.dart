@@ -211,19 +211,29 @@ class _BeuiFollowButtonState extends State<BeuiFollowButton> {
                   target: glyphIndex,
                   motion: beuiSpringSwap,
                   reduce: reduce,
+                  // The check draws itself in when it comes out of the spinner.
+                  // Each stroke has its own clock: source `DRAW.delay` is 40ms,
+                  // and the second stroke starts 80ms after the first.
                   builder: (context, index) => MicroTween(
-                    // The check draws itself in when it comes out of the spinner.
                     from: 0,
                     target: 1,
                     animateOnMount: face == _FollowFace.confirm,
                     delay: const Duration(milliseconds: 40),
                     motion: _drawMotion,
                     reduce: reduce,
-                    builder: (context, draw) => MicroGlyph(
-                      strokes: _morph(index),
-                      strokeColor: ink,
-                      strokeWidth: 2.5,
-                      progress: draw,
+                    builder: (context, first) => MicroTween(
+                      from: 0,
+                      target: 1,
+                      animateOnMount: face == _FollowFace.confirm,
+                      delay: const Duration(milliseconds: 120),
+                      motion: _drawMotion,
+                      reduce: reduce,
+                      builder: (context, second) => MicroGlyph(
+                        paths: _morph(index),
+                        strokeColor: ink,
+                        strokeWidth: 2.5,
+                        progress: [first, second],
+                      ),
                     ),
                   ),
                 );
@@ -260,8 +270,8 @@ class _BeuiFollowButtonState extends State<BeuiFollowButton> {
         height: 32,
         // Constant 8px padding: with the label folded away, the pill is a 32px
         // circle around the 16px glyph.
+        // No alignment: it would stretch to a loose parent's full width.
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: primary
               ? (_hovered
@@ -297,8 +307,9 @@ class _BeuiFollowButtonState extends State<BeuiFollowButton> {
   }
 }
 
-/// Interpolates the two strokes of the glyph at [index] (0 to 2).
-List<List<Offset>> _morph(double index) {
+/// The two strokes of the glyph at [index] (0 to 2), interpolated point by
+/// point, as paths.
+List<Path> _morph(double index) {
   final clamped = index.clamp(0.0, 2.0);
   final from = clamped.floor().clamp(0, 1);
   final fraction = clamped - from;
@@ -306,10 +317,10 @@ List<List<Offset>> _morph(double index) {
   final end = _glyphs[from + 1];
   return [
     for (var stroke = 0; stroke < 2; stroke++)
-      [
+      microLine([
         for (var point = 0; point < 2; point++)
           Offset.lerp(start[stroke][point], end[stroke][point], fraction)!,
-      ],
+      ]),
   ];
 }
 
@@ -317,13 +328,12 @@ List<List<Offset>> _morph(double index) {
 Widget _glyphSwap(double progress, bool reduce, Widget child) {
   final p = progress.clamp(0.0, 1.0);
   final scale = reduce ? 1.0 : 0.6 + 0.4 * p;
-  Widget swapped = Transform.scale(scale: scale, child: child);
-  if (!reduce && p < 0.999) {
-    swapped = ImageFiltered(
-      imageFilter: microBlur(3 * (1 - p)),
-      child: swapped,
-    );
-  }
+  // Always wrapped, with a zero blur once settled: a wrapper that comes and
+  // goes would remount the glyph, and with it any stroke that is drawing.
+  final swapped = ImageFiltered(
+    imageFilter: microBlur(reduce ? 0 : 3 * (1 - p)),
+    child: Transform.scale(scale: scale, child: child),
+  );
   return Opacity(
     opacity: p,
     child: Center(child: swapped),

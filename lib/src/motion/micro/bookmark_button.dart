@@ -121,8 +121,9 @@ class _BeuiBookmarkButtonState extends State<BeuiBookmarkButton> {
           child: ClipRect(
             child: Stack(
               children: [
+                // The outline, then the ribbon that drops into it.
                 MicroGlyph(
-                  strokes: [microClosed(microRibbonPoints)],
+                  paths: [microRibbon],
                   strokeColor: ink,
                   strokeWidth: 2,
                 ),
@@ -133,9 +134,8 @@ class _BeuiBookmarkButtonState extends State<BeuiBookmarkButton> {
                     child: Stack(
                       children: [
                         MicroGlyph(
-                          polygons: [microRibbonPoints],
+                          paths: [microRibbon],
                           fillColor: ink,
-                          strokes: [microClosed(microRibbonPoints)],
                           strokeColor: ink,
                           strokeWidth: 2,
                         ),
@@ -147,16 +147,10 @@ class _BeuiBookmarkButtonState extends State<BeuiBookmarkButton> {
                           motion: saved ? _checkDraw : _checkUndraw,
                           reduce: reduce,
                           builder: (context, draw) => MicroGlyph(
-                            strokes: [
-                              [
-                                const Offset(9, 9.75),
-                                const Offset(11.1, 11.85),
-                                const Offset(15, 8),
-                              ],
-                            ],
+                            paths: [microBookmarkCheck],
                             strokeColor: colors.background,
                             strokeWidth: 2,
-                            progress: draw,
+                            progress: [draw],
                           ),
                         ),
                       ],
@@ -181,8 +175,9 @@ class _BeuiBookmarkButtonState extends State<BeuiBookmarkButton> {
         duration: const Duration(milliseconds: 200),
         curve: Curves.ease,
         height: 32,
+        // No alignment: an aligned container takes the full width of a loose
+        // parent. Height is tight, so the row centres itself vertically.
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: saved
               ? colors.primary.withValues(alpha: 0.1)

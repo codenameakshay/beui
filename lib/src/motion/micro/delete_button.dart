@@ -318,10 +318,10 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
                       motion: _checkDraw,
                       reduce: reduce,
                       builder: (context, draw) => MicroGlyph(
-                        strokes: [microCheckPoints],
+                        paths: [microCheck],
                         strokeColor: colors.foreground,
                         strokeWidth: 2.5,
-                        progress: draw,
+                        progress: [draw],
                       ),
                     ),
                     const SizedBox(width: 6),

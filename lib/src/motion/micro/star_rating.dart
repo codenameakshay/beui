@@ -45,13 +45,6 @@ final List<({double x, double y, bool far})> _sparks = [
     }(),
 ];
 
-class _StarMove extends Intent {
-  const _StarMove(this.target);
-
-  /// The star to move to, given the star that had focus.
-  final int Function(int star) target;
-}
-
 /// A star rating built as a radio group. A new rating sends a wave down the
 /// row: each newly lit star hops and fills in turn, and the chosen star lands
 /// last with a pop and a burst of sparks. Lowering it drains the stars right
@@ -274,10 +267,10 @@ class _BeuiStarRatingState extends State<BeuiStarRating> {
       child: Stack(
         alignment: Alignment.center,
         children: [
+          // Unlit: Lucide's star with `fill-muted` and a stroke at 30%.
           MicroGlyph(
-            polygons: [microStarPoints],
+            paths: [microStar],
             fillColor: colors.muted,
-            strokes: [microClosed(microStarPoints)],
             strokeColor: colors.mutedForeground.withValues(alpha: 0.3),
             size: size,
           ),
@@ -292,9 +285,14 @@ class _BeuiStarRatingState extends State<BeuiStarRating> {
                 radius: bloom * 0.75 * size,
                 centre: Offset(size * 0.5, size * 0.55),
               ),
+              // Lit: the same path filled and stroked in amber, so the stroke
+              // covers the grey outline exactly.
               child: MicroGlyph(
-                polygons: [microStarPoints],
+                paths: [microStar],
                 fillColor: previewing && shown != _value
+                    ? _amber300
+                    : _amber400,
+                strokeColor: previewing && shown != _value
                     ? _amber300
                     : _amber400,
                 size: size,
@@ -378,57 +376,52 @@ class _BeuiStarRatingState extends State<BeuiStarRating> {
     );
 
     final focusRadius = BorderRadius.circular(999);
-    return FocusableActionDetector(
+    // A roving tab stop, as in the source: only the checked star (or the first
+    // when none is rated) is in the Tab order. Arrow keys move between stars.
+    final tabStop = math.max(1, math.min(_value, widget.max));
+    return Focus(
       focusNode: _nodes[star - 1],
-      enabled: interactive,
-      mouseCursor: interactive
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.basic,
-      shortcuts: <ShortcutActivator, Intent>{
-        const SingleActivator(LogicalKeyboardKey.arrowRight): _StarMove(
-          (s) => s + 1,
-        ),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): _StarMove(
-          (s) => s + 1,
-        ),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): _StarMove(
-          (s) => s - 1,
-        ),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): _StarMove(
-          (s) => s - 1,
-        ),
-        const SingleActivator(LogicalKeyboardKey.home): _StarMove((_) => 1),
-        const SingleActivator(LogicalKeyboardKey.end): _StarMove(
-          (_) => widget.max,
-        ),
-        const SingleActivator(LogicalKeyboardKey.enter): const ActivateIntent(),
-        const SingleActivator(LogicalKeyboardKey.space): const ActivateIntent(),
-      },
-      actions: <Type, Action<Intent>>{
-        _StarMove: CallbackAction<_StarMove>(
-          onInvoke: (intent) {
-            final next = math.max(1, math.min(widget.max, intent.target(star)));
-            _nodes[next - 1].requestFocus();
-            _select(next);
-            return null;
-          },
-        ),
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            _select(star);
-            return null;
-          },
-        ),
-      },
-      onShowFocusHighlight: (value) {
+      canRequestFocus: interactive,
+      skipTraversal: star != tabStop,
+      onFocusChange: (hasFocus) {
         if (!mounted) return;
         setState(() {
-          if (value) {
+          if (hasFocus) {
             _focused = star;
           } else if (_focused == star) {
             _focused = null;
           }
         });
+      },
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        int? target;
+        if (key == LogicalKeyboardKey.arrowRight ||
+            key == LogicalKeyboardKey.arrowUp) {
+          target = star + 1;
+        } else if (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowDown) {
+          target = star - 1;
+        } else if (key == LogicalKeyboardKey.home) {
+          target = 1;
+        } else if (key == LogicalKeyboardKey.end) {
+          target = widget.max;
+        }
+        if (target != null) {
+          final next = math.max(1, math.min(widget.max, target));
+          _nodes[next - 1].requestFocus();
+          _select(next);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.space) {
+          _select(star);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
       },
       child: Semantics(
         inMutuallyExclusiveGroup: true,

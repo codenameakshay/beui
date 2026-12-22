@@ -229,16 +229,7 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
               child: Stack(
                 children: [
                   MicroGlyph(
-                    strokes: [
-                      const [
-                        Offset(4, 15),
-                        Offset(4, 19),
-                        Offset(6, 21),
-                        Offset(18, 21),
-                        Offset(20, 19),
-                        Offset(20, 15),
-                      ],
-                    ],
+                    paths: [microTray],
                     strokeColor: ink,
                     strokeWidth: 2,
                   ),
@@ -255,19 +246,13 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
                         final dy = downloading && !reduce
                             ? _dropOffset(_drop.value)
                             : 0.0;
+                        // The drop is in 24-unit icon space; the glyph is 16px.
                         return Transform.translate(
-                          offset: Offset(0, dy),
+                          offset: Offset(0, dy * 16 / 24),
                           child: Opacity(
                             opacity: opacity,
                             child: MicroGlyph(
-                              strokes: [
-                                const [Offset(12, 3), Offset(12, 14)],
-                                const [
-                                  Offset(7.5, 9.5),
-                                  Offset(12, 14),
-                                  Offset(16.5, 9.5),
-                                ],
-                              ],
+                              paths: [microShaft, microHead],
                               strokeColor: ink,
                               strokeWidth: 2,
                             ),
@@ -281,11 +266,14 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
             ),
             const SizedBox(width: 8),
             BeuiTextMorph(label),
-            if (downloading)
+            // gap-1 between the label and the number, as in the source.
+            if (downloading) ...[
+              const SizedBox(width: 4),
               SizedBox(
                 width: 36,
                 child: Text('$percent%', textAlign: TextAlign.left),
               ),
+            ],
           ],
         ),
       );
@@ -298,128 +286,143 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
       builder: (context, width) => SizedBox(
         width: width,
         height: 40,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // The content in ink, under the fill.
-            MicroTween(
-              target: done ? 0 : 1,
-              motion: const CurvedMotion(
-                Duration(milliseconds: 160),
-                beuiEaseOut,
-              ),
-              delay: done ? Duration.zero : const Duration(milliseconds: 120),
-              reduce: reduce,
-              builder: (context, opacity) => Opacity(
-                opacity: opacity,
-                child: content(colors.foreground, _percent),
-              ),
+        // Clipped to the pill, as the source's overflow-hidden is, so the copy
+        // folds away inside it.
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: MicroTween(
+            target: done ? 0 : 1,
+            motion: const CurvedMotion(
+              Duration(milliseconds: 160),
+              beuiEaseOut,
             ),
-            // The fill, clipped to the progress, with the white copy on it.
-            MicroTween(
-              target: _fillVisible ? 1 : 0,
-              motion: _fillVisible ? _fillOn : _fillDrain,
-              reduce: reduce,
-              builder: (context, fillLevel) => Opacity(
-                opacity: fillLevel,
-                child: MicroTween(
-                  restartKey: _run,
-                  from: 0,
-                  target: _demo ? 1 : _target,
-                  motion: _demo ? _demoFill : beuiSpringGlide,
+            delay: done ? Duration.zero : const Duration(milliseconds: 120),
+            reduce: reduce,
+            // One fade for both copies: the ink under the fill and the white
+            // copy on it. Upstream fades the two together.
+            builder: (context, fade) => Stack(
+              alignment: Alignment.center,
+              children: [
+                // The content in ink, under the fill.
+                Opacity(
+                  opacity: fade,
+                  child: content(colors.foreground, _percent),
+                ),
+                // The fill, clipped to the progress, with the white copy on it.
+                MicroTween(
+                  target: _fillVisible ? 1 : 0,
+                  motion: _fillVisible ? _fillOn : _fillDrain,
                   reduce: reduce,
-                  builder: (context, progress) {
-                    final p = progress.clamp(0.0, 1.0);
-                    final shown = _demo ? (p * 100).round() : _percent;
-                    return ClipRect(
-                      clipper: _FillClipper(p),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(color: colors.primary),
-                        child: Stack(
-                          children: [
-                            if (!reduce)
-                              Positioned.fill(
-                                child: Opacity(
-                                  opacity: downloading ? 1 : 0,
-                                  child: AnimatedBuilder(
-                                    animation: _stripes,
-                                    builder: (context, _) => CustomPaint(
-                                      painter: _StripePainter(
-                                        offset: _stripes.value * _stripe,
-                                        color: colors.primaryForeground,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            // The bright leading edge rides the front of the fill.
-                            Positioned.fill(
-                              child: LayoutBuilder(
-                                builder: (context, box) => Stack(
-                                  children: [
-                                    Positioned(
-                                      left: p * box.maxWidth - 40,
-                                      top: 0,
-                                      bottom: 0,
-                                      width: 40,
-                                      child: Opacity(
-                                        opacity: downloading ? 1 : 0,
-                                        child: DecoratedBox(
-                                          decoration: const BoxDecoration(
-                                            gradient: LinearGradient(
-                                              colors: [
-                                                Color(0x00FFFFFF),
-                                                Color(0x4DFFFFFF),
-                                              ],
-                                            ),
+                  builder: (context, fillLevel) => Opacity(
+                    opacity: fillLevel,
+                    child: MicroTween(
+                      restartKey: _run,
+                      from: 0,
+                      target: _demo ? 1 : _target,
+                      motion: _demo ? _demoFill : beuiSpringGlide,
+                      reduce: reduce,
+                      builder: (context, progress) {
+                        final p = progress.clamp(0.0, 1.0);
+                        final shown = _demo ? (p * 100).round() : _percent;
+                        return ClipRect(
+                          clipper: _FillClipper(p),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: colors.primary),
+                            child: Stack(
+                              children: [
+                                if (!reduce)
+                                  Positioned.fill(
+                                    child: Opacity(
+                                      opacity: downloading ? 1 : 0,
+                                      child: AnimatedBuilder(
+                                        animation: _stripes,
+                                        builder: (context, _) => CustomPaint(
+                                          painter: _StripePainter(
+                                            offset: _stripes.value * _stripe,
+                                            color: colors.primaryForeground,
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ],
+                                  ),
+                                // The bright leading edge rides the front of the fill.
+                                Positioned.fill(
+                                  child: LayoutBuilder(
+                                    builder: (context, box) => Stack(
+                                      children: [
+                                        Positioned(
+                                          left: p * box.maxWidth - 40,
+                                          top: 0,
+                                          bottom: 0,
+                                          width: 40,
+                                          child: Opacity(
+                                            opacity: downloading ? 1 : 0,
+                                            child: DecoratedBox(
+                                              decoration: const BoxDecoration(
+                                                gradient: LinearGradient(
+                                                  colors: [
+                                                    Color(0x00FFFFFF),
+                                                    Color(0x4DFFFFFF),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                Center(
+                                  child: Opacity(
+                                    opacity: fade,
+                                    child: content(
+                                      colors.primaryForeground,
+                                      shown,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            Center(
-                              child: content(colors.primaryForeground, shown),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            // The badge's check, popping in once the pill has folded.
-            MicroTween(
-              target: done ? 1 : 0,
-              motion: done ? _checkPop : microExit,
-              delay: done ? const Duration(milliseconds: 180) : Duration.zero,
-              reduce: reduce,
-              builder: (context, pop) => Opacity(
-                opacity: pop.clamp(0.0, 1.0),
-                child: Transform.scale(
-                  scale: reduce ? 1 : 0.4 + 0.6 * pop,
-                  child: MicroTween(
-                    target: done ? 1 : 0,
-                    motion: _checkDraw,
-                    delay: done
-                        ? const Duration(milliseconds: 220)
-                        : Duration.zero,
-                    reduce: reduce,
-                    builder: (context, draw) => MicroGlyph(
-                      strokes: [microCheckPoints],
-                      strokeColor: colors.primaryForeground,
-                      strokeWidth: 2.75,
-                      progress: draw,
-                      size: 20,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
-              ),
+                // The badge's check, popping in once the pill has folded.
+                MicroTween(
+                  target: done ? 1 : 0,
+                  motion: done ? _checkPop : microExit,
+                  delay: done
+                      ? const Duration(milliseconds: 180)
+                      : Duration.zero,
+                  reduce: reduce,
+                  builder: (context, pop) => Opacity(
+                    opacity: pop.clamp(0.0, 1.0),
+                    child: Transform.scale(
+                      scale: reduce ? 1 : 0.4 + 0.6 * pop,
+                      child: MicroTween(
+                        target: done ? 1 : 0,
+                        motion: _checkDraw,
+                        delay: done
+                            ? const Duration(milliseconds: 220)
+                            : Duration.zero,
+                        reduce: reduce,
+                        builder: (context, draw) => MicroGlyph(
+                          paths: [microCheck],
+                          strokeColor: colors.primaryForeground,
+                          strokeWidth: 2.75,
+                          progress: [draw],
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

@@ -161,15 +161,20 @@ class _BeuiAddToCartState extends State<BeuiAddToCart> {
                 pressScale: 1,
                 borderRadius: BorderRadius.circular(999),
                 onActivate: () => _change(1),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(LucideIcons.shopping_bag, size: 16, color: ink),
-                      const SizedBox(width: 8),
-                      Text(t('add')),
-                    ],
+                // Centred on both axes, at the width of the label alone. The
+                // pill is 40px tall, so an uncentred row would sit at the top.
+                child: Center(
+                  widthFactor: 1,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(LucideIcons.shopping_bag, size: 16, color: ink),
+                        const SizedBox(width: 8),
+                        Text(t('add')),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -244,20 +249,12 @@ class _BeuiAddToCartState extends State<BeuiAddToCart> {
                 offset: _spread,
                 icon: MicroSwitch(
                   id: quantity == 1 ? 'trash' : 'minus',
-                  face: (glyph) {
-                    final g = glyph.clamp(0.0, 1.0);
-                    return Opacity(
-                      opacity: g,
-                      child: Transform.translate(
-                        offset: Offset(0, reduce ? 0 : 6 * (1 - g)),
-                        child: Icon(
-                          quantity == 1 ? LucideIcons.trash : LucideIcons.minus,
-                          size: 16,
-                          color: ink,
-                        ),
-                      ),
-                    );
-                  },
+                  // The new glyph rises into place from below. The old one leaves
+                  // upward: source `initial: { y: 6 }`, `exit: { y: -6 }`.
+                  face: (glyph) =>
+                      _glyphStep(glyph, reduce ? 0 : 6, ink, quantity),
+                  leave: (glyph) =>
+                      _glyphStep(glyph, reduce ? 0 : -6, ink, quantity),
                 ),
               ),
               Opacity(
@@ -329,4 +326,21 @@ class _BeuiAddToCartState extends State<BeuiAddToCart> {
       child: pill,
     );
   }
+}
+
+/// The minus or trash glyph at [progress]. [dy] is the offset at progress 0:
+/// positive enters from below, negative leaves upward.
+Widget _glyphStep(double progress, double dy, Color ink, int quantity) {
+  final g = progress.clamp(0.0, 1.0);
+  return Opacity(
+    opacity: g,
+    child: Transform.translate(
+      offset: Offset(0, dy * (1 - g)),
+      child: Icon(
+        quantity == 1 ? LucideIcons.trash : LucideIcons.minus,
+        size: 16,
+        color: ink,
+      ),
+    ),
+  );
 }
