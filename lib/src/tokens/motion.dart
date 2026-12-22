@@ -36,6 +36,14 @@ const beuiSpringPress = SpringMotion(
   SpringDescription(mass: 0.6, stiffness: 500, damping: 30),
 );
 
+/// Playful pops: badges, checkmarks and counts that land with a small
+/// overshoot (source `SPRING_BOUNCE`).
+///
+/// stiffness 480 · damping 24 · mass 0.7.
+const beuiSpringBounce = SpringMotion(
+  SpringDescription(mass: 0.7, stiffness: 480, damping: 24),
+);
+
 /// Content swaps — label/icon slots trading places (source `SPRING_SWAP`).
 ///
 /// stiffness 460 · damping 30 · mass 0.55.
@@ -86,6 +94,16 @@ const beuiSpringGlide = SpringMotion(
   SpringDescription(mass: 0.5, stiffness: 700, damping: 50),
 );
 
+/// Shared-surface morphs: a trigger growing into its panel and back on one
+/// weighted spring, so both directions travel the same path (source
+/// `SPRING_MORPH`, `duration: 0.5, bounce: 0.22`).
+///
+/// Framer resolves that pair to a damping ratio of 0.78 at 18.277 rad/s:
+/// stiffness 334.05 · damping 28.512 · mass 1.
+const beuiSpringMorph = SpringMotion(
+  SpringDescription(mass: 1, stiffness: 334.05, damping: 28.512),
+);
+
 // ---------------------------------------------------------------------------
 // Easing curves → Cubic, for use inside motor.CurvedMotion(duration, curve).
 //
@@ -103,6 +121,10 @@ const beuiSpringGlide = SpringMotion(
 /// cubic as `EASE_OUT`, so it maps here too — there is deliberately no separate
 /// `beuiEaseOutCss` constant.
 const beuiEaseOut = Cubic(0.16, 1, 0.3, 1);
+
+/// Accelerating curve for things that fall, `cubic-bezier(0.55, 0, 1, 0.45)`
+/// (source `EASE_IN`). Not for UI entrances.
+const beuiEaseIn = Cubic(0.55, 0, 1, 0.45);
 
 /// Symmetric ease-in-out, `cubic-bezier(0.77, 0, 0.175, 1)` (source
 /// `EASE_IN_OUT`).

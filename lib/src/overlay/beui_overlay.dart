@@ -215,6 +215,13 @@ class _BeuiOverlayState extends State<BeuiOverlay>
 
   void _dismiss() => widget.onDismiss?.call();
 
+  /// Esc arriving through the focus tree. An overlay opened on top of this one
+  /// owns the key, even though focus may still sit in here.
+  void _dismissFromFocus() {
+    if (_escapeStack.isNotEmpty && _escapeStack.last != this) return;
+    _dismiss();
+  }
+
   // ---------------------------------------------------------------------
   // Esc without a focus trap
   //
@@ -232,11 +239,12 @@ class _BeuiOverlayState extends State<BeuiOverlay>
   // focus-trapping overlays (a modal's descendants must still be able to
   // handle Esc first). Two rules keep the two paths from fighting:
   //
-  //  1. Only overlays that cannot use the focus path register here
-  //     (`trapFocus: false`), and only when there is something to dismiss.
-  //  2. If focus *has* landed inside this overlay anyway — the roving-focus
-  //     menus do exactly this — the focus path will fire, so the global
-  //     handler stands down rather than dismissing twice.
+  //  1. Every open overlay with something to dismiss registers here, trapping
+  //     or not, and only the topmost answers. `HardwareKeyboard` runs its
+  //     handlers *and* the focus tree for one event, so without the shared
+  //     stack a menu inside a modal would close both (source `lib/layers.ts`).
+  //  2. If focus sits inside the topmost overlay, the focus path will fire, so
+  //     the global handler stands down rather than dismissing twice.
   //
   // The registry is a stack, so with several dismissible surfaces open only
   // the topmost (most recently opened) closes — the behaviour a user expects
@@ -256,11 +264,8 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     return true;
   }
 
-  /// True when this overlay cannot rely on the focus tree for Esc.
-  bool get _needsGlobalEscape => !widget.trapFocus && widget.onDismiss != null;
-
   void _syncEscapeRegistration() {
-    if (widget.open && _needsGlobalEscape) {
+    if (widget.open && widget.onDismiss != null) {
       if (_escapeStack.contains(this)) return;
       _escapeStack.add(this);
       if (!_escapeHandlerInstalled) {
@@ -343,7 +348,9 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     }
 
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _dismiss},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _dismissFromFocus,
+      },
       child: Focus(
         focusNode: _overlayFocus,
         canRequestFocus: widget.trapFocus,

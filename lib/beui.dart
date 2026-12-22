@@ -14,6 +14,13 @@ export 'src/tokens/motion.dart';
 // Default Lucide icon set (consumer-facing transitive dependency — see README).
 export 'src/tokens/icons.dart';
 
+// Interface sounds and translations.
+export 'src/sound/sound_engine.dart';
+export 'src/sound/sound_output.dart' show BeuiSoundOutput, BeuiSpeakerOutput;
+export 'src/sound/sound_provider.dart';
+export 'src/sound/sounds.dart';
+export 'src/locale/beui_locale.dart';
+
 // Theme (BeuiColors ThemeExtension + typography + agent semantics).
 export 'src/theme/beui_agent_status_colors.dart';
 export 'src/theme/beui_agent_strings.dart';
@@ -214,6 +221,7 @@ export 'src/motion/theme_toggle.dart'
         BeuiThemeSwitcher,
         BeuiThemeSwitcherController,
         BeuiThemeToggle;
+export 'src/motion/text_morph.dart' show BeuiTextMorph;
 export 'src/motion/tilt_card.dart' show BeuiTiltCard;
 export 'src/motion/tooltip.dart'
     show BeuiTooltip, BeuiTooltipAlign, BeuiTooltipSide;

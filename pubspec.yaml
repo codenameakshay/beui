@@ -30,6 +30,9 @@ dependencies:
   # version the newest glyph we reference needs, and re-run `flutter analyze`
   # after any bump.
   flutter_lucide: ">=1.41.0 <1.64.0"
+  # Plays the synthesized interface sounds (lib/src/sound). Off unless a widget
+  # is given `sound: true`; replaceable through BeuiSoundOutput.instance.
+  audioplayers: ^6.8.1
   file_selector: ^1.1.0
   super_drag_and_drop: ^0.9.1
   web: ^1.1.1

@@ -128,6 +128,48 @@ void main() {
     focus.dispose();
   });
 
+  for (final focusInMenu in [false, true]) {
+    testWidgets('Esc closes only the innermost of a menu in a modal '
+        '(focus in menu: $focusInMenu)', (tester) async {
+      var modal = true, menu = true;
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => beuiTestApp(
+            BeuiOverlay(
+              open: modal,
+              onDismiss: () => setState(() => modal = false),
+              overlayBuilder: (context, animation, link) => Center(
+                child: BeuiOverlay(
+                  open: menu,
+                  barrier: false,
+                  trapFocus: false,
+                  onDismiss: () => setState(() => menu = false),
+                  overlayBuilder: (context, animation, link) =>
+                      Focus(focusNode: focus, child: const Text('menu')),
+                  child: const Text('modal'),
+                ),
+              ),
+              child: const SizedBox(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (focusInMenu) {
+        focus.requestFocus();
+        await tester.pump();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect((modal, menu), (true, false));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(modal, isFalse);
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('mounts on open, unmounts after close', (tester) async {
     await tester.pumpWidget(const _Host());
     expect(find.byKey(_panel), findsNothing);
