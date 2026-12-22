@@ -34,6 +34,7 @@ class BeuiCrash extends StatefulWidget {
   /// Creates a plane crash game.
   const BeuiCrash({
     this.autoCashOut,
+    this.controlled,
     this.defaultAutoCashOut,
     this.onAutoCashOutChange,
     this.getCrashPoint,
@@ -52,9 +53,13 @@ class BeuiCrash extends StatefulWidget {
     super.key,
   });
 
-  /// The Auto cash-out target (controlled), or null. A null value leaves the
-  /// game uncontrolled, so the internal target applies.
+  /// The Auto cash-out target, or null for off. Used when [controlled].
   final double? autoCashOut;
+
+  /// Whether [autoCashOut] controls the target. Defaults to true when
+  /// [autoCashOut] is not null. Pass true to make null mean "no target" rather
+  /// than "uncontrolled".
+  final bool? controlled;
 
   /// The initial auto target when uncontrolled. Null is off.
   final double? defaultAutoCashOut;
@@ -119,6 +124,9 @@ class _BeuiCrashState extends State<BeuiCrash> {
     _internalAuto = widget.defaultAutoCashOut;
   }
 
+  /// Whether the Auto target is controlled by the parent.
+  bool get _controlled => widget.controlled ?? widget.autoCashOut != null;
+
   @override
   Widget build(BuildContext context) {
     final label =
@@ -139,9 +147,9 @@ class _BeuiCrashState extends State<BeuiCrash> {
       semanticLabel: label,
       labels: widget.labels,
       live: widget.live,
-      autoCashOut: widget.autoCashOut ?? _internalAuto,
+      autoCashOut: _controlled ? widget.autoCashOut : _internalAuto,
       onAutoChanged: (value) {
-        if (widget.autoCashOut == null) setState(() => _internalAuto = value);
+        if (!_controlled) setState(() => _internalAuto = value);
         widget.onAutoCashOutChange?.call(value);
       },
       onStart: widget.onStart,
@@ -175,7 +183,7 @@ class _PlanePainter extends CustomPainter {
     final cashed = _c.cashed;
     final crashed = _c.isCrashed;
     final crashAt = _c.multiplier;
-    final m = crashGrowthAt(t);
+    final m = beuiCrashGrowthAt(t);
     final xMax = math.max(_xMin, t / _headX);
     final yMax = math.max(_yMin, 1 + (m - 1) / _headY);
     final plotW = _w - _padLeft - _padRight;
@@ -196,7 +204,7 @@ class _PlanePainter extends CustomPainter {
       for (var i = 0; i <= 48; i++) {
         final s = from + ((to - from) * i) / 48;
         final px = x(s);
-        final py = y(crashGrowthAt(s));
+        final py = y(beuiCrashGrowthAt(s));
         if (i == 0) {
           p.moveTo(px, py);
         } else {
@@ -206,7 +214,7 @@ class _PlanePainter extends CustomPainter {
       return p;
     }
 
-    final cashT = cashed == null ? null : crashTimeAt(cashed);
+    final cashT = cashed == null ? null : beuiCrashTimeAt(cashed);
     final flown = cashT == null ? t : math.min(t, cashT);
     final line = path(0, flown);
 
@@ -237,7 +245,7 @@ class _PlanePainter extends CustomPainter {
     // Axes and labels.
     final labelSize = 10 / scale;
     final muteStroke = Paint()..strokeWidth = 1;
-    final yStep = niceAtLeast((yMax - 1) / 4);
+    final yStep = beuiCrashNiceAtLeast((yMax - 1) / 4);
     final yTicks = <double>[1];
     for (var k = (1 / yStep + 1e-9).ceil(); k * yStep <= yMax + 1e-9; k++) {
       if (k * yStep - 1 >= yStep * 0.5) {
@@ -255,14 +263,14 @@ class _PlanePainter extends CustomPainter {
       );
       _label(
         canvas,
-        casinoFormatShort(value),
+        beuiCasinoFormatShort(value),
         Offset(_w - 2, y(value)),
         labelSize,
         muted,
         TextAlign.right,
       );
     }
-    final xStep = niceAtLeast(xMax / 4);
+    final xStep = beuiCrashNiceAtLeast(xMax / 4);
     final xCount = (xMax / xStep + 1e-9).floor();
     for (var i = 1; i <= xCount; i++) {
       final value = i * xStep;
@@ -300,7 +308,7 @@ class _PlanePainter extends CustomPainter {
       }
       _label(
         canvas,
-        look.text('autoMark', {'multiplier': casinoFormatShort(target)}) +
+        look.text('autoMark', {'multiplier': beuiCasinoFormatShort(target)}) +
             (above ? ' ↑' : ''),
         Offset(_w - _padRight - 4, above ? _padTop + 4 : ty - 6),
         labelSize,
@@ -443,7 +451,7 @@ class _PlanePainter extends CustomPainter {
     canvas.restore();
   }
 
-  double get crashT => crashTimeAt(_c.multiplier);
+  double get crashT => beuiCrashTimeAt(_c.multiplier);
 
   void _label(
     Canvas canvas,
@@ -613,7 +621,7 @@ Color _primaryTint(BeuiCrashStageLook look, double alpha) =>
 
 /// A tick step of 1, 2 or 5 times a power of ten, at least [min]. Float noise
 /// is dropped, so steps add up cleanly.
-double niceAtLeast(double min) {
+double beuiCrashNiceAtLeast(double min) {
   final power = math.pow(10, (math.log(min) / math.ln10).floor()).toDouble();
   for (final unit in const [1, 2, 5, 10]) {
     if (unit * power >= min) {
@@ -677,7 +685,7 @@ class _MiniPainter extends CustomPainter {
       miniature.crash,
       math.max(miniature.target ?? 1, 1.01),
     );
-    final end = crashTimeAt(top);
+    final end = beuiCrashTimeAt(top);
     double x(double s) => 4 + (s / end) * (size.width - 8);
     double y(double v) =>
         size.height - 4 - ((v - 1) / (top - 1)) * (size.height - 8);
@@ -686,18 +694,18 @@ class _MiniPainter extends CustomPainter {
       for (var i = 0; i <= 24; i++) {
         final s = from + ((to - from) * i) / 24;
         if (i == 0) {
-          p.moveTo(x(s), y(crashGrowthAt(s)));
+          p.moveTo(x(s), y(beuiCrashGrowthAt(s)));
         } else {
-          p.lineTo(x(s), y(crashGrowthAt(s)));
+          p.lineTo(x(s), y(beuiCrashGrowthAt(s)));
         }
       }
       return p;
     }
 
-    final crashT = crashTimeAt(miniature.crash);
+    final crashT = beuiCrashTimeAt(miniature.crash);
     final cashT = miniature.cashed == null
         ? null
-        : crashTimeAt(miniature.cashed!);
+        : beuiCrashTimeAt(miniature.cashed!);
     canvas.drawLine(
       Offset(4, size.height - 4),
       Offset(size.width - 4, size.height - 4),

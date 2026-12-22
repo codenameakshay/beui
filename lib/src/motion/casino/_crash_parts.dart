@@ -13,13 +13,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/semantics.dart';
+
 import 'package:flutter/services.dart';
 import '../../locale/beui_locale.dart';
 import '../../sound/sound_engine.dart';
 import '../../sound/sound_provider.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
+import '../_announcer.dart';
 import '../_svg_path.dart';
 import '_game_parts.dart';
 import '_game_sounds.dart';
@@ -179,7 +180,7 @@ class BeuiCrashMiniature {
 
 /// Announces one round event to assistive tech.
 String _announcementText(BeuiTranslator text, BeuiCrashAnnouncement a) {
-  final m = a.value == null ? '' : casinoFormatMultiplier(a.value!);
+  final m = a.value == null ? '' : beuiCasinoFormatMultiplier(a.value!);
   switch (a.kind) {
     case BeuiCrashAnnouncementKind.started:
       return text('announceStarted');
@@ -192,7 +193,7 @@ String _announcementText(BeuiTranslator text, BeuiCrashAnnouncement a) {
     case BeuiCrashAnnouncementKind.cashedOut:
       return text('announceCashedOut', {'multiplier': m});
     case BeuiCrashAnnouncementKind.milestone:
-      return casinoFormatShort(a.value!);
+      return beuiCasinoFormatShort(a.value!);
     case BeuiCrashAnnouncementKind.crashed:
       return text('announceCrashed', {'multiplier': m});
     case BeuiCrashAnnouncementKind.lost:
@@ -290,11 +291,11 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   Timer? _ticketTimer;
   int? _openRound;
   int _announced = 0;
+  String _announcement = '';
   bool _tickerRunning = false;
   BeuiCrashPhase _lastPhase = BeuiCrashPhase.idle;
   double? _lastCashed;
   BeuiCrashStageLook? _lookCache;
-  double? _lastAuto;
   late void Function() _unsubscribe;
 
   @override
@@ -302,7 +303,6 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
     super.initState();
     _ticker = createTicker(_onTick);
     _ticketIn = AnimationController.unbounded(vsync: this);
-    _lastAuto = widget.autoCashOut;
     controller = _buildController();
     _unsubscribe = controller.addListener(_onRoundChanged);
   }
@@ -318,9 +318,8 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
       onCashOut: (multiplier) => widget.onCashOut?.call(multiplier),
       onCrash: (crash, cashed) => widget.onCrash?.call(crash, cashed),
       onMilestone: (count) {
-        if (mounted) _play(casinoGemSound(count));
+        if (mounted) _play(beuiCasinoGemSound(count));
       },
-      onAutoCashOutChange: (value) => widget.onAutoChanged(value),
       onError: (error, stack) => FlutterError.reportError(
         FlutterErrorDetails(exception: error, stack: stack),
       ),
@@ -336,11 +335,8 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   @override
   void didUpdateWidget(covariant BeuiCrashShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // A controlled auto target follows the prop between rounds.
-    if (widget.autoCashOut != _lastAuto && !controller.isFlying) {
-      _lastAuto = widget.autoCashOut;
-      controller.setAutoCashOut(widget.autoCashOut);
-    }
+    // The target follows the parent's value; it applies from the next round.
+    controller.syncAutoCashOut(widget.autoCashOut);
     if (widget.reveal != oldWidget.reveal) {
       controller.reveal = widget.reveal;
     }
@@ -438,14 +434,9 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
     final fresh = all.sublist(_announced);
     _announced = all.length;
     setState(() {});
-    if (fresh.isNotEmpty && mounted) {
+    if (fresh.isNotEmpty) {
       final text = _text;
-      final message = fresh.map((a) => _announcementText(text, a)).join(' ');
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        message,
-        Directionality.of(context),
-      );
+      _announcement = fresh.map((a) => _announcementText(text, a)).join(' ');
     }
   }
 
@@ -590,6 +581,9 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
                                 ),
                               ),
                             ),
+                            // Speaks each round event once, through the shared
+                            // live region (empty until the first event).
+                            BeuiAnnouncer(_announcement),
                             if (resultShown)
                               Positioned.fill(
                                 child: BeuiCrashTicket(
@@ -635,29 +629,31 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
       if (cashed != null) {
         return multiplier / cashed < 1.1
             ? text('statusCloseCall', {
-                'multiplier': casinoFormatMultiplier(multiplier),
+                'multiplier': beuiCasinoFormatMultiplier(multiplier),
               })
             : text('statusFlewOn', {
-                'multiplier': casinoFormatMultiplier(multiplier),
+                'multiplier': beuiCasinoFormatMultiplier(multiplier),
               });
       }
       final target = controller.roundAuto;
       return target != null
-          ? text('statusShort', {'target': casinoFormatShort(target)})
+          ? text('statusShort', {'target': beuiCasinoFormatShort(target)})
           : text('statusStillIn');
     }
     final shown = controller.isFlying
         ? controller.roundAuto
         : controller.autoCashOut;
     if (shown != null) {
-      return text('statusAuto', {'multiplier': casinoFormatMultiplier(shown)});
+      return text('statusAuto', {
+        'multiplier': beuiCasinoFormatMultiplier(shown),
+      });
     }
     return controller.isFlying ? text('statusFlying') : text('statusIdle');
   }
 
   /// Plays the cue for a milestone; designs call this through the controller's
   /// onMilestone so a round's sound follows its state, not the frame.
-  void playMilestone(int streak) => _play(casinoGemSound(streak));
+  void playMilestone(int streak) => _play(beuiCasinoGemSound(streak));
 
   /// Plays the cash-out arpeggio.
   void playCashOut() => _play(casinoCashOutSound);
@@ -699,7 +695,7 @@ class _Readout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lostColor = casinoJackpotText(brightness);
+    final lostColor = beuiCasinoJackpotText(brightness);
     final labelColor = state == _Eyebrow.lost
         ? lostColor
         : state == _Eyebrow.won
@@ -747,14 +743,14 @@ class _Readout extends StatelessWidget {
               final value = settled != null && crashed
                   ? settled
                   : controller.multiplier;
-              final heat = casinoHeat(controller.multiplier);
+              final heat = beuiCasinoHeat(controller.multiplier);
               final color = crashed && cashed == null
                   ? lostColor
                   : final_
                   ? colors.primary
-                  : casinoHeatText(heat, brightness, colors.foreground);
+                  : beuiCasinoHeatText(heat, brightness, colors.foreground);
               return Text(
-                casinoFormatMultiplier(value),
+                beuiCasinoFormatMultiplier(value),
                 style: TextStyle(
                   fontSize: 30 * scaleFactor,
                   fontWeight: FontWeight.w600,
@@ -848,7 +844,7 @@ class _StatusPill extends StatelessWidget {
                 Flexible(
                   child: Text(
                     text('cashedBadge', {
-                      'multiplier': casinoFormatMultiplier(cashed),
+                      'multiplier': beuiCasinoFormatMultiplier(cashed),
                     }),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -966,20 +962,24 @@ class _HistoryPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final heat = casinoHeat(value);
+    final heat = beuiCasinoHeat(value);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: casinoHeatPillFill(heat),
+        color: beuiCasinoHeatPillFill(heat),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         child: Text(
-          casinoFormatMultiplier(value),
+          beuiCasinoFormatMultiplier(value),
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w500,
-            color: casinoHeatPillText(heat, brightness, colors.mutedForeground),
+            color: beuiCasinoHeatPillText(
+              heat,
+              brightness,
+              colors.mutedForeground,
+            ),
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -1177,7 +1177,7 @@ class _TicketBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rows = <Widget>[
-      _Row(label: text('crashedAt'), value: casinoFormatMultiplier(crash)),
+      _Row(label: text('crashedAt'), value: beuiCasinoFormatMultiplier(crash)),
       _Row(
         label: text('flight'),
         value: text('seconds', {'seconds': flight.toStringAsFixed(1)}),
@@ -1185,16 +1185,16 @@ class _TicketBody extends StatelessWidget {
       if (won && fair)
         _Row(
           label: text('oddsBeaten'),
-          value: text('odds', {'odds': casinoFormatOdds(cashed!)}),
+          value: text('odds', {'odds': beuiCasinoFormatOdds(cashed!)}),
         )
       else if (won)
-        _Row(label: text('leftAt'), value: casinoFormatMultiplier(cashed!))
+        _Row(label: text('leftAt'), value: beuiCasinoFormatMultiplier(cashed!))
       else
         _Row(
           label: text('autoTarget'),
           value: roundAuto == null
               ? text('autoOff')
-              : casinoFormatShort(roundAuto!),
+              : beuiCasinoFormatShort(roundAuto!),
         ),
     ];
     return ClipPath(
@@ -1223,14 +1223,14 @@ class _TicketBody extends StatelessWidget {
                       letterSpacing: 0.6,
                       color: won
                           ? colors.primary
-                          : casinoJackpotText(brightness),
+                          : beuiCasinoJackpotText(brightness),
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     won
-                        ? casinoFormatMultiplier(cashed!)
-                        : casinoFormatMultiplier(crash),
+                        ? beuiCasinoFormatMultiplier(cashed!)
+                        : beuiCasinoFormatMultiplier(crash),
                     style: TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.w600,
@@ -1419,7 +1419,7 @@ class BeuiCrashControls extends StatelessWidget {
         label = overtaken
             ? text('crashing')
             : text('cashOut', {
-                'multiplier': casinoFormatMultiplier(controller.multiplier),
+                'multiplier': beuiCasinoFormatMultiplier(controller.multiplier),
               });
       } else {
         label = crashKnown ? text('skip') : text('waiting');
@@ -1429,6 +1429,10 @@ class BeuiCrashControls extends StatelessWidget {
     } else {
       label = text('start');
     }
+    final liveCashOut = running && cashed == null && !overtaken;
+    final spoken = liveCashOut
+        ? text('cashOut', {'multiplier': ''}).trim()
+        : label;
     final auto = controller.autoCashOut;
     final target = running ? controller.roundAuto : null;
     return SizedBox(
@@ -1477,7 +1481,30 @@ class BeuiCrashControls extends StatelessWidget {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    // The cash-out label climbs with the readout, so it is
+                    // rebuilt per frame from the same notifier, and the spoken
+                    // name stays "Cash out" rather than changing every frame.
+                    Semantics(
+                      label: spoken,
+                      excludeSemantics: true,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: frame,
+                        builder: (context, _, _) {
+                          final shown = liveCashOut
+                              ? text('cashOut', {
+                                  'multiplier': beuiCasinoFormatMultiplier(
+                                    controller.multiplier,
+                                  ),
+                                })
+                              : label;
+                          return Text(
+                            shown,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          );
+                        },
+                      ),
+                    ),
                     if (target != null)
                       Positioned(
                         left: 0,
@@ -1487,8 +1514,8 @@ class BeuiCrashControls extends StatelessWidget {
                           valueListenable: frame,
                           builder: (context, _, _) {
                             final fraction = (target > 1
-                                ? (crashLog(controller.multiplier) /
-                                          crashLog(target))
+                                ? (beuiCrashLog(controller.multiplier) /
+                                          beuiCrashLog(target))
                                       .clamp(0.0, 1.0)
                                 : 0.0);
                             return FractionallySizedBox(
@@ -1517,7 +1544,7 @@ class BeuiCrashControls extends StatelessWidget {
 
 /// The natural log of a multiplier. The auto-target progress bar fills on this
 /// scale, the one the multiplier grows on, so it moves at a steady pace.
-double crashLog(double multiplier) =>
+double beuiCrashLog(double multiplier) =>
     multiplier <= 0 ? 0 : math.log(multiplier);
 
 /// Lucide's `history` glyph, which this flutter_lucide version does not ship.
@@ -1591,6 +1618,12 @@ class _AutoMenu extends StatelessWidget {
           child: DropdownButtonHideUnderline(
             child: DropdownButton<double?>(
               isExpanded: true,
+              // The Lucide chevron, as the source's Select trigger draws it.
+              icon: Icon(
+                LucideIcons.chevron_down,
+                size: 16,
+                color: colors.mutedForeground,
+              ),
               value: auto,
               onChanged: enabled ? onChanged : null,
               style: TextStyle(
@@ -1604,7 +1637,7 @@ class _AutoMenu extends StatelessWidget {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      '${text('auto')}  ${step == null ? text('autoOff') : casinoFormatShort(step)}',
+                      '${text('auto')}  ${step == null ? text('autoOff') : beuiCasinoFormatShort(step)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1615,7 +1648,9 @@ class _AutoMenu extends StatelessWidget {
                   DropdownMenuItem<double?>(
                     value: step,
                     child: Text(
-                      step == null ? text('autoOff') : casinoFormatShort(step),
+                      step == null
+                          ? text('autoOff')
+                          : beuiCasinoFormatShort(step),
                     ),
                   ),
               ],

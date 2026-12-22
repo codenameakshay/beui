@@ -10,11 +10,11 @@ import 'package:flutter/material.dart';
 const Duration casinoPressGuard = Duration(milliseconds: 400);
 
 /// Status lines and markers swap on a spring with no bounce: 0.3s at bounce 0.
-final SpringDescription casinoSwapSpring = casinoSpringFor(0.3, 0);
+final SpringDescription casinoSwapSpring = beuiCasinoSpringFor(0.3, 0);
 
 /// A milestone or a win swells the readout and lets it settle with a little
 /// give: a 0.35s spring at bounce 0.3.
-final SpringDescription casinoPulseSpring = casinoSpringFor(0.35, 0.3);
+final SpringDescription casinoPulseSpring = beuiCasinoSpringFor(0.35, 0.3);
 
 /// Exits are shorter than entrances.
 const Duration casinoExitDuration = Duration(milliseconds: 120);
@@ -25,7 +25,7 @@ const Duration casinoShakeDuration = Duration(milliseconds: 300);
 /// Mass 1 spring for a duration (seconds) and bounce, the way the source's
 /// `spring({ duration, bounce })` maps them: stiffness from the period, and
 /// damping ratio of `1 - bounce`.
-SpringDescription casinoSpringFor(double duration, double bounce) {
+SpringDescription beuiCasinoSpringFor(double duration, double bounce) {
   final omega = 2 * 3.141592653589793 / duration;
   final stiffness = omega * omega;
   return SpringDescription(
@@ -49,7 +49,7 @@ enum BeuiCasinoHeat {
 
 /// The heat of a multiplier. Readouts, history and tiles colour by it, so
 /// size reads without the digits.
-BeuiCasinoHeat casinoHeat(double multiplier) {
+BeuiCasinoHeat beuiCasinoHeat(double multiplier) {
   if (multiplier >= 10) return BeuiCasinoHeat.hot;
   if (multiplier >= 2) return BeuiCasinoHeat.warm;
   return BeuiCasinoHeat.cool;
@@ -65,7 +65,7 @@ const Color _rose700 = Color(0xFFBE123C);
 /// Readout colour per heat, on light or dark surfaces. Cool keeps the theme's
 /// foreground, passed in as [foreground]: near-black primary is too close to
 /// neutral to read as a tier, so the tiers use green and amber.
-Color casinoHeatText(
+Color beuiCasinoHeatText(
   BeuiCasinoHeat heat,
   Brightness brightness,
   Color foreground,
@@ -82,7 +82,7 @@ Color casinoHeatText(
 }
 
 /// Pill tint per heat, for the recent-rounds strip.
-Color casinoHeatPillFill(BeuiCasinoHeat heat) {
+Color beuiCasinoHeatPillFill(BeuiCasinoHeat heat) {
   switch (heat) {
     case BeuiCasinoHeat.cool:
       return const Color(0x0D000000);
@@ -94,7 +94,7 @@ Color casinoHeatPillFill(BeuiCasinoHeat heat) {
 }
 
 /// Pill text per heat, on light or dark surfaces.
-Color casinoHeatPillText(
+Color beuiCasinoHeatPillText(
   BeuiCasinoHeat heat,
   Brightness brightness,
   Color muted,
@@ -111,7 +111,7 @@ Color casinoHeatPillText(
 }
 
 /// The jackpot tier, for games that mark 100× and up.
-Color casinoJackpotText(Brightness brightness) =>
+Color beuiCasinoJackpotText(Brightness brightness) =>
     brightness == Brightness.dark ? _rose400 : _rose700;
 
 /// The jackpot tint behind a jackpot pill.
@@ -119,7 +119,8 @@ const Color casinoJackpotFill = Color(0x26F43F5E);
 
 /// Floors to two decimals, the precision every game settles at. The 1e-9
 /// keeps 2.3 from flooring to 2.29.
-double floor2(double value) => (value * 100 + 1e-9).floorToDouble() / 100;
+double beuiCasinoFloor2(double value) =>
+    (value * 100 + 1e-9).floorToDouble() / 100;
 
 /// Truncates to one decimal, the way the compact format does: 10.96 is 10.9,
 /// never 11. The 1e-9 keeps float noise from dropping a tenth.
@@ -161,7 +162,7 @@ String _formatLarge(double multiplier) {
 
 /// A multiplier's number without the sign: 2.50, or shortened when large
 /// (12.5K, 1.4e20).
-String casinoFormatOdds(double multiplier) {
+String beuiCasinoFormatOdds(double multiplier) {
   return multiplier < 10000
       ? multiplier.toStringAsFixed(2)
       : _formatLarge(multiplier);
@@ -169,11 +170,11 @@ String casinoFormatOdds(double multiplier) {
 
 /// A multiplier as the games show it: 2.50×, or shortened when large
 /// (12.5K×, 1.4e20×).
-String casinoFormatMultiplier(double multiplier) =>
-    '${casinoFormatOdds(multiplier)}×';
+String beuiCasinoFormatMultiplier(double multiplier) =>
+    '${beuiCasinoFormatOdds(multiplier)}×';
 
 /// Scale and menu labels: 1.5×, 2×, 1.2K×.
-String casinoFormatShort(double multiplier) {
+String beuiCasinoFormatShort(double multiplier) {
   if (multiplier < 1000) {
     final fixed = multiplier.toStringAsFixed(2);
     final trimmed = fixed.replaceFirst(RegExp(r'\.?0+$'), '');
