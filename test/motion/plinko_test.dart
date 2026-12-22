@@ -7,7 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 Widget _app(Widget child, {bool reducedMotion = false}) => MaterialApp(
   theme: ThemeData(extensions: [BeuiColors.dark()]),
   home: MediaQuery(
-    data: MediaQueryData(disableAnimations: reducedMotion),
+    // A real size: the tooltip caps its width at the screen width less 16px.
+    data: MediaQueryData(
+      size: const Size(800, 600),
+      disableAnimations: reducedMotion,
+    ),
     child: Scaffold(
       body: SingleChildScrollView(child: Center(child: child)),
     ),

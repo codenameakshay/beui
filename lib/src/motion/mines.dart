@@ -6,13 +6,16 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
 import 'action_swap.dart';
 import 'adaptive_stepper.dart';
 import 'button/base.dart';
+import 'casino/_game_parts.dart';
 import 'mines_round.dart';
 import 'number_ticker.dart';
 import 'tooltip.dart';
@@ -119,6 +122,43 @@ class _SourceCubic extends Curve {
   }
 }
 
+/// English defaults for Mines. Override per instance with `labels`.
+const BeuiMessages beuiMinesMessages = {
+  'label': 'Mines',
+  'mineCount': 'Mine count',
+  'mineOne': '{count} mine',
+  'mineMany': '{count} mines',
+  'multiplier': 'Multiplier',
+  'multiplierLost': 'Multiplier lost',
+  'oddsNext': '{percent}% safe · next {multiplier}',
+  'oddsFirst': 'First pick {percent}% safe',
+  'tiles': 'Tiles',
+  'tile': 'Row {row}, column {column}, {state}',
+  'tileHidden': 'hidden',
+  'tileGemNotPicked': 'gem, not picked',
+  'tileMineNotPicked': 'mine, not picked',
+  'tileGemPicked': 'gem, pick {pick}',
+  'tileMineHit': 'mine, hit',
+  'start': 'Start',
+  'cashOut': 'Cash out {multiplier}',
+  'playAgain': 'Play again',
+  'sound': 'Sound',
+  'roundStarted': 'Round started with {mines}.',
+  'gemFound': 'Gem. {multiplier}.',
+  'mineFound': 'Mine. The round is over.',
+  'cashedOutAt': 'Cashed out at {multiplier}.',
+  'hideResult': 'Hide result and show the board',
+  'roundResult': 'Round result',
+  'cashedOut': 'Cashed out',
+  'mineHit': 'Mine hit',
+  'gems': 'Gems',
+  'gemsOf': '{gems} of {total}',
+  'mines': 'Mines',
+  'oddsBeaten': 'Odds beaten',
+  'oddsBeatenValue': '1 in {odds}',
+  'lostOnPick': 'Lost on pick',
+};
+
 /// A Mines board. Find gems to raise the multiplier, then cash out before a
 /// mine ends the round.
 class BeuiMines extends StatefulWidget {
@@ -134,7 +174,9 @@ class BeuiMines extends StatefulWidget {
     this.defaultSound = false,
     this.onSoundChange,
     this.showResult = true,
-    this.semanticLabel = 'Mines',
+    this.semanticLabel,
+    this.labels,
+    this.random,
     super.key,
   });
 
@@ -170,8 +212,16 @@ class BeuiMines extends StatefulWidget {
   /// Whether to show the round ticket after its reveal sequence.
   final bool showResult;
 
-  /// Accessible name for the game.
-  final String semanticLabel;
+  /// Accessible name for the game. Defaults to the translated "Mines" label.
+  final String? semanticLabel;
+
+  /// Overrides the built-in English text for this instance. Keys are the
+  /// names in the mines messages; unset keys keep their default.
+  final BeuiMessages? labels;
+
+  /// Random source for placing mines when a round starts. Defaults to a fresh
+  /// [Random]; pass a seeded one for a repeatable board.
+  final Random? random;
 
   @override
   State<BeuiMines> createState() => _BeuiMinesState();
@@ -198,6 +248,28 @@ class _BeuiMinesState extends State<BeuiMines> {
 
   int get _size => math.max(2, widget.size).toInt();
   int get _tiles => _size * _size;
+  BeuiTranslator get _t =>
+      BeuiTranslator.of(context, 'mines', beuiMinesMessages, widget.labels);
+
+  String _mineCount(BeuiTranslator t, int count) =>
+      t(count == 1 ? 'mineOne' : 'mineMany', {'count': count});
+
+  /// Runs a consumer callback. A throw is reported and the game carries on.
+  void _report(VoidCallback callback) {
+    try {
+      callback();
+    } catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'beui',
+          context: ErrorDescription('while calling a Mines callback'),
+        ),
+      );
+    }
+  }
+
   int get _chosenMines =>
       (widget.mines ?? _internalMines).clamp(1, _tiles - 1).toInt();
   bool get _soundOn => widget.sound ?? _internalSound;
@@ -314,20 +386,20 @@ class _BeuiMinesState extends State<BeuiMines> {
     setState(() {
       if (widget.mines == null) _internalMines = count;
     });
-    widget.onMinesChange?.call(count);
+    _report(() => widget.onMinesChange?.call(count));
   }
 
   void _start() {
     _cancelTimers();
     _startWaveTiles.clear();
+    final t = _t;
     setState(() {
       _round = MinesRound(size: _size, mineCount: _chosenMines)
-        ..start(Random());
+        ..start(widget.random ?? Random());
       _closingReveals.clear();
       _celebrating.clear();
       _resultOpen = false;
-      _announcement =
-          'Round started with $_chosenMines ${_chosenMines == 1 ? 'mine' : 'mines'}.';
+      _announcement = t('roundStarted', {'mines': _mineCount(t, _chosenMines)});
       _roundSerial++;
     });
     if (!MediaQuery.disableAnimationsOf(context)) {
@@ -343,39 +415,67 @@ class _BeuiMinesState extends State<BeuiMines> {
   void _pick(int tile) {
     final reveal = _round.reveal(tile);
     if (reveal == null) return;
+    final t = _t;
     setState(() {
       _announcement = reveal.result == BeuiMinesTile.mine
-          ? 'Mine. The round is over.'
+          ? t('mineFound')
           : reveal.completedRound
-          ? 'Cashed out at ${beuiFormatMinesMultiplier(reveal.multiplier)}.'
-          : 'Gem. ${beuiFormatMinesMultiplier(reveal.multiplier)}.';
+          ? t('cashedOutAt', {
+              'multiplier': beuiFormatMinesMultiplier(reveal.multiplier),
+            })
+          : t('gemFound', {
+              'multiplier': beuiFormatMinesMultiplier(reveal.multiplier),
+            });
       if (reveal.result == BeuiMinesTile.mine) _shakeSerial++;
     });
     if (reveal.result == BeuiMinesTile.mine) {
       _finishRound(cashed: false);
-      widget.onReveal?.call(reveal.tile, reveal.result, reveal.multiplier);
+      _report(
+        () => widget.onReveal?.call(
+          reveal.tile,
+          reveal.result,
+          reveal.multiplier,
+        ),
+      );
     } else if (reveal.completedRound) {
       final payout = MinesCashOut(
         multiplier: reveal.multiplier,
         gems: reveal.gems,
       );
       _finishRound(cashed: true);
-      widget.onReveal?.call(reveal.tile, reveal.result, reveal.multiplier);
-      widget.onCashOut?.call(payout.multiplier, payout.gems);
+      _report(
+        () => widget.onReveal?.call(
+          reveal.tile,
+          reveal.result,
+          reveal.multiplier,
+        ),
+      );
+      // A reveal callback may unmount the game; the payout is then dropped.
+      if (mounted) {
+        _report(() => widget.onCashOut?.call(payout.multiplier, payout.gems));
+      }
     } else {
-      widget.onReveal?.call(reveal.tile, reveal.result, reveal.multiplier);
+      _report(
+        () => widget.onReveal?.call(
+          reveal.tile,
+          reveal.result,
+          reveal.multiplier,
+        ),
+      );
     }
   }
 
   void _cashOut() {
     final payout = _round.cashOut();
     if (payout == null) return;
+    final t = _t;
     setState(() {
-      _announcement =
-          'Cashed out at ${beuiFormatMinesMultiplier(payout.multiplier)}.';
+      _announcement = t('cashedOutAt', {
+        'multiplier': beuiFormatMinesMultiplier(payout.multiplier),
+      });
     });
     _finishRound(cashed: true);
-    widget.onCashOut?.call(payout.multiplier, payout.gems);
+    _report(() => widget.onCashOut?.call(payout.multiplier, payout.gems));
   }
 
   void _finishRound({required bool cashed}) {
@@ -457,7 +557,7 @@ class _BeuiMinesState extends State<BeuiMines> {
     setState(() {
       if (widget.sound == null) _internalSound = next;
     });
-    widget.onSoundChange?.call(next);
+    _report(() => widget.onSoundChange?.call(next));
   }
 
   KeyEventResult _onTileKey(int tile, KeyEvent event) {
@@ -494,6 +594,7 @@ class _BeuiMinesState extends State<BeuiMines> {
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = _t;
     final multiplier = _multiplier;
     final safe = _safeChance;
     final actionEnabled = _round.phase != BeuiMinesPhase.playing || _gems > 0;
@@ -520,22 +621,27 @@ class _BeuiMinesState extends State<BeuiMines> {
                 ),
                 child: ExcludeSemantics(
                   excluding: _resultShown,
-                  child: GridView.builder(
-                    padding: EdgeInsets.zero,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _tiles,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: _size,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                    ),
-                    itemBuilder: (context, tile) => _buildTile(
-                      context,
-                      tile,
-                      picked: picked,
-                      mineTiles: mineTiles,
-                      colors: colors,
-                      reduce: reduce,
+                  child: Semantics(
+                    label: t('tiles'),
+                    explicitChildNodes: true,
+                    child: GridView.builder(
+                      padding: EdgeInsets.zero,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _tiles,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: _size,
+                        crossAxisSpacing: 8,
+                        mainAxisSpacing: 8,
+                      ),
+                      itemBuilder: (context, tile) => _buildTile(
+                        context,
+                        tile,
+                        t: t,
+                        picked: picked,
+                        mineTiles: mineTiles,
+                        colors: colors,
+                        reduce: reduce,
+                      ),
                     ),
                   ),
                 ),
@@ -552,6 +658,7 @@ class _BeuiMinesState extends State<BeuiMines> {
                 mineTiles: mineTiles,
                 reduce: reduce,
                 colors: colors,
+                t: t,
                 onHide: _closeResult,
               ),
             ],
@@ -586,8 +693,8 @@ class _BeuiMinesState extends State<BeuiMines> {
                             max: (_tiles - 1).toDouble(),
                             disabled: _round.phase == BeuiMinesPhase.playing,
                             formatValueText: (value) =>
-                                '${value.round()} ${value.round() == 1 ? 'mine' : 'mines'}',
-                            semanticLabel: 'Mine count',
+                                _mineCount(t, value.round()),
+                            semanticLabel: t('mineCount'),
                             children: [
                               const BeuiAdaptiveStepperDecrement(),
                               BeuiAdaptiveStepperValue(
@@ -621,6 +728,7 @@ class _BeuiMinesState extends State<BeuiMines> {
                             nextMultiplier: _nextMultiplier,
                             safeChance: safe,
                             reduce: reduce,
+                            t: t,
                           ),
                         ],
                       ),
@@ -634,10 +742,14 @@ class _BeuiMinesState extends State<BeuiMines> {
                               button: true,
                               enabled: actionEnabled,
                               label: _round.phase == BeuiMinesPhase.playing
-                                  ? 'Cash out ${beuiFormatMinesMultiplier(multiplier)}'
+                                  ? t('cashOut', {
+                                      'multiplier': beuiFormatMinesMultiplier(
+                                        multiplier,
+                                      ),
+                                    })
                                   : _over
-                                  ? 'Play again'
-                                  : 'Start',
+                                  ? t('playAgain')
+                                  : t('start'),
                               onTap: actionEnabled
                                   ? (_round.phase == BeuiMinesPhase.playing
                                         ? _cashOut
@@ -653,10 +765,15 @@ class _BeuiMinesState extends State<BeuiMines> {
                                       : _start,
                                   child: Text(
                                     _round.phase == BeuiMinesPhase.playing
-                                        ? 'Cash out ${beuiFormatMinesMultiplier(multiplier)}'
+                                        ? t('cashOut', {
+                                            'multiplier':
+                                                beuiFormatMinesMultiplier(
+                                                  multiplier,
+                                                ),
+                                          })
                                         : _over
-                                        ? 'Play again'
-                                        : 'Start',
+                                        ? t('playAgain')
+                                        : t('start'),
                                   ),
                                 ),
                               ),
@@ -664,10 +781,10 @@ class _BeuiMinesState extends State<BeuiMines> {
                           ),
                           const SizedBox(width: 8),
                           BeuiTooltip(
-                            content: const Text('Sound'),
+                            content: Text(t('sound')),
                             child: MouseRegion(
                               child: Semantics(
-                                label: 'Sound',
+                                label: t('sound'),
                                 button: true,
                                 toggled: _soundOn,
                                 onTap: _toggleSound,
@@ -699,11 +816,7 @@ class _BeuiMinesState extends State<BeuiMines> {
                           ),
                         ],
                       ),
-                      Semantics(
-                        liveRegion: true,
-                        label: _announcement,
-                        child: const SizedBox.shrink(),
-                      ),
+                      BeuiAnnouncer(_announcement),
                     ],
                   ),
                 ),
@@ -718,6 +831,7 @@ class _BeuiMinesState extends State<BeuiMines> {
   Widget _buildTile(
     BuildContext context,
     int tile, {
+    required BeuiTranslator t,
     required List<int> picked,
     required Set<int> mineTiles,
     required BeuiColors colors,
@@ -738,12 +852,16 @@ class _BeuiMinesState extends State<BeuiMines> {
     final row = tile ~/ _size;
     final column = tile % _size;
     final label = !shown
-        ? 'hidden'
+        ? t('tileHidden')
         : !isPicked
-        ? '${content!.name}, not picked'
+        ? t(
+            content == BeuiMinesTile.mine
+                ? 'tileMineNotPicked'
+                : 'tileGemNotPicked',
+          )
         : hit
-        ? 'mine, hit'
-        : 'gem, pick ${order + 1}';
+        ? t('tileMineHit')
+        : t('tileGemPicked', {'pick': order + 1});
 
     Widget face = AnimatedContainer(
       duration: const Duration(milliseconds: 150),
@@ -829,7 +947,7 @@ class _BeuiMinesState extends State<BeuiMines> {
       container: true,
       button: true,
       enabled: interactive,
-      label: 'Row ${row + 1}, column ${column + 1}, $label',
+      label: t('tile', {'row': row + 1, 'column': column + 1, 'state': label}),
       onTap: interactive
           ? () {
               _tileFocus[tile].requestFocus();
@@ -957,6 +1075,7 @@ class _MinesResultLayer extends StatefulWidget {
     required this.mineTiles,
     required this.reduce,
     required this.colors,
+    required this.t,
     required this.onHide,
   });
 
@@ -971,6 +1090,7 @@ class _MinesResultLayer extends StatefulWidget {
   final Set<int> mineTiles;
   final bool reduce;
   final BeuiColors colors;
+  final BeuiTranslator t;
   final VoidCallback onHide;
 
   @override
@@ -992,6 +1112,7 @@ class _MinesResultLayerState extends State<_MinesResultLayer> {
     mineTiles: Set<int>.of(widget.mineTiles),
     reduce: widget.reduce,
     colors: widget.colors,
+    t: widget.t,
   );
 
   @override
@@ -1049,6 +1170,7 @@ class _MinesResultLayerState extends State<_MinesResultLayer> {
                   mineTiles: data.mineTiles,
                   reduce: data.reduce,
                   colors: data.colors,
+                  t: data.t,
                   showMap: ticketWidth > 240,
                 ),
               ),
@@ -1082,7 +1204,7 @@ class _MinesResultLayerState extends State<_MinesResultLayer> {
                     filter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2),
                     child: Semantics(
                       button: true,
-                      label: 'Hide result and show the board',
+                      label: data.t('hideResult'),
                       onTap: widget.visible ? widget.onHide : null,
                       child: ExcludeSemantics(
                         child: TextButton(
@@ -1130,6 +1252,7 @@ class _MinesResultData {
     required this.mineTiles,
     required this.reduce,
     required this.colors,
+    required this.t,
   });
 
   final BeuiMinesPhase phase;
@@ -1142,6 +1265,7 @@ class _MinesResultData {
   final Set<int> mineTiles;
   final bool reduce;
   final BeuiColors colors;
+  final BeuiTranslator t;
 }
 
 class _MinesResultPresence extends StatelessWidget {
@@ -1289,7 +1413,7 @@ class _MinesPickOrderState extends State<_MinesPickOrder> {
       '${widget.order}',
       style: TextStyle(
         color: widget.color,
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w500,
         fontFeatures: const [ui.FontFeature.tabularFigures()],
       ),
@@ -1355,6 +1479,7 @@ class _MultiplierReadout extends StatelessWidget {
     required this.nextMultiplier,
     required this.safeChance,
     required this.reduce,
+    required this.t,
   });
 
   final double multiplier;
@@ -1363,6 +1488,7 @@ class _MultiplierReadout extends StatelessWidget {
   final double nextMultiplier;
   final double safeChance;
   final bool reduce;
+  final BeuiTranslator t;
 
   @override
   Widget build(BuildContext context) {
@@ -1372,7 +1498,7 @@ class _MultiplierReadout extends StatelessWidget {
             beuiFormatMinesMultiplier(multiplier),
             style: TextStyle(
               fontSize: 24,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               color: colors.mutedForeground,
               decoration: TextDecoration.lineThrough,
               decorationThickness: 2,
@@ -1382,11 +1508,11 @@ class _MultiplierReadout extends StatelessWidget {
         : BeuiNumberTicker(
             value: multiplier,
             decimals: 2,
-            formatNumber: (value) => _compact(value.toDouble()),
+            formatNumber: (value) => beuiCasinoFormatOdds(value.toDouble()),
             suffix: '×',
             startOnView: false,
             duration: const Duration(milliseconds: 350),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500),
           );
 
     return Column(
@@ -1405,12 +1531,15 @@ class _MultiplierReadout extends StatelessWidget {
             Flexible(
               child: Text(
                 phase == BeuiMinesPhase.busted
-                    ? 'Multiplier lost'
+                    ? t('multiplierLost')
                     : phase == BeuiMinesPhase.cashed
-                    ? 'Multiplier'
+                    ? t('multiplier')
                     : phase == BeuiMinesPhase.playing
-                    ? '${(safeChance * 100).round()}% safe · next ${beuiFormatMinesMultiplier(nextMultiplier)}'
-                    : 'First pick ${(safeChance * 100).round()}% safe',
+                    ? t('oddsNext', {
+                        'percent': (safeChance * 100).round(),
+                        'multiplier': beuiFormatMinesMultiplier(nextMultiplier),
+                      })
+                    : t('oddsFirst', {'percent': (safeChance * 100).round()}),
                 textAlign: TextAlign.end,
                 style: TextStyle(
                   color: colors.mutedForeground,
@@ -1740,6 +1869,7 @@ class _MinesResultCard extends StatelessWidget {
     required this.mineTiles,
     required this.reduce,
     required this.colors,
+    required this.t,
     required this.showMap,
     super.key,
   });
@@ -1754,6 +1884,7 @@ class _MinesResultCard extends StatelessWidget {
   final Set<int> mineTiles;
   final bool reduce;
   final BeuiColors colors;
+  final BeuiTranslator t;
   final bool showMap;
 
   @override
@@ -1763,150 +1894,149 @@ class _MinesResultCard extends StatelessWidget {
     final card = Semantics(
       container: true,
       explicitChildNodes: true,
-      label: 'Round result',
+      label: t('roundResult'),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 272),
-        child: ClipPath(
-          clipper: const _TicketClipper(),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  blurRadius: 2,
-                  offset: const Offset(0, 1),
-                ),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  blurRadius: 40,
-                  spreadRadius: -12,
-                  offset: const Offset(0, 16),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: 104,
-                  child: ColoredBox(
-                    color: (cashed ? colors.primary : mineColor).withValues(
-                      alpha: 0.10,
+        child: CustomPaint(
+          painter: const _TicketShadowPainter(),
+          child: ClipPath(
+            clipper: const _TicketClipper(),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: 104,
+                    child: ColoredBox(
+                      color: (cashed ? colors.primary : mineColor).withValues(
+                        alpha: 0.10,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _MinesStage(
+                            key: const ValueKey('mines-ticket-stage-0'),
+                            delay: _ticketStageDelays[0],
+                            reduce: reduce,
+                            child: Text(
+                              t(cashed ? 'cashedOut' : 'mineHit').toUpperCase(),
+                              style: TextStyle(
+                                color: cashed
+                                    ? colors.primary
+                                    : _mineHeadingColor(context),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          _MinesStage(
+                            key: const ValueKey('mines-ticket-stage-1'),
+                            delay: _ticketStageDelays[1],
+                            reduce: reduce,
+                            child: cashed
+                                ? BeuiNumberTicker(
+                                    value: multiplier,
+                                    decimals: 2,
+                                    formatNumber: (value) =>
+                                        beuiCasinoFormatOdds(value.toDouble()),
+                                    suffix: '×',
+                                    startOnView: false,
+                                    duration: const Duration(milliseconds: 600),
+                                    stagger: const Duration(milliseconds: 50),
+                                    style: const TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  )
+                                : Text(
+                                    beuiFormatMinesMultiplier(multiplier),
+                                    style: TextStyle(
+                                      color: colors.mutedForeground,
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w600,
+                                      decoration: TextDecoration.lineThrough,
+                                      decorationThickness: 2,
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      ),
                     ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: CustomPaint(
+                      painter: _DashedLinePainter(colors.border),
+                      child: const SizedBox(height: 1, width: double.infinity),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                    child: Row(
                       children: [
-                        _MinesStage(
-                          key: const ValueKey('mines-ticket-stage-0'),
-                          delay: _ticketStageDelays[0],
-                          reduce: reduce,
-                          child: Text(
-                            cashed ? 'CASHED OUT' : 'MINE HIT',
-                            style: TextStyle(
-                              color: cashed
-                                  ? colors.primary
-                                  : _mineHeadingColor(context),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 0.3,
+                        Expanded(
+                          child: _MinesStage(
+                            key: const ValueKey('mines-ticket-stage-2'),
+                            delay: _ticketStageDelays[2],
+                            reduce: reduce,
+                            child: Column(
+                              children: [
+                                _ResultRow(
+                                  label: t('gems'),
+                                  value: t('gemsOf', {
+                                    'gems': gems,
+                                    'total': safeTiles,
+                                  }),
+                                  colors: colors,
+                                ),
+                                _ResultRow(
+                                  label: t('mines'),
+                                  value: '$mines',
+                                  colors: colors,
+                                ),
+                                _ResultRow(
+                                  label: t(
+                                    cashed ? 'oddsBeaten' : 'lostOnPick',
+                                  ),
+                                  value: cashed
+                                      ? t('oddsBeatenValue', {
+                                          'odds': beuiCasinoFormatOdds(
+                                            multiplier,
+                                          ),
+                                        })
+                                      : '${picked.length}',
+                                  colors: colors,
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        _MinesStage(
-                          key: const ValueKey('mines-ticket-stage-1'),
-                          delay: _ticketStageDelays[1],
-                          reduce: reduce,
-                          child: cashed
-                              ? BeuiNumberTicker(
-                                  value: multiplier,
-                                  decimals: 2,
-                                  formatNumber: (value) =>
-                                      _compact(value.toDouble()),
-                                  suffix: '×',
-                                  startOnView: false,
-                                  duration: const Duration(milliseconds: 600),
-                                  stagger: const Duration(milliseconds: 50),
-                                  style: const TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                )
-                              : Text(
-                                  beuiFormatMinesMultiplier(multiplier),
-                                  style: TextStyle(
-                                    color: colors.mutedForeground,
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w600,
-                                    decoration: TextDecoration.lineThrough,
-                                    decorationThickness: 2,
-                                  ),
-                                ),
-                        ),
+                        if (showMap) ...[
+                          const SizedBox(width: 16),
+                          _MinesStage(
+                            key: const ValueKey('mines-ticket-stage-3'),
+                            delay: _ticketStageDelays[3],
+                            reduce: reduce,
+                            child: _MiniMap(
+                              size: size,
+                              picked: picked,
+                              mineTiles: mineTiles,
+                              colors: colors,
+                              reduce: reduce,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: CustomPaint(
-                    painter: _DashedLinePainter(colors.border),
-                    child: const SizedBox(height: 1, width: double.infinity),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _MinesStage(
-                          key: const ValueKey('mines-ticket-stage-2'),
-                          delay: _ticketStageDelays[2],
-                          reduce: reduce,
-                          child: Column(
-                            children: [
-                              _ResultRow(
-                                label: 'Gems',
-                                value: '$gems of $safeTiles',
-                                colors: colors,
-                              ),
-                              _ResultRow(
-                                label: 'Mines',
-                                value: '$mines',
-                                colors: colors,
-                              ),
-                              _ResultRow(
-                                label: cashed ? 'Odds beaten' : 'Lost on pick',
-                                value: cashed
-                                    ? '1 in ${_compact(multiplier)}'
-                                    : '${picked.length}',
-                                colors: colors,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (showMap) ...[
-                        const SizedBox(width: 16),
-                        _MinesStage(
-                          key: const ValueKey('mines-ticket-stage-3'),
-                          delay: _ticketStageDelays[3],
-                          reduce: reduce,
-                          child: _MiniMap(
-                            size: size,
-                            picked: picked,
-                            mineTiles: mineTiles,
-                            colors: colors,
-                            reduce: reduce,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1914,6 +2044,33 @@ class _MinesResultCard extends StatelessWidget {
     );
     return card;
   }
+}
+
+/// The ticket's two drop shadows, painted under its notched clip so the clip
+/// doesn't cut them: 0 1px 1px at 12%, then 0 12px 16px at 30%. A blur radius
+/// of r is a Gaussian sigma of r / 2.
+class _TicketShadowPainter extends CustomPainter {
+  const _TicketShadowPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = const _TicketClipper().getClip(size);
+    canvas.drawPath(
+      outline.shift(const Offset(0, 1)),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.12)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.5),
+    );
+    canvas.drawPath(
+      outline.shift(const Offset(0, 12)),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.3)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _TicketShadowPainter oldDelegate) => false;
 }
 
 class _ResultRow extends StatelessWidget {
@@ -2113,29 +2270,7 @@ Color _mineHeadingColor(BuildContext context) =>
     ? const Color(0xFFFB7185)
     : const Color(0xFFE11D48);
 
-String _compact(double value) {
-  if (value < 10000) return value.toStringAsFixed(2);
-  if (value >= 1e15) {
-    return value
-        .toStringAsExponential(1)
-        .replaceAll('.0e', 'E')
-        .replaceAll('E+', 'E')
-        .replaceAll('e+', 'E')
-        .replaceAll('e', 'E');
-  }
-  const suffixes = <String>['', 'K', 'M', 'B', 'T'];
-  var tier = (math.log(value) / math.ln10 / 3)
-      .floor()
-      .clamp(1, suffixes.length - 1)
-      .toInt();
-  var scaled = value / math.pow(1000, tier);
-  if (scaled.toStringAsFixed(1) == '1000.0' && tier < suffixes.length - 1) {
-    tier++;
-    scaled = value / math.pow(1000, tier);
-  }
-  final rounded = scaled.toStringAsFixed(1);
-  return '${rounded.endsWith('.0') ? rounded.substring(0, rounded.length - 2) : rounded}${suffixes[tier]}';
-}
-
-/// Formats a multiplier as Mines displays it, including compact large values.
-String beuiFormatMinesMultiplier(double value) => '${_compact(value)}×';
+/// Formats a multiplier as Mines displays it: 2.50×, or shortened when large
+/// (12.5K×, 1.4e20×). Shared with the other casino games.
+String beuiFormatMinesMultiplier(double value) =>
+    beuiCasinoFormatMultiplier(value);

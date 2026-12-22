@@ -1,11 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
-import '_engine.dart' show CurvedMotion, NoMotion, SingleMotionController;
+import '_announcer.dart';
+import '_engine.dart' show NoMotion;
 import 'action_swap.dart' show BeuiActionSwapIcon, BeuiActionSwapVariant;
 import 'button/base.dart';
 import 'plinko_model.dart'
@@ -15,6 +18,15 @@ import 'tooltip.dart';
 /// Slot values accepted by [BeuiPlinko]. Use numbers for payouts or strings for
 /// custom labels. Other object types are intentionally unsupported.
 typedef BeuiPlinkoValue = Object;
+
+/// English defaults for Plinko. Override per instance with `labels`.
+const BeuiMessages beuiPlinkoMessages = {
+  'board': 'Plinko board',
+  'drop': 'Drop ball',
+  'pegFlash': 'Peg flash',
+  'sound': 'Sound',
+  'landed': 'Ball {ball} landed in slot {slot}: {value}',
+};
 
 /// Generates the symmetric geometric payouts for a Plinko board.
 ///
@@ -34,6 +46,10 @@ List<num> beuiPlinkoSlots(int rows, {num center = 1, num edge = 100}) =>
 /// that lands. [pegFlash] and [sound] each support controlled and uncontrolled
 /// ownership. Sound controls only its preference and callback here; audible
 /// playback awaits the shared audio capability.
+///
+/// One ticker drives every ball and flash. It runs only while something moves,
+/// stops with the tree's [TickerMode], and the board repaints without
+/// rebuilding its widgets.
 class BeuiPlinko extends StatefulWidget {
   /// Creates a responsive board. The default board has 12 peg rows.
   const BeuiPlinko({
@@ -41,16 +57,18 @@ class BeuiPlinko extends StatefulWidget {
     this.slots,
     this.onLand,
     this.maxBalls = 12,
-    this.dropLabel = 'Drop ball',
+    this.dropLabel,
     this.pegFlash,
     this.defaultPegFlash = true,
     this.onPegFlashChange,
-    this.pegFlashLabel = 'Peg flash',
+    this.pegFlashLabel,
     this.sound,
     this.defaultSound = false,
     this.onSoundChange,
-    this.soundLabel = 'Sound',
-    this.semanticLabel = 'Plinko board',
+    this.soundLabel,
+    this.semanticLabel,
+    this.labels,
+    this.random,
     super.key,
   }) : assert(maxBalls >= 0);
 
@@ -66,8 +84,8 @@ class BeuiPlinko extends StatefulWidget {
   /// Maximum number of simultaneous flights. Defaults to 12.
   final int maxBalls;
 
-  /// Drop-button label. Defaults to "Drop ball".
-  final String dropLabel;
+  /// Drop-button label. Defaults to the translated "Drop ball".
+  final String? dropLabel;
 
   /// Controlled peg-flash state. Null uses [defaultPegFlash].
   final bool? pegFlash;
@@ -78,8 +96,9 @@ class BeuiPlinko extends StatefulWidget {
   /// Called when peg-flash preference changes.
   final ValueChanged<bool>? onPegFlashChange;
 
-  /// Tooltip and accessible name of the peg-flash control.
-  final String pegFlashLabel;
+  /// Tooltip and accessible name of the peg-flash control. Defaults to the
+  /// translated "Peg flash" label.
+  final String? pegFlashLabel;
 
   /// Controlled sound preference. Null uses [defaultSound].
   final bool? sound;
@@ -90,11 +109,21 @@ class BeuiPlinko extends StatefulWidget {
   /// Called when sound preference changes. It does not play audio.
   final ValueChanged<bool>? onSoundChange;
 
-  /// Tooltip and accessible name of the sound control.
-  final String soundLabel;
+  /// Tooltip and accessible name of the sound control. Defaults to the
+  /// translated "Sound" label.
+  final String? soundLabel;
 
-  /// Accessible name of the board. Defaults to "Plinko board".
-  final String semanticLabel;
+  /// Accessible name of the board. Defaults to the translated "Plinko board"
+  /// label.
+  final String? semanticLabel;
+
+  /// Overrides the built-in English text for this instance. Keys are the
+  /// names in [beuiPlinkoMessages]; unset keys keep their default.
+  final BeuiMessages? labels;
+
+  /// Random source for each ball's path. Defaults to a fresh [math.Random];
+  /// pass a seeded one for repeatable drops.
+  final math.Random? random;
 
   @override
   State<BeuiPlinko> createState() => _BeuiPlinkoState();
@@ -106,46 +135,48 @@ const double _boardPegRadius = 3.5;
 const double _boardBallRadius = 7;
 const double _boardTop = 48;
 const double _boardSlotHeight = 34;
-const Duration _ballExitDuration = Duration(milliseconds: 120);
-const Duration _pegFlashDuration = Duration(milliseconds: 300);
-const Duration _slotPulseDuration = Duration(milliseconds: 300);
+// Seconds for a ball to scale in, then to fade out after it lands.
+const double _enterSeconds = 0.15;
+const double _exitSeconds = 0.12;
+// Seconds a peg flash and a slot pulse take to run out.
+const double _pulseSeconds = 0.3;
 
+/// A ball in the air, then fading out once it has landed.
 class _BallFlight {
-  _BallFlight({
-    required this.trajectory,
-    required this.controller,
-    required TickerProvider vsync,
-  }) : exitController = SingleMotionController(
-         motion: const CurvedMotion(_ballExitDuration, beuiEaseOut),
-         vsync: vsync,
-         initialValue: 1,
-       ),
-       hitTracker = PlinkoRenderedHitTracker(trajectory);
+  _BallFlight(this.trajectory)
+    : hitTracker = PlinkoRenderedHitTracker(trajectory);
 
   final PlinkoTrajectory trajectory;
-  final SingleMotionController controller;
-  late final SingleMotionController exitController;
   final PlinkoRenderedHitTracker hitTracker;
-  bool landed = false;
+
+  /// Seconds since the drop.
+  double elapsed = 0;
+
+  /// Seconds since the ball reached its slot; null while it is in the air.
+  double? landedFor;
+
+  bool get landed => landedFor != null;
+
+  /// Fraction of the fall completed, from 0 to 1.
+  double get progress =>
+      (elapsed / trajectory.durationSeconds).clamp(0.0, 1.0).toDouble();
 }
 
-class _BallPaint {
-  const _BallPaint({
-    required this.position,
-    required this.scale,
-    required this.opacity,
-  });
-
-  final Offset position;
-  final double scale;
-  final double opacity;
+/// The repaint signal: the ticker beats it once per frame it is needed.
+class _BoardFrames extends ChangeNotifier {
+  void beat() => notifyListeners();
 }
 
-class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
-  final _random = math.Random();
+class _BeuiPlinkoState extends State<BeuiPlinko>
+    with SingleTickerProviderStateMixin {
+  late final math.Random _random;
+  late final Ticker _ticker;
+  final _BoardFrames _frames = _BoardFrames();
   final List<_BallFlight> _flights = [];
-  final Map<int, SingleMotionController> _slotPulses = {};
-  final Map<String, SingleMotionController> _pegPulses = {};
+  // Seconds since each pulse began. A pulse is removed once it has run out.
+  final Map<int, double> _slotPulses = {};
+  final Map<String, double> _pegPulses = {};
+  Duration _lastTick = Duration.zero;
   int _landingCount = 0;
   int? _lastSlot;
   String _announcement = '';
@@ -163,12 +194,33 @@ class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
 
   bool get _soundOn => widget.sound ?? _internalSound;
 
+  BeuiTranslator get _t =>
+      BeuiTranslator.of(context, 'plinko', beuiPlinkoMessages, widget.labels);
+
   bool _reducedMotion(BuildContext context) =>
       motionFor(context, beuiSpringLayout, isMovement: true) is NoMotion;
+
+  /// Runs a consumer callback. A throw is reported and the board carries on.
+  void _report(VoidCallback callback) {
+    try {
+      callback();
+    } catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'beui',
+          context: ErrorDescription('while calling a Plinko callback'),
+        ),
+      );
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _random = widget.random ?? math.Random();
+    _ticker = createTicker(_onTick);
     _internalPegFlash = widget.defaultPegFlash;
     _internalSound = widget.defaultSound;
   }
@@ -179,120 +231,98 @@ class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
     final oldRows =
         (oldWidget.slots?.length ?? beuiPlinkoSlots(oldWidget.rows).length) - 1;
     if (oldRows != _rows) {
-      _discardFlights();
-      _disposePulses(_slotPulses);
-      _disposePulses(_pegPulses);
+      // Balls in flight aim at pegs that have moved: drop them all at once.
+      _flights.clear();
+      _slotPulses.clear();
+      _pegPulses.clear();
+      _stopTicker();
       _lastSlot = null;
       _announcement = '';
+      _frames.beat();
     }
   }
 
   @override
   void dispose() {
-    _discardFlights();
-    _disposePulses(_slotPulses);
-    _disposePulses(_pegPulses);
+    _stopTicker();
+    _ticker.dispose();
+    _frames.dispose();
+    _flights.clear();
+    _slotPulses.clear();
+    _pegPulses.clear();
     super.dispose();
   }
 
-  void _disposePulses<K>(Map<K, SingleMotionController> pulses) {
-    for (final pulse in pulses.values) {
-      pulse.dispose();
-    }
-    pulses.clear();
+  void _stopTicker() {
+    if (_ticker.isActive) _ticker.stop();
   }
 
-  void _discardFlights() {
+  void _startTicker() {
+    if (_ticker.isActive) return;
+    _lastTick = Duration.zero;
+    _ticker.start();
+  }
+
+  /// One frame: advance every ball and pulse by the time since the last frame,
+  /// land the balls that arrived, then repaint. Stops once nothing is moving.
+  void _onTick(Duration now) {
+    final dt =
+        (now - _lastTick).inMicroseconds / Duration.microsecondsPerSecond;
+    _lastTick = now;
+    // Pulses age first: one started by this frame's hit or landing begins at
+    // zero and runs from the next frame, so it reads 90ms after the turn.
+    _slotPulses.updateAll((_, seconds) => seconds + dt);
+    _slotPulses.removeWhere((_, seconds) => seconds >= _pulseSeconds);
+    _pegPulses.updateAll((_, seconds) => seconds + dt);
+    _pegPulses.removeWhere((_, seconds) => seconds >= _pulseSeconds);
+    final arrived = <_BallFlight>[];
     for (final flight in _flights) {
-      flight.controller.dispose();
-      flight.exitController.dispose();
+      if (flight.landed) {
+        flight.landedFor = flight.landedFor! + dt;
+        continue;
+      }
+      flight.elapsed += dt;
+      final y = flight.trajectory.positionAt(flight.progress).dy;
+      final hitRow = flight.hitTracker.observe(y);
+      if (_flashOn && hitRow != null) {
+        _pulsePeg(flight.trajectory.pegIds[hitRow]);
+      }
+      if (flight.progress >= 1) arrived.add(flight);
     }
-    _flights.clear();
-  }
-
-  void _onFlightTick(_BallFlight flight) {
-    if (!mounted || !_flights.contains(flight) || flight.landed) return;
-    final y = flight.trajectory.positionAt(flight.controller.value).dy;
-    final hitRow = flight.hitTracker.observe(y);
-    if (_flashOn && hitRow != null) {
-      _pulsePeg(flight.trajectory.pegIds[hitRow]);
+    for (final flight in arrived) {
+      // A landing callback may unmount the board: stop at once.
+      if (!mounted) return;
+      flight
+        ..elapsed = flight.trajectory.durationSeconds
+        ..landedFor = 0;
+      _land(flight.trajectory.slot);
     }
-    setState(() {});
-  }
-
-  void _pulsePeg(String pegId) {
-    _pegPulses.remove(pegId)?.dispose();
-    final pulse = SingleMotionController(
-      motion: const CurvedMotion(_pegFlashDuration, Curves.linear),
-      vsync: this,
+    _flights.removeWhere(
+      (flight) => flight.landed && flight.landedFor! >= _exitSeconds,
     );
-    _pegPulses[pegId] = pulse;
-    pulse
-      ..addListener(_onPulseTick)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed &&
-            identical(_pegPulses[pegId], pulse)) {
-          _pegPulses.remove(pegId);
-          pulse.dispose();
-          _onPulseTick();
-        }
-      })
-      ..animateTo(1);
-  }
-
-  void _onPulseTick() {
-    if (mounted) setState(() {});
-  }
-
-  void _onFlightStatus(_BallFlight flight, AnimationStatus status) {
-    if (status != AnimationStatus.completed ||
-        !mounted ||
-        !_flights.contains(flight) ||
-        flight.landed) {
-      return;
+    _frames.beat();
+    if (_flights.isEmpty && _slotPulses.isEmpty && _pegPulses.isEmpty) {
+      _stopTicker();
     }
-    flight.landed = true;
-    _land(flight.trajectory.slot);
-    flight.exitController.addStatusListener((exitStatus) {
-      if (exitStatus == AnimationStatus.completed) _removeFlight(flight);
-    });
-    flight.exitController.animateTo(0);
   }
 
-  void _removeFlight(_BallFlight flight) {
-    if (!_flights.remove(flight)) return;
-    flight.controller.dispose();
-    flight.exitController.dispose();
-    if (mounted) setState(() {});
-  }
+  void _pulsePeg(String pegId) => _pegPulses[pegId] = 0;
 
   void _land(int slot) {
     final labels = _labels;
     if (slot < 0 || slot >= labels.length) return;
+    final t = _t;
+    _landingCount++;
+    _slotPulses[slot] = 0;
     setState(() {
       _lastSlot = slot;
-      _landingCount++;
-      _announcement =
-          'Ball $_landingCount landed in slot ${slot + 1}: ${labels[slot]}';
+      _announcement = t('landed', {
+        'ball': _landingCount,
+        'slot': slot + 1,
+        'value': labels[slot],
+      });
     });
-    _slotPulses.remove(slot)?.dispose();
-    final pulse = SingleMotionController(
-      motion: const CurvedMotion(_slotPulseDuration, Curves.linear),
-      vsync: this,
-    );
-    _slotPulses[slot] = pulse;
-    pulse
-      ..addListener(_onPulseTick)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed &&
-            identical(_slotPulses[slot], pulse)) {
-          _slotPulses.remove(slot);
-          pulse.dispose();
-          _onPulseTick();
-        }
-      })
-      ..animateTo(1);
-    widget.onLand?.call(slot, labels[slot]);
+    _report(() => widget.onLand?.call(slot, labels[slot]));
   }
 
   void _drop() {
@@ -308,72 +338,21 @@ class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
       _land(trajectory.slot);
       return;
     }
-
-    final controller = SingleMotionController(
-      motion: CurvedMotion(
-        Duration(microseconds: (trajectory.durationSeconds * 1000000).round()),
-        Curves.linear,
-      ),
-      vsync: this,
-    );
-    final flight = _BallFlight(
-      trajectory: trajectory,
-      controller: controller,
-      vsync: this,
-    );
-    controller.addListener(() => _onFlightTick(flight));
-    controller.addStatusListener((status) => _onFlightStatus(flight, status));
-    flight.exitController.addListener(() {
-      if (mounted && _flights.contains(flight)) setState(() {});
-    });
-    setState(() => _flights.add(flight));
-    controller.animateTo(1);
+    setState(() => _flights.add(_BallFlight(trajectory)));
+    _startTicker();
+    _frames.beat();
   }
 
   void _togglePegFlash() {
     final next = !_flashOn;
     if (widget.pegFlash == null) setState(() => _internalPegFlash = next);
-    widget.onPegFlashChange?.call(next);
+    _report(() => widget.onPegFlashChange?.call(next));
   }
 
   void _toggleSound() {
     final next = !_soundOn;
     if (widget.sound == null) setState(() => _internalSound = next);
-    widget.onSoundChange?.call(next);
-  }
-
-  List<_BallPaint> _ballPaints() => [
-    for (final flight in _flights) _ballPaint(flight),
-  ];
-
-  _BallPaint _ballPaint(_BallFlight flight) {
-    final progress = flight.controller.value;
-    final enter = (progress * flight.trajectory.durationSeconds / 0.15)
-        .clamp(0.0, 1.0)
-        .toDouble();
-    final exit = flight.exitController.value;
-    return _BallPaint(
-      position:
-          flight.trajectory.positionAt(progress) + Offset(0, 4 * (1 - exit)),
-      scale: 0.9 + 0.1 * beuiEaseOut.transform(enter),
-      opacity: beuiEaseOut.transform(enter) * exit,
-    );
-  }
-
-  Map<String, _PegFlash> _pegFlashes() => {
-    for (final entry in _pegPulses.entries)
-      entry.key: _pegFlashAt(entry.value.value),
-  };
-
-  _PegFlash _pegFlashAt(double progress) {
-    final firstPhase = (progress / 0.3).clamp(0.0, 1.0).toDouble();
-    final secondPhase = ((progress - 0.3) / 0.7).clamp(0.0, 1.0).toDouble();
-    final attack = beuiEaseOut.transform(firstPhase);
-    final decay = beuiEaseOut.transform(secondPhase);
-    return _PegFlash(
-      progress < 0.3 ? 1 + 0.8 * attack : 1.8 - 0.8 * decay,
-      progress < 0.3 ? 0.4 + 0.6 * attack : 1 - 0.6 * decay,
-    );
+    _report(() => widget.onSoundChange?.call(next));
   }
 
   @override
@@ -381,6 +360,7 @@ class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
     if (_labels.length < 2) return const SizedBox.shrink();
     final colors = BeuiColors.resolve(context);
     final reduce = _reducedMotion(context);
+    final t = _t;
     final rows = _rows;
     final designWidth = (rows + 2) * _boardGap;
     final designHeight = _boardTop + rows * _boardRow + _boardSlotHeight;
@@ -393,23 +373,20 @@ class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
         return Center(
           child: Semantics(
             container: true,
-            label: widget.semanticLabel,
+            label: widget.semanticLabel ?? t('board'),
             child: ExcludeSemantics(
               child: CustomPaint(
                 size: Size(width, width * designHeight / designWidth),
                 painter: _PlinkoPainter(
+                  frames: _frames,
                   rows: rows,
                   width: designWidth,
                   labels: _labels,
                   colors: colors,
                   lastSlot: _lastSlot,
-                  slotPulses: {
-                    for (final entry in _slotPulses.entries)
-                      entry.key:
-                          0.9 * (1 - beuiEaseOut.transform(entry.value.value)),
-                  },
-                  balls: _ballPaints(),
-                  pegFlashes: _pegFlashes(),
+                  flights: _flights,
+                  slotPulses: _slotPulses,
+                  pegPulses: _pegPulses,
                   textDirection: Directionality.of(context),
                   inheritedTextStyle: DefaultTextStyle.of(context).style,
                 ),
@@ -435,7 +412,7 @@ class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
               container: true,
               button: true,
               enabled: _activeFlights < widget.maxBalls,
-              label: widget.dropLabel,
+              label: widget.dropLabel ?? t('drop'),
               onTap: _drop,
               child: ExcludeSemantics(
                 child: Opacity(
@@ -443,7 +420,7 @@ class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
                   child: BeuiButton(
                     onPressed: _drop,
                     pressScale: 0.96,
-                    child: Text(widget.dropLabel),
+                    child: Text(widget.dropLabel ?? t('drop')),
                   ),
                 ),
               ),
@@ -451,25 +428,21 @@ class _BeuiPlinkoState extends State<BeuiPlinko> with TickerProviderStateMixin {
             if (!reduce)
               _PlinkoToggle(
                 on: _flashOn,
-                label: widget.pegFlashLabel,
+                label: widget.pegFlashLabel ?? t('pegFlash'),
                 onIcon: LucideIcons.zap,
                 offIcon: LucideIcons.zap_off,
                 onToggle: _togglePegFlash,
               ),
             _PlinkoToggle(
               on: _soundOn,
-              label: widget.soundLabel,
+              label: widget.soundLabel ?? t('sound'),
               onIcon: LucideIcons.volume_2,
               offIcon: LucideIcons.volume_x,
               onToggle: _toggleSound,
             ),
           ],
         ),
-        Semantics(
-          liveRegion: true,
-          label: _announcement,
-          child: const SizedBox.shrink(),
-        ),
+        BeuiAnnouncer(_announcement),
       ],
     );
   }
@@ -526,27 +499,30 @@ class _PlinkoToggle extends StatelessWidget {
 }
 
 class _PlinkoPainter extends CustomPainter {
-  const _PlinkoPainter({
+  _PlinkoPainter({
+    required this.frames,
     required this.rows,
     required this.width,
     required this.labels,
     required this.colors,
     required this.lastSlot,
+    required this.flights,
     required this.slotPulses,
-    required this.balls,
-    required this.pegFlashes,
+    required this.pegPulses,
     required this.textDirection,
     required this.inheritedTextStyle,
-  });
+  }) : super(repaint: frames);
 
+  final _BoardFrames frames;
   final int rows;
   final double width;
   final List<BeuiPlinkoValue> labels;
   final BeuiColors colors;
   final int? lastSlot;
+  // The state's live lists: the painter reads them on each beat, not on build.
+  final List<_BallFlight> flights;
   final Map<int, double> slotPulses;
-  final List<_BallPaint> balls;
-  final Map<String, _PegFlash> pegFlashes;
+  final Map<String, double> pegPulses;
   final TextDirection textDirection;
   final TextStyle inheritedTextStyle;
 
@@ -561,7 +537,8 @@ class _PlinkoPainter extends CustomPainter {
         final id = '$row-${index - 1}';
         final x = width / 2 + (index - 1 - row / 2) * _boardGap;
         final y = _boardTop + row * _boardRow;
-        final flash = pegFlashes[id];
+        final pulse = pegPulses[id];
+        final flash = pulse == null ? null : _pegFlashAt(pulse / _pulseSeconds);
         final radius = _boardPegRadius * (flash?.scale ?? 1);
         basePaint.color = colors.foreground.withValues(
           alpha: flash?.opacity ?? 0.4,
@@ -586,9 +563,13 @@ class _PlinkoPainter extends CustomPainter {
         RRect.fromRectAndRadius(rect, const Radius.circular(6)),
         basePaint,
       );
-      final pulse = slotPulses[slot] ?? 0;
-      if (pulse > 0) {
-        basePaint.color = colors.primary.withValues(alpha: pulse);
+      final pulse = slotPulses[slot];
+      if (pulse != null) {
+        final fade =
+            0.9 *
+            (1 -
+                beuiEaseOut.transform((pulse / _pulseSeconds).clamp(0.0, 1.0)));
+        basePaint.color = colors.primary.withValues(alpha: fade);
         canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(6)),
           basePaint,
@@ -604,7 +585,7 @@ class _PlinkoPainter extends CustomPainter {
             fontFamilyFallback: inheritedTextStyle.fontFamilyFallback,
             color: colors.foreground,
             fontSize: fontSize,
-            fontWeight: slot == lastSlot ? FontWeight.w600 : FontWeight.w500,
+            fontWeight: FontWeight.w500,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -620,15 +601,40 @@ class _PlinkoPainter extends CustomPainter {
       );
     }
 
-    for (final ball in balls) {
-      basePaint.color = colors.primary.withValues(alpha: ball.opacity);
+    for (final flight in flights) {
+      final enter = beuiEaseOut.transform(
+        (flight.elapsed / _enterSeconds).clamp(0.0, 1.0).toDouble(),
+      );
+      final landedFor = flight.landedFor;
+      final exit =
+          1 -
+          beuiEaseOut.transform(
+            landedFor == null
+                ? 0.0
+                : (landedFor / _exitSeconds).clamp(0.0, 1.0).toDouble(),
+          );
+      basePaint.color = colors.primary.withValues(alpha: enter * exit);
       canvas.drawCircle(
-        ball.position,
-        _boardBallRadius * ball.scale,
+        flight.trajectory.positionAt(flight.progress) +
+            Offset(0, 4 * (1 - exit)),
+        _boardBallRadius * (0.9 + 0.1 * enter),
         basePaint,
       );
     }
     canvas.restore();
+  }
+
+  /// A peg flash at [progress] from 0 to 1: it pops to 1.8× over the first 30%
+  /// of the pulse, then settles back.
+  static _PegFlash _pegFlashAt(double progress) {
+    final firstPhase = (progress / 0.3).clamp(0.0, 1.0).toDouble();
+    final secondPhase = ((progress - 0.3) / 0.7).clamp(0.0, 1.0).toDouble();
+    final attack = beuiEaseOut.transform(firstPhase);
+    final decay = beuiEaseOut.transform(secondPhase);
+    return _PegFlash(
+      progress < 0.3 ? 1 + 0.8 * attack : 1.8 - 0.8 * decay,
+      progress < 0.3 ? 0.4 + 0.6 * attack : 1 - 0.6 * decay,
+    );
   }
 
   @override

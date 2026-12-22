@@ -49,9 +49,7 @@ class _PlinkoDemoState extends State<PlinkoDemo> {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                TextSpan(
-                  text: '  ·  $_drops ${_drops == 1 ? 'ball' : 'balls'}',
-                ),
+                TextSpan(text: ' · $_drops ${_drops == 1 ? 'ball' : 'balls'}'),
               ],
             ),
           ),
