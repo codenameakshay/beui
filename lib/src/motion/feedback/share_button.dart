@@ -37,6 +37,20 @@ const _springFan = SpringMotion(
 const _springHover = SpringMotion(
   SpringDescription(mass: 0.5, stiffness: 600, damping: 26),
 );
+// Going home is a 180ms ease-out tween, not a spring.
+const _homeMs = 180;
+const _home = CurvedMotion(Duration(milliseconds: _homeMs), beuiEaseOut);
+
+// The trigger is the only thing in the layout: 40x40.
+const _triggerSize = 40.0;
+// The fan is drawn in an overlay, in a box of this size whose bottom centre is
+// the trigger's bottom centre. A child outside its parent's box cannot be hit,
+// so every bubble has to sit inside this box.
+const _fanWidth = 160.0;
+const _fanHeight = 104.0;
+// Where the trigger sits inside the fan box.
+const _triggerLeft = (_fanWidth - _triggerSize) / 2;
+const _triggerTop = _fanHeight - _triggerSize;
 
 /// One choice in a [BeuiShareButton]'s fan.
 class BeuiShareAction {
@@ -89,7 +103,9 @@ _LabelSide _sideOf(double x) {
 /// where you copy the link, open a composer or call your API. Return a future to
 /// show the check once it completes. If it throws, the fan stays open.
 ///
-/// Arrow keys walk the fan, and Escape or a tap outside closes it.
+/// The button is 40x40 in the layout. The fan is drawn in an overlay above the
+/// page, centred on the trigger, so it takes no room. Arrow keys walk the fan,
+/// and Escape or a tap outside closes it.
 class BeuiShareButton extends StatefulWidget {
   /// Creates a share button.
   const BeuiShareButton({
@@ -119,24 +135,27 @@ class BeuiShareButton extends StatefulWidget {
   State<BeuiShareButton> createState() => _BeuiShareButtonState();
 }
 
-// The fan's box holds every bubble, because a child outside its parent's box
-// cannot be hit. The trigger sits at its bottom centre.
-const _fanWidth = 160.0;
-const _fanHeight = 104.0;
-const _triggerSize = 40.0;
-const _triggerLeft = (_fanWidth - _triggerSize) / 2;
-const _triggerTop = _fanHeight - _triggerSize;
-
 class _BeuiShareButtonState extends State<BeuiShareButton> {
   bool _open = false;
   String? _active;
   String? _done;
   Timer? _doneTimer;
+  Timer? _hideTimer;
   final List<FocusNode> _nodes = [];
+  // The fan is in an overlay, shown while it is open and while its bubbles fly
+  // home.
+  final OverlayPortalController _portal = OverlayPortalController();
+  final LayerLink _link = LayerLink();
+  // The trigger and the fan share a tap region, so a tap on either is not an
+  // outside tap.
+  final Object _group = Object();
+
+  int get _count => widget.actions?.length ?? 3;
 
   @override
   void dispose() {
     _doneTimer?.cancel();
+    _hideTimer?.cancel();
     for (final node in _nodes) {
       node.dispose();
     }
@@ -158,6 +177,12 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
       _active = null;
       _done = null;
     });
+    // Keep the fan up until the last bubble has flown home, then take it down.
+    _hideTimer?.cancel();
+    final homeMs = _homeMs + (_count - 1) * _staggerInMs;
+    _hideTimer = Timer(Duration(milliseconds: homeMs), () {
+      if (mounted && !_open) _portal.hide();
+    });
   }
 
   void _toggle() {
@@ -166,6 +191,8 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
       return;
     }
     beuiPlaySound(context, BeuiSounds.open, enabled: widget.sound);
+    _hideTimer?.cancel();
+    _portal.show();
     setState(() => _open = true);
   }
 
@@ -202,6 +229,17 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
     }
     _node((index + step + count) % count).requestFocus();
     return KeyEventResult.handled;
+  }
+
+  /// Escape closes the fan from anywhere in it, or from the trigger.
+  KeyEventResult _onEscape(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        _open) {
+      _close();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -248,96 +286,98 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
           action: actions[index],
           reduce: reduce,
           colors: colors,
-          t: t,
         ),
     ];
 
-    // A child outside its parent's box cannot be hit, so the fan's box has to
-    // hold every bubble. The trigger sits at the bottom centre of it.
-    return TapRegion(
-      onTapOutside: (_) {
-        if (_open) _close();
-      },
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: (context) => Align(
+        alignment: Alignment.topLeft,
+        child: CompositedTransformFollower(
+          link: _link,
+          targetAnchor: Alignment.bottomCenter,
+          followerAnchor: Alignment.bottomCenter,
+          child: TapRegion(
+            groupId: _group,
+            onTapOutside: (_) {
+              if (_open) _close();
+            },
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (node, event) => _onEscape(event),
+              child: SizedBox(
+                width: _fanWidth,
+                height: _fanHeight,
+                child: Stack(clipBehavior: Clip.none, children: bubbles),
+              ),
+            ),
+          ),
+        ),
+      ),
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (node, event) => _onEscape(event),
-        child: SizedBox(
-          width: _fanWidth,
-          height: _fanHeight,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              ...bubbles,
-              Positioned(
-                left: _triggerLeft,
-                top: _triggerTop,
-                width: _triggerSize,
-                height: _triggerSize,
-                child: FeedbackButtonShell(
-                  key: const ValueKey('share-trigger'),
-                  label: _open ? t('close') : t('share'),
-                  onActivate: _toggle,
-                  pressScale: 0.92,
-                  focusRadius: BorderRadius.circular(999),
-                  builder: (context, state) {
-                    return Container(
-                      width: _triggerSize,
-                      height: _triggerSize,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _open ? colors.muted : colors.primary,
-                        border: Border.all(
-                          color: _open ? colors.border : colors.primary,
-                        ),
-                        borderRadius: BorderRadius.circular(999),
+        child: TapRegion(
+          groupId: _group,
+          child: SizedBox(
+            width: _triggerSize,
+            height: _triggerSize,
+            child: CompositedTransformTarget(
+              link: _link,
+              child: FeedbackButtonShell(
+                key: const ValueKey('share-trigger'),
+                label: _open ? t('close') : t('share'),
+                onActivate: _toggle,
+                pressScale: 0.92,
+                focusRadius: BorderRadius.circular(999),
+                builder: (context, state) {
+                  return Container(
+                    width: _triggerSize,
+                    height: _triggerSize,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _open ? colors.muted : colors.primary,
+                      border: Border.all(
+                        color: _open ? colors.border : colors.primary,
                       ),
-                      child: FeedbackSwapIcon(
-                        shown: _open,
-                        reduce: reduce,
-                        open: Icon(
-                          LucideIcons.x,
-                          size: 16,
-                          color: _open
-                              ? colors.foreground
-                              : colors.primaryForeground,
-                        ),
-                        closed: Icon(
-                          LucideIcons.share_2,
-                          size: 16,
-                          color: colors.primaryForeground,
-                        ),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: FeedbackSwapIcon(
+                      shown: _open,
+                      reduce: reduce,
+                      open: Icon(
+                        LucideIcons.x,
+                        size: 16,
+                        color: _open
+                            ? colors.foreground
+                            : colors.primaryForeground,
                       ),
-                    );
-                  },
-                ),
+                      closed: Icon(
+                        LucideIcons.share_2,
+                        size: 16,
+                        color: colors.primaryForeground,
+                      ),
+                    ),
+                  );
+                },
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  /// Escape closes the fan from anywhere in it, or from the trigger.
-  KeyEventResult _onEscape(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape &&
-        _open) {
-      _close();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  /// One action bubble. It springs out of the button on its arc, and home again.
+  /// One action bubble. It springs out of the trigger on its arc, and flies home
+  /// on a 180ms tween.
   Widget _bubble({
     required int index,
     required int count,
     required BeuiShareAction action,
     required bool reduce,
     required BeuiColors colors,
-    required BeuiTranslator t,
   }) {
     final spot = _spot(index, count);
     final lifted = _active == action.id;
@@ -353,12 +393,9 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
             milliseconds: reduce ? 0 : (count - 1 - index) * _staggerInMs,
           );
 
-    // Positioned sits directly in the Stack; closed bubbles take no focus or
-    // pointer input, so they cannot be reached while folded away.
-    // Each bubble starts on the trigger, and flies out from there.
+    // Laid out where the bubble rests, so it hit-tests there; the motion is a
+    // translation back to the trigger that is the identity once it has landed.
     return Positioned(
-      // Laid out where the bubble rests, so it hit-tests there; the motion is a
-      // translation back to the trigger that is the identity once it has landed.
       left: _triggerLeft + spot.dx,
       top: _triggerTop + spot.dy,
       width: _triggerSize,
@@ -372,7 +409,11 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
             delay: delay,
             builder: (context, open) => SingleMotionBuilder(
               value: open,
-              motion: motionFor(context, _springFan, isMovement: true),
+              motion: motionFor(
+                context,
+                _open ? _springFan : _home,
+                isMovement: true,
+              ),
               builder: (context, p, _) => SingleMotionBuilder(
                 value: lifted ? 1 : 0,
                 motion: motionFor(context, _springHover, isMovement: true),
@@ -397,8 +438,6 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
                           side: side,
                           reduce: reduce,
                           colors: colors,
-                          t: t,
-                          sideX: spot.dx,
                         ),
                       ),
                     ),
@@ -422,8 +461,6 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
     required _LabelSide side,
     required bool reduce,
     required BeuiColors colors,
-    required BeuiTranslator t,
-    required double sideX,
   }) {
     // Arrow keys reach this Focus from the bubble's own focus node, so it wraps
     // the button rather than sitting inside it.

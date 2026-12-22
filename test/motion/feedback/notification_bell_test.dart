@@ -1,5 +1,6 @@
 // ignore_for_file: implementation_imports
 
+import 'package:beui/src/motion/digit_swap.dart';
 import 'package:beui/src/motion/feedback/notification_bell.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -41,6 +42,48 @@ void main() {
     expect(_label('Notifications, 12 unread'), findsOneWidget);
     expect(find.bySemanticsLabel('9+'), findsNothing);
     handle.dispose();
+  });
+
+  group('the badge digit', () {
+    // The badge is the nearest Container above the digits.
+    void expectCentred(WidgetTester tester) {
+      final digits = find.byType(BeuiDigitSwap);
+      final badge = find
+          .ancestor(of: digits, matching: find.byType(Container))
+          .first;
+      final badgeCentre = tester.getCenter(badge);
+      final digitCentre = tester.getCenter(digits);
+      expect(digitCentre.dx, closeTo(badgeCentre.dx, 0.5));
+      expect(digitCentre.dy, closeTo(badgeCentre.dy, 0.5));
+    }
+
+    testWidgets('is centred for one digit', (tester) async {
+      await tester.pumpWidget(
+        beuiTestApp(const BeuiNotificationBell(count: 1)),
+      );
+      await pumpFrames(tester, 30);
+      expectCentred(tester);
+    });
+
+    testWidgets('is centred for "9+"', (tester) async {
+      await tester.pumpWidget(
+        beuiTestApp(const BeuiNotificationBell(count: 12)),
+      );
+      await pumpFrames(tester, 30);
+      expectCentred(tester);
+    });
+
+    testWidgets('stays centred while the count rolls', (tester) async {
+      await tester.pumpWidget(
+        beuiTestApp(const BeuiNotificationBell(count: 1)),
+      );
+      await pumpFrames(tester, 30);
+      await tester.pumpWidget(
+        beuiTestApp(const BeuiNotificationBell(count: 2)),
+      );
+      await pumpFrames(tester, 3);
+      expectCentred(tester);
+    });
   });
 
   testWidgets('a disabled bell ignores presses', (tester) async {

@@ -87,24 +87,24 @@ class BeuiMessageStatus extends StatefulWidget {
 class _BeuiMessageStatusState extends State<BeuiMessageStatus>
     with TickerProviderStateMixin {
   // The ring fills over 2.4s while sending, from empty.
-  late final AnimationController _ring = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _progressMs),
-  );
+  late final AnimationController _ring;
   // The ring closes from where it was to full when the send ends.
-  late final AnimationController _close = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _closeMs),
-    value: 1,
-  );
+  late final AnimationController _close;
   double _closeFrom = 1;
 
   @override
   void initState() {
     super.initState();
     // Built at mount, so disposing before the first change is safe.
-    _ring;
-    _close;
+    _ring = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _progressMs),
+    );
+    _close = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _closeMs),
+      value: 1,
+    );
     if (widget.status == BeuiMessageStatusValue.sending) {
       _ring.forward(from: 0);
     }
@@ -346,18 +346,18 @@ class _Badge extends StatefulWidget {
 }
 
 class _BadgeState extends State<_Badge> with SingleTickerProviderStateMixin {
+  // A pop of 1 to 1.16 to 1, as the colour lands.
+  late final AnimationController _pop;
+  Timer? _popTimer;
+
   @override
   void initState() {
     super.initState();
-    _pop;
+    _pop = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _popMs),
+    );
   }
-
-  // A pop of 1 to 1.16 to 1, as the colour lands.
-  late final AnimationController _pop = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _popMs),
-  );
-  Timer? _popTimer;
 
   @override
   void didUpdateWidget(_Badge oldWidget) {
@@ -398,41 +398,46 @@ class _BadgeState extends State<_Badge> with SingleTickerProviderStateMixin {
           delay: filled
               ? const Duration(milliseconds: _drawDelayMs)
               : Duration.zero,
-          builder: (context, check) => AnimatedBuilder(
-            animation: _pop,
-            builder: (context, _) {
-              final popScale = widget.read && !reduce
-                  ? feedbackKeyframe(
-                      _pop.value,
-                      const [1, 1.16, 1],
-                      curves: const <Curve>[beuiEaseOut],
-                    )
-                  : 1.0;
-              final tinted = Color.lerp(
-                widget.restColor,
-                widget.primary,
-                tint.clamp(0.0, 1.0),
-              )!;
-              return Transform.scale(
-                scale: popScale,
-                child: CustomPaint(
-                  size: const Size.square(_badge),
-                  painter: _BadgePainter(
-                    color: tinted,
-                    background: widget.background,
-                    ring: widget.ring,
-                    ringLength: widget.ringLength,
-                    trackOpacity: widget.ring && !filled ? 0.25 : 0,
-                    discOpacity: reduce
-                        ? (filled ? 1 : 0)
-                        : disc.clamp(0.0, 1.0),
-                    checkLength: reduce
-                        ? (filled ? 1 : 0)
-                        : check.clamp(0.0, 1.0),
+          builder: (context, check) => FeedbackAnimatedValue(
+            // The track fades in and out over 160ms, as its FADE does.
+            value: widget.ring && !filled ? 0.25 : 0,
+            duration: const Duration(milliseconds: _fillMs),
+            builder: (context, track) => AnimatedBuilder(
+              animation: _pop,
+              builder: (context, _) {
+                final popScale = widget.read && !reduce
+                    ? feedbackKeyframe(
+                        _pop.value,
+                        const [1, 1.16, 1],
+                        curves: const <Curve>[beuiEaseOut],
+                      )
+                    : 1.0;
+                final tinted = Color.lerp(
+                  widget.restColor,
+                  widget.primary,
+                  tint.clamp(0.0, 1.0),
+                )!;
+                return Transform.scale(
+                  scale: popScale,
+                  child: CustomPaint(
+                    size: const Size.square(_badge),
+                    painter: _BadgePainter(
+                      color: tinted,
+                      background: widget.background,
+                      ring: widget.ring,
+                      ringLength: widget.ringLength,
+                      trackOpacity: track.clamp(0.0, 1.0),
+                      discOpacity: reduce
+                          ? (filled ? 1 : 0)
+                          : disc.clamp(0.0, 1.0),
+                      checkLength: reduce
+                          ? (filled ? 1 : 0)
+                          : check.clamp(0.0, 1.0),
+                    ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),

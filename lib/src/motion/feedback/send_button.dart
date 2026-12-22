@@ -87,38 +87,37 @@ class BeuiSendButton extends StatefulWidget {
 
 class _BeuiSendButtonState extends State<BeuiSendButton>
     with TickerProviderStateMixin {
-  @override
-  void initState() {
-    super.initState();
-    // The controllers are built here, at mount, so disposing before the first
-    // send can never reach an uninitialised late field.
-    _launch;
-    _trail;
-    _bounce;
-    _draw;
-  }
-
   _SendPhase _phase = _SendPhase.idle;
   // Counts sends, so each one replays the contrail.
   int _flights = 0;
 
-  late final AnimationController _launch = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _launchMs),
-  );
-  late final AnimationController _trail = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _trailMs),
-  );
+  late final AnimationController _launch;
+  late final AnimationController _trail;
   // Runs only while the button is sending.
-  late final AnimationController _bounce = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _bounceCycleMs),
-  );
-  late final AnimationController _draw = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _drawMs),
-  );
+  late final AnimationController _bounce;
+  late final AnimationController _draw;
+
+  @override
+  void initState() {
+    super.initState();
+    // Built at mount, so disposing before the first send is safe.
+    _launch = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _launchMs),
+    );
+    _trail = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _trailMs),
+    );
+    _bounce = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _bounceCycleMs),
+    );
+    _draw = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _drawMs),
+    );
+  }
 
   Timer? _waitTimer;
   Timer? _settleTimer;

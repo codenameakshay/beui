@@ -90,6 +90,67 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('takes 40x40 in the layout, open and closed', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      beuiTestApp(BeuiShareButton(onAction: (_) async {})),
+    );
+    expect(tester.getSize(find.byType(BeuiShareButton)), const Size(40, 40));
+    await tester.tap(find.byKey(const ValueKey('share-trigger')));
+    await pumpFrames(tester, 75);
+    expect(tester.getSize(find.byType(BeuiShareButton)), const Size(40, 40));
+    handle.dispose();
+  });
+
+  for (final entry in {
+    'Copy link': 'copy',
+    'Email': 'email',
+    'Message': 'message',
+  }.entries) {
+    testWidgets('the ${entry.key} bubble can be tapped', (tester) async {
+      final handle = tester.ensureSemantics();
+      final chosen = <String>[];
+      await tester.pumpWidget(
+        beuiTestApp(BeuiShareButton(onAction: (id) async => chosen.add(id))),
+      );
+      await tester.tap(find.byKey(const ValueKey('share-trigger')));
+      await pumpFrames(tester, 75);
+      await tester.tapAt(tester.getCenter(_label(entry.key)));
+      await pumpFrames(tester, 5);
+      expect(chosen, [entry.value]);
+      handle.dispose();
+    });
+  }
+
+  testWidgets('the fan comes down once the 180ms fly-home has ended', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      beuiTestApp(BeuiShareButton(onAction: (_) async {})),
+    );
+    await tester.tap(find.byKey(const ValueKey('share-trigger')));
+    await pumpFrames(tester, 75);
+    await tester.tap(find.byKey(const ValueKey('share-trigger')));
+    // Still flying home at 100ms, and gone well before the old 500ms cut-off.
+    await pumpFrames(tester, 5);
+    expect(find.byType(CompositedTransformFollower), findsOneWidget);
+    await pumpFrames(tester, 15);
+    expect(find.byType(CompositedTransformFollower), findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('disposing while open, mid fly-home, is clean', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(BeuiShareButton(onAction: (_) async {})),
+    );
+    await tester.tap(find.byKey(const ValueKey('share-trigger')));
+    await pumpFrames(tester, 10);
+    await tester.pumpWidget(const SizedBox());
+    await pumpFrames(tester, 40);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('disposing mid fan is safe', (tester) async {
     await tester.pumpWidget(
       beuiTestApp(BeuiShareButton(onAction: (_) async {})),

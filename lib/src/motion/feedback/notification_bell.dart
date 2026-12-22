@@ -95,32 +95,32 @@ class _BeuiNotificationBellState extends State<BeuiNotificationBell>
   // set in initState, so the baseline is the widget as first built.
   late int _seen;
 
-  late final AnimationController _swing = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _ringMs),
-  );
-  late final AnimationController _nodCtl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _nodMs),
-  );
-  late final AnimationController _wave = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _waveMs),
-  );
-  late final AnimationController _bumpCtl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _bumpMs),
-  );
+  late final AnimationController _swing;
+  late final AnimationController _nodCtl;
+  late final AnimationController _wave;
+  late final AnimationController _bumpCtl;
 
   int get _count => widget.count ?? _internal;
 
   @override
   void initState() {
     super.initState();
-    _swing;
-    _nodCtl;
-    _wave;
-    _bumpCtl;
+    _swing = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _ringMs),
+    );
+    _nodCtl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _nodMs),
+    );
+    _wave = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _waveMs),
+    );
+    _bumpCtl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _bumpMs),
+    );
     _internal = widget.defaultCount;
     _seen = _count;
   }
@@ -352,16 +352,20 @@ class _Badge extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         boxShadow: [BoxShadow(color: background, spreadRadius: 2)],
       ),
-      // glyphStyle, not style: a full style would drop the theme's font.
-      child: BeuiDigitSwap(
-        value: label,
-        direction: BeuiDigitSwapDirection.up,
-        glyphStyle: const TextStyle(
-          fontSize: 11,
-          height: 1,
-          fontWeight: FontWeight.w500,
-          color: Color(0xFFFFFFFF),
-          fontFeatures: [FontFeature.tabularFigures()],
+      // Centred in the pill, at the pill's width and height. glyphStyle, not
+      // style: a full style would drop the theme's font.
+      child: Center(
+        widthFactor: 1,
+        child: BeuiDigitSwap(
+          value: label,
+          direction: BeuiDigitSwapDirection.up,
+          glyphStyle: const TextStyle(
+            fontSize: 11,
+            height: 1,
+            fontWeight: FontWeight.w500,
+            color: Color(0xFFFFFFFF),
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
         ),
       ),
     );

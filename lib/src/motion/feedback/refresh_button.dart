@@ -32,6 +32,8 @@ const _turnMs = 600;
 const _settleMs = 650;
 // While it works the arc breathes, long and short, like a spinner.
 const _breatheMs = 1100;
+// The arc's breath starts after the wind, and the arc closes over 0.3s.
+const _arcCloseMs = 300;
 // The check draws 280ms after a 60ms delay.
 const _checkDelayMs = 60;
 const _checkMs = 340;
@@ -86,51 +88,59 @@ class BeuiRefreshButton extends StatefulWidget {
 
 class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
     with TickerProviderStateMixin {
+  // Wind, then spin up: 0 to 0.18s winds, 0.18s to 0.68s spins up.
+  late final AnimationController _wind;
+  // The even turns, from 360 to 720 degrees, repeated while it works.
+  late final AnimationController _loop;
+  // The arc's breath, repeated while it works.
+  late final AnimationController _breathe;
+  late final AnimationController _settle;
+  late final AnimationController _check;
+  // The arc closes from where it was to a full ring, on its own 0.3s tween.
+  late final AnimationController _arcClose;
+
+  _RefreshPhase _phase = _RefreshPhase.idle;
+  double _settleFrom = 0;
+  double _settleTo = 0;
+  double _arcFrom = 1;
+  Timer? _waitTimer;
+  Timer? _breatheTimer;
+  Timer? _updatedTimer;
+
   @override
   void initState() {
     super.initState();
     // Built at mount, so disposing before the first refresh is safe.
-    _wind;
-    _loop;
-    _breathe;
-    _settle;
-    _check;
+    _wind = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _windMs + _spinUpMs),
+    );
+    _loop = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _turnMs),
+    );
+    _breathe = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _breatheMs),
+    );
+    _settle = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _settleMs),
+    )..addStatusListener(_onSettled);
+    _check = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _checkMs),
+    );
+    _arcClose = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _arcCloseMs),
+    );
   }
-
-  _RefreshPhase _phase = _RefreshPhase.idle;
-
-  // Wind, then spin up: 0 to 0.18s winds, 0.18s to 0.68s spins up.
-  late final AnimationController _wind = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _windMs + _spinUpMs),
-  );
-  // The even turns, from 360 to 720 degrees, repeated while it works.
-  late final AnimationController _loop = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _turnMs),
-  );
-  // The arc's breath, repeated while it works.
-  late final AnimationController _breathe = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _breatheMs),
-  );
-  late final AnimationController _settle = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _settleMs),
-  )..addStatusListener(_onSettled);
-  late final AnimationController _check = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _checkMs),
-  );
-
-  double _settleFrom = 0;
-  double _settleTo = 0;
-  Timer? _waitTimer;
-  Timer? _updatedTimer;
 
   @override
   void dispose() {
     _waitTimer?.cancel();
+    _breatheTimer?.cancel();
     _updatedTimer?.cancel();
     _settle.removeStatusListener(_onSettled);
     _wind.dispose();
@@ -138,7 +148,27 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
     _breathe.dispose();
     _settle.dispose();
     _check.dispose();
+    _arcClose.dispose();
     super.dispose();
+  }
+
+  /// The arc's length, 0 to 1: it breathes while working, once the wind has
+  /// settled into the spin; it closes on its own tween once the work settles.
+  double _arcLength() {
+    switch (_phase) {
+      case _RefreshPhase.idle:
+      case _RefreshPhase.updated:
+      case _RefreshPhase.settling:
+        final closing = beuiEaseOut.transform(_arcClose.value);
+        return _arcFrom + (1 - _arcFrom) * closing;
+      case _RefreshPhase.refreshing:
+        if (!_breathe.isAnimating) return 1;
+        return feedbackKeyframe(
+          _breathe.value,
+          const [0.9, 0.3, 0.9],
+          curves: const <Curve>[beuiEaseInOut],
+        );
+    }
   }
 
   void _onSettled(AnimationStatus status) {
@@ -158,6 +188,7 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
   }
 
   void _stopSpin() {
+    _breatheTimer?.cancel();
     _wind.stop();
     _loop.stop();
     _breathe.stop();
@@ -176,7 +207,10 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
     if (!reduce) {
       _wind.addStatusListener(_onWound);
       _wind.forward(from: 0);
-      _breathe.repeat();
+      // The breath waits out the wind, as the source's delay does.
+      _breatheTimer = Timer(const Duration(milliseconds: _windMs), () {
+        if (mounted && _phase == _RefreshPhase.refreshing) _breathe.repeat();
+      });
     }
     try {
       await widget.onRefresh?.call();
@@ -207,8 +241,11 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
     final to = (((from + 180) / 360).ceil()) * 360.0;
     _settleFrom = from;
     _settleTo = to;
+    // The arc closes from wherever its breath has left it.
+    _arcFrom = _arcLength();
     _stopSpin();
     setState(() => _phase = _RefreshPhase.settling);
+    _arcClose.forward(from: 0);
     _settle.forward(from: 0);
   }
 
@@ -330,11 +367,12 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
                       _breathe,
                       _settle,
                       _check,
+                      _arcClose,
                     ]),
                     builder: (context, _) => _RefreshIcon(
                       angle: _angle(),
                       working: _phase == _RefreshPhase.refreshing && !reduce,
-                      breath: feedbackSeconds(_breathe) / (_breatheMs / 1000),
+                      arcLength: _arcLength(),
                       updated: updated,
                       checkProgress: reduce
                           ? 1
@@ -366,7 +404,7 @@ class _RefreshIcon extends StatelessWidget {
   const _RefreshIcon({
     required this.angle,
     required this.working,
-    required this.breath,
+    required this.arcLength,
     required this.updated,
     required this.checkProgress,
     required this.color,
@@ -378,8 +416,8 @@ class _RefreshIcon extends StatelessWidget {
   /// Whether the arc is spinning. Its arrowhead tucks away while it is.
   final bool working;
 
-  /// Position of the arc's breath, 0 to 1 over one cycle.
-  final double breath;
+  /// The arc's length, 0 to 1: breathing while it spins, closing once it settles.
+  final double arcLength;
 
   /// Whether the check is showing in place of the arrows.
   final bool updated;
@@ -391,14 +429,7 @@ class _RefreshIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The arc breathes 0.9 to 0.3 and back while working; it is closed at rest.
-    final arcLength = working
-        ? feedbackKeyframe(
-            breath,
-            const [0.9, 0.3, 0.9],
-            curves: const <Curve>[beuiEaseInOut],
-          )
-        : 1.0;
+    final arcLength = this.arcLength;
     final arc = beuiSvgPath('M21 12a9 9 0 1 1-2.64-6.36L21 8');
     final head = beuiSvgPath('M21 3v5h-5');
     final checkPath = feedbackPathRange(

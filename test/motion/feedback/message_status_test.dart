@@ -1,5 +1,6 @@
 // ignore_for_file: implementation_imports
 
+import 'package:beui/src/motion/feedback/_feedback_button.dart';
 import 'package:beui/src/motion/feedback/message_status.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,6 +75,21 @@ void main() {
     expect(_label('Read'), findsOneWidget);
     expect(tester.hasRunningAnimations, isFalse);
     handle.dispose();
+  });
+
+  testWidgets('the ring track fades in while sending', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiMessageStatus(status: BeuiMessageStatusValue.sending),
+      ),
+    );
+    // The track eases to 25% over 160ms, not all at once.
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is FeedbackAnimatedValue && w.value == 0.25,
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('disposing mid animation is safe', (tester) async {

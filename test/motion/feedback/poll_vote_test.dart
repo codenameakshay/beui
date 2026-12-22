@@ -87,6 +87,50 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a result bar scales its width only, at the row full height', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiPollVote(
+          options: _options,
+          controlled: true,
+          value: 'springs',
+          onValueChange: (_) {},
+        ),
+        reduce: true,
+      ),
+    );
+    await tester.pump();
+    final bars = tester
+        .widgetList<FractionallySizedBox>(
+          find.descendant(
+            of: find.byType(BeuiPollVote),
+            matching: find.byType(FractionallySizedBox),
+          ),
+        )
+        .toList();
+    // One bar per option. Only the width is a factor, so the height is the row's.
+    expect(bars, hasLength(3));
+    for (final bar in bars) {
+      expect(bar.heightFactor, isNull);
+    }
+    // 43 of 101 votes for Springs.
+    expect(bars.first.widthFactor, closeTo(43 / 101, 0.001));
+    expect(
+      tester
+          .getSize(
+            find.descendant(
+              of: find.byType(FractionallySizedBox).first,
+              matching: find.byType(ColoredBox),
+            ),
+          )
+          .height,
+      // The row is 40 tall with its 1px border; the bar fills inside the border.
+      38,
+    );
+  });
+
   testWidgets('disposing mid animation is safe', (tester) async {
     await tester.pumpWidget(
       beuiTestApp(BeuiPollVote(options: _options, onValueChange: (_) {})),

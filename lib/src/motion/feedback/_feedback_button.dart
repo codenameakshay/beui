@@ -283,18 +283,19 @@ class FeedbackAnimatedValue extends StatefulWidget {
 
 class _FeedbackAnimatedValueState extends State<FeedbackAnimatedValue>
     with SingleTickerProviderStateMixin {
+  // Unbounded, so values such as a percentage or a count can be eased to.
+  late final AnimationController _controller;
+  Timer? _timer;
+
   @override
   void initState() {
     super.initState();
-    _controller;
+    // Unbounded, so values such as a percentage or a count can be eased to.
+    _controller = AnimationController.unbounded(
+      vsync: this,
+      value: widget.value,
+    );
   }
-
-  // Unbounded, so values such as a percentage or a count can be eased to.
-  late final AnimationController _controller = AnimationController.unbounded(
-    vsync: this,
-    value: widget.value,
-  );
-  Timer? _timer;
 
   @override
   void didUpdateWidget(FeedbackAnimatedValue oldWidget) {

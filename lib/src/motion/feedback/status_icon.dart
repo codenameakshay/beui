@@ -117,24 +117,12 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
   final ValueNotifier<double> _arcLength = ValueNotifier(_arcShort);
 
   // Open to the short length from wherever the arc was, then breathe.
-  late final AnimationController _open =
-      AnimationController(
-          vsync: this,
-          duration: const Duration(milliseconds: _openMs),
-        )
-        ..addListener(_onOpen)
-        ..addStatusListener(_onOpened);
-  late final AnimationController _breath = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _breathMs),
-  )..addListener(_onBreath);
+  late final AnimationController _open;
+  late final AnimationController _breath;
   // The spring that closes the ring when the work settles.
-  late final AnimationController _close = AnimationController(
-    vsync: this,
-    value: _arcShort,
-  )..addListener(() => _arcLength.value = _close.value);
+  late final AnimationController _close;
 
-  late final Ticker _ticker = createTicker(_onTick);
+  late final Ticker _ticker;
 
   Duration _lastTick = Duration.zero;
 
@@ -160,10 +148,20 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
   @override
   void initState() {
     super.initState();
-    _ticker;
-    _open;
-    _breath;
-    _close;
+    _open =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: _openMs),
+          )
+          ..addListener(_onOpen)
+          ..addStatusListener(_onOpened);
+    _breath = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _breathMs),
+    )..addListener(_onBreath);
+    _close = AnimationController(vsync: this, value: _arcShort)
+      ..addListener(() => _arcLength.value = _close.value);
+    _ticker = createTicker(_onTick);
     _seen = widget.status;
   }
 
@@ -357,99 +355,104 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
       BeuiStatusIconStatus.error => 'error',
     };
 
-    final icon = SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // The arc: turns as a whole and breathes in length.
-          FeedbackAnimatedValue(
-            value: syncing || settled ? 1 : 0,
-            duration: const Duration(milliseconds: _outMs),
-            builder: (context, arcOpacity) => AnimatedBuilder(
-              animation: Listenable.merge([_angle, _arcLength]),
-              builder: (context, _) => CustomPaint(
-                size: Size.square(widget.size),
-                painter: _ArcPainter(
-                  color: colors.foreground,
-                  angle: _angle.value,
-                  length: _arcLength.value,
-                  opacity: arcOpacity.clamp(0.0, 1.0),
-                  tint: color,
-                ),
-              ),
-            ),
-          ),
-          // Idle: a faint ring.
-          FeedbackAnimatedValue(
-            value: idle ? 0.9 : 0,
-            duration: const Duration(milliseconds: _outMs),
-            builder: (context, ringOpacity) => FeedbackStrokes(
-              size: widget.size,
-              color: color.withValues(
-                alpha: color.a * ringOpacity.clamp(0.0, 1.0),
-              ),
-              strokeWidth: 2,
-              viewBox: _arcViewBox,
-              paths: [
-                Path()..addOval(
-                  Rect.fromCircle(center: const Offset(12, 12), radius: 9.5),
-                ),
-              ],
-            ),
-          ),
-          // The fill: pops in once the ring has closed.
-          FeedbackDelayedValue<double>(
-            value: settled ? 1 : 0,
-            delay: settled && !reduce
-                ? const Duration(milliseconds: _fillDelayMs)
-                : Duration.zero,
-            builder: (context, fill) => SingleMotionBuilder(
-              value: fill,
-              motion: motionFor(context, beuiSpringSwap, isMovement: true),
-              builder: (context, p, _) => Opacity(
-                opacity: p.clamp(0.0, 1.0),
-                child: Transform.scale(
-                  scale: reduce ? 1 : 0.6 + 0.4 * p.clamp(0.0, 1.0),
-                  child: CustomPaint(
-                    size: Size.square(widget.size),
-                    painter: _DiskPainter(color: color, radius: 10.5),
+    // Every part takes the colour from the transition, so a state change eases
+    // its colour over 200ms, as the source's transition-colors does.
+    final icon = _ColorTransition(
+      color: color,
+      builder: (color) => SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // The arc: turns as a whole and breathes in length.
+            FeedbackAnimatedValue(
+              value: syncing || settled ? 1 : 0,
+              duration: const Duration(milliseconds: _outMs),
+              builder: (context, arcOpacity) => AnimatedBuilder(
+                animation: Listenable.merge([_angle, _arcLength]),
+                builder: (context, _) => CustomPaint(
+                  size: Size.square(widget.size),
+                  painter: _ArcPainter(
+                    color: colors.foreground,
+                    angle: _angle.value,
+                    length: _arcLength.value,
+                    opacity: arcOpacity.clamp(0.0, 1.0),
+                    tint: color,
                   ),
                 ),
               ),
             ),
-          ),
-          // The marks, white on the fill. Each draws while its state shows.
-          _Mark(
-            shown: status == BeuiStatusIconStatus.success,
-            reduce: reduce,
-            size: widget.size,
-            strokeWidth: 2.2,
-            path: beuiSvgPath('M7.8 12.3l2.8 2.8 5.6-5.8'),
-          ),
-          _Mark(
-            shown: status == BeuiStatusIconStatus.warning,
-            reduce: reduce,
-            size: widget.size,
-            strokeWidth: 2.2,
-            path: beuiSvgPath('M12 7.4v5.2'),
-          ),
-          _Mark(
-            shown: status == BeuiStatusIconStatus.warning,
-            reduce: reduce,
-            size: widget.size,
-            strokeWidth: 2.6,
-            path: beuiSvgPath('M12 16.3v.01'),
-          ),
-          _Mark(
-            shown: status == BeuiStatusIconStatus.error,
-            reduce: reduce,
-            size: widget.size,
-            strokeWidth: 2.2,
-            path: beuiSvgPath('M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6'),
-          ),
-        ],
+            // Idle: a faint ring.
+            FeedbackAnimatedValue(
+              value: idle ? 0.9 : 0,
+              duration: const Duration(milliseconds: _outMs),
+              builder: (context, ringOpacity) => FeedbackStrokes(
+                size: widget.size,
+                color: color.withValues(
+                  alpha: color.a * ringOpacity.clamp(0.0, 1.0),
+                ),
+                strokeWidth: 2,
+                viewBox: _arcViewBox,
+                paths: [
+                  Path()..addOval(
+                    Rect.fromCircle(center: const Offset(12, 12), radius: 9.5),
+                  ),
+                ],
+              ),
+            ),
+            // The fill: pops in once the ring has closed.
+            FeedbackDelayedValue<double>(
+              value: settled ? 1 : 0,
+              delay: settled && !reduce
+                  ? const Duration(milliseconds: _fillDelayMs)
+                  : Duration.zero,
+              builder: (context, fill) => SingleMotionBuilder(
+                value: fill,
+                motion: motionFor(context, beuiSpringSwap, isMovement: true),
+                builder: (context, p, _) => Opacity(
+                  opacity: p.clamp(0.0, 1.0),
+                  child: Transform.scale(
+                    scale: reduce ? 1 : 0.6 + 0.4 * p.clamp(0.0, 1.0),
+                    child: CustomPaint(
+                      size: Size.square(widget.size),
+                      painter: _DiskPainter(color: color, radius: 10.5),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // The marks, white on the fill. Each draws while its state shows.
+            _Mark(
+              shown: status == BeuiStatusIconStatus.success,
+              reduce: reduce,
+              size: widget.size,
+              strokeWidth: 2.2,
+              path: beuiSvgPath('M7.8 12.3l2.8 2.8 5.6-5.8'),
+            ),
+            _Mark(
+              shown: status == BeuiStatusIconStatus.warning,
+              reduce: reduce,
+              size: widget.size,
+              strokeWidth: 2.2,
+              path: beuiSvgPath('M12 7.4v5.2'),
+            ),
+            _Mark(
+              shown: status == BeuiStatusIconStatus.warning,
+              reduce: reduce,
+              size: widget.size,
+              strokeWidth: 2.6,
+              path: beuiSvgPath('M12 16.3v.01'),
+            ),
+            _Mark(
+              shown: status == BeuiStatusIconStatus.error,
+              reduce: reduce,
+              size: widget.size,
+              strokeWidth: 2.2,
+              path: beuiSvgPath('M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6'),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -465,6 +468,67 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
       label: t(key),
       image: true,
       child: ExcludeSemantics(child: frame),
+    );
+  }
+}
+
+/// The source's transition-colors: when [color] changes, the colour eases from
+/// where it was over 200ms, on Tailwind's default ease.
+class _ColorTransition extends StatefulWidget {
+  const _ColorTransition({required this.color, required this.builder});
+
+  final Color color;
+  final Widget Function(Color color) builder;
+
+  @override
+  State<_ColorTransition> createState() => _ColorTransitionState();
+}
+
+class _ColorTransitionState extends State<_ColorTransition>
+    with SingleTickerProviderStateMixin {
+  // Built at mount, so disposing before any change is safe.
+  late final AnimationController _controller;
+  late Color _from;
+  late Color _to;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+      value: 1,
+    );
+    _from = widget.color;
+    _to = widget.color;
+  }
+
+  @override
+  void didUpdateWidget(_ColorTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.color == _to) return;
+    _from = _current;
+    _to = widget.color;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Color get _current => Color.lerp(
+    _from,
+    _to,
+    const Cubic(0.4, 0, 0.2, 1).transform(_controller.value),
+  )!;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => widget.builder(_current),
     );
   }
 }

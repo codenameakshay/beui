@@ -98,18 +98,18 @@ class _BeuiLockToggleState extends State<BeuiLockToggle>
 
   // Every part of the change, over one timeline. It starts done, so the
   // first state shows without moving.
-  late final AnimationController _change = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: _totalMs),
-    value: 1,
-  );
+  late final AnimationController _change;
 
   bool get _locked => widget.locked ?? _internal;
 
   @override
   void initState() {
     super.initState();
-    _change;
+    _change = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _totalMs),
+      value: 1,
+    );
     _internal = widget.defaultLocked;
     _seen = _locked;
   }

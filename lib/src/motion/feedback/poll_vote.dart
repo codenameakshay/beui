@@ -266,7 +266,8 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
             : colors.border;
         return Container(
           height: 40,
-          clipBehavior: Clip.hardEdge,
+          // Clips the bar to the row's rounded shape.
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: !voted && state.hovered
                 ? colors.muted.withValues(alpha: 0.60)
@@ -293,8 +294,10 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
                             ),
                       isMovement: true,
                     ),
-                    builder: (context, scale, _) => Transform.scale(
-                      scale: scale.clamp(0.0, 1.0),
+                    // Scales the width only, from the left, at the row's full
+                    // height. The row's clip gives it the rounded ends.
+                    builder: (context, scale, _) => FractionallySizedBox(
+                      widthFactor: scale.clamp(0.0, 1.0),
                       alignment: Alignment.centerLeft,
                       child: ColoredBox(
                         color: mine

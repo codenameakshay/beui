@@ -1,6 +1,9 @@
 // ignore_for_file: implementation_imports
 
+import 'package:beui/src/motion/_engine.dart';
+import 'package:beui/src/motion/feedback/_feedback_button.dart';
 import 'package:beui/src/motion/feedback/mute_toggle.dart';
+import 'package:beui/src/tokens/motion.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,8 +73,37 @@ void main() {
       beuiTestApp(BeuiMuteToggle(onMutedChange: (_) {}), reduce: true),
     );
     await tester.tap(find.byType(BeuiMuteToggle));
-    await tester.pump();
+    // Step real frames so every finished tween has released its ticker.
+    await pumpFrames(tester, 30);
     expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('muting folds the waves on an ease-in tween', (tester) async {
+    await tester.pumpWidget(beuiTestApp(BeuiMuteToggle(onMutedChange: (_) {})));
+    await tester.tap(find.byType(BeuiMuteToggle));
+    await tester.pump();
+    // One fade per wave, both on the source's FOLD ease.
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is FeedbackAnimatedValue && w.curve == beuiEaseIn,
+      ),
+      findsNWidgets(2),
+    );
+  });
+
+  testWidgets('unmuting springs the waves out', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(BeuiMuteToggle(defaultMuted: true, onMutedChange: (_) {})),
+    );
+    await tester.tap(find.byType(BeuiMuteToggle));
+    await tester.pump();
+    // The press squish is one spring; each wave is another.
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SingleMotionBuilder && identical(w.motion, beuiSpringPress),
+      ),
+      findsNWidgets(3),
+    );
   });
 
   testWidgets('disposing mid animation is safe', (tester) async {

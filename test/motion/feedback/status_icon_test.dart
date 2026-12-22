@@ -1,5 +1,6 @@
 // ignore_for_file: implementation_imports
 
+import 'package:beui/src/motion/feedback/_feedback_button.dart';
 import 'package:beui/src/motion/feedback/status_icon.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,6 +67,29 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('colour eases over 200ms when the state changes', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiStatusIcon(status: BeuiStatusIconStatus.success)),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiStatusIcon(status: BeuiStatusIconStatus.idle)),
+    );
+    // The idle ring is the first stroke; compare its colour as it eases.
+    Color ring() => tester
+        .widget<FeedbackStrokes>(find.byType(FeedbackStrokes).first)
+        .color;
+    await tester.pump(const Duration(milliseconds: 40));
+    final early = ring();
+    await pumpFrames(tester, 30);
+    final settled = ring();
+    expect((
+      early.r,
+      early.g,
+      early.b,
+    ), isNot((settled.r, settled.g, settled.b)));
   });
 
   testWidgets('disposing mid spin releases the ticker', (tester) async {

@@ -1,5 +1,7 @@
 // ignore_for_file: implementation_imports
 
+import 'package:beui/src/motion/_svg_path.dart';
+import 'package:beui/src/motion/feedback/_feedback_button.dart';
 import 'package:beui/src/motion/feedback/refresh_button.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -97,6 +99,53 @@ void main() {
   ) async {
     await tester.pumpWidget(beuiTestApp(const BeuiRefreshButton()));
     expect(tester.getSize(find.byType(BeuiRefreshButton)).width, lessThan(200));
+  });
+
+  group('the arc', () {
+    // The arc's share of its full length, read from the stroke it is drawn with.
+    double arcFraction(WidgetTester tester) {
+      double length(Path path) =>
+          path.computeMetrics().fold(0, (sum, metric) => sum + metric.length);
+      final full = length(beuiSvgPath('M21 12a9 9 0 1 1-2.64-6.36L21 8'));
+      final drawn = tester
+          .widget<FeedbackStrokes>(find.byType(FeedbackStrokes).first)
+          .paths
+          .first;
+      return length(drawn) / full;
+    }
+
+    testWidgets('breathes only after the 180ms wind', (tester) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          BeuiRefreshButton(
+            onRefresh: () => Future<void>.delayed(const Duration(seconds: 10)),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(BeuiRefreshButton));
+      await pumpFrames(tester, 5);
+      expect(arcFraction(tester), closeTo(1, 0.01));
+      await pumpFrames(tester, 25);
+      expect(arcFraction(tester), lessThan(0.95));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets('closes on its own 0.3s tween once the work settles', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(BeuiRefreshButton(onRefresh: () async {})),
+      );
+      await tester.tap(find.byType(BeuiRefreshButton));
+      // The settle starts at 1.1s; the breath has not yet reached a full ring.
+      await pumpFrames(tester, 56);
+      expect(arcFraction(tester), lessThan(0.99));
+      // 0.42s into the settle the 0.3s close is done.
+      await pumpFrames(tester, 20);
+      expect(arcFraction(tester), closeTo(1, 0.01));
+      await pumpFrames(tester, 80);
+    });
   });
 
   testWidgets('disposing mid spin releases the ticker', (tester) async {
