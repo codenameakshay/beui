@@ -88,6 +88,10 @@ class _TooltipSession {
   bool isWarm(Duration skipDelay) =>
       _closedAt != null && clock.now().difference(_closedAt!) < skipDelay;
 
+  /// Another label holds the session, so the pointer is crossing between
+  /// triggers and this one should open at once.
+  bool hasOtherActive(Object owner) => _active != null && _active != owner;
+
   void claim(Object owner, VoidCallback close) {
     final cancelled = pending.entries
         .where((entry) => entry.key != owner)
@@ -302,11 +306,21 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     debugLabel: 'Tooltip trigger scope',
   );
   late bool _internalOpen = widget.defaultOpen;
-  bool get _open => !widget.disabled && (widget.open ?? _internalOpen);
+  // The anchor is inside something inert. Hides the label even when controlled
+  // `open` is true, as upstream's `open && !anchorInert`.
+  bool _anchorIsInert = false;
+  bool get _open =>
+      !widget.disabled && !_anchorIsInert && (widget.open ?? _internalOpen);
   bool _focused = false;
   bool _pointerFocus = false;
   PointerDeviceKind? _pointerKind;
   bool _suppressed = false;
+  // Show and hide without the fade: keyboard focus, a warm neighbour, a label
+  // replaced by another, Escape, or focus leaving by the keyboard.
+  bool _instant = false;
+  // Where the arrow's centre sits along the surface's edge, in overlay coordinates
+  // relative to the surface. Null until the first measurement.
+  double? _arrowAlong;
   Offset? _touchStart;
   bool _touchWasOpen = false;
   ({Path corridor, Rect source, Rect target})? _grace;
@@ -404,6 +418,37 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
       if (widget.avoidCollisions && _open) _measureCollision();
     }
     if (_open) _measureCollision();
+    _refreshInert();
+  }
+
+  /// Re-checks the anchor's inert state after a rebuild. Post-frame, so the
+  /// ancestors have settled. Un-inerting lets a controlled label show again.
+  void _refreshInert() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_anchorInert()) {
+        _hideForInert();
+      } else if (_anchorIsInert) {
+        setState(() => _anchorIsInert = false);
+      }
+    });
+  }
+
+  /// Closes the label because its anchor went inert: at once, with no fade, and
+  /// the pending hover or close timers dropped.
+  void _hideForInert() {
+    _timer?.cancel();
+    _timer = null;
+    _grace = null;
+    _tooltipSession.release(_owner, warm: false);
+    if (_anchorIsInert) return;
+    final wasOpen = _open;
+    setState(() {
+      _anchorIsInert = true;
+      _instant = true;
+      if (widget.open == null) _internalOpen = false;
+    });
+    if (wasOpen) widget.onOpenChange?.call(false);
   }
 
   @override
@@ -411,62 +456,95 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     if (_open) _measureCollision();
   }
 
-  void _show({bool immediate = false}) {
-    if (widget.disabled) return;
+  /// Whether the trigger sits inside something inert: a subtree that takes no
+  /// pointer input (`IgnorePointer`, `AbsorbPointer`) or no focus
+  /// (`ExcludeFocus`). The Flutter analogue of the `[inert]` attribute. An
+  /// inert anchor keeps its label hidden and closes one already showing.
+  bool _anchorInert() {
+    final element = _anchorKey.currentContext;
+    if (element == null) return false;
+    var inert = false;
+    element.visitAncestorElements((ancestor) {
+      final widget = ancestor.widget;
+      if ((widget is IgnorePointer && widget.ignoring) ||
+          (widget is AbsorbPointer && widget.absorbing) ||
+          (widget is ExcludeFocus && widget.excluding)) {
+        inert = true;
+        return false;
+      }
+      return true;
+    });
+    return inert;
+  }
+
+  void _show({bool immediate = false, bool instant = false}) {
+    if (widget.disabled || _anchorInert()) return;
     _timer?.cancel();
     _timer = null;
     if (_open) return;
-    final warm = _tooltipSession.isWarm(
-      _provider?.skipDelay ?? const Duration(milliseconds: 300),
-    );
+    // Warm: another label holds the session (the pointer is crossing to this
+    // one), or one closed a moment ago. Either way skip the delay and the fade.
+    final warm =
+        _tooltipSession.hasOtherActive(_owner) ||
+        _tooltipSession.isWarm(
+          _provider?.skipDelay ?? const Duration(milliseconds: 300),
+        );
+    final now = instant || warm;
     final delay = immediate || warm
         ? Duration.zero
         : widget.delay ?? _provider?.delay ?? const Duration(milliseconds: 120);
     _tooltipSession.pending[_owner] = _hideFromProvider;
     _timer = Timer(delay, () {
       _timer = null;
-      if (mounted && !widget.disabled) {
+      if (mounted && !widget.disabled && !_anchorInert()) {
         _tooltipSession.claim(_owner, _hideFromProvider);
-        _commit(true);
+        _commit(true, instant: now);
         if (_open) _tooltipSession.markVisible(_owner);
         _measureCollision();
       }
     });
   }
 
+  /// Called when another label claims the session, or as the pending cancel.
+  /// A label replaced by its neighbour leaves at once, so two never show together.
   void _hideFromProvider() {
     _timer?.cancel();
     _timer = null;
     if (_open && mounted) {
       _tooltipSession.release(_owner);
-      _commit(false);
+      _commit(false, instant: true);
     }
   }
 
-  void _commit(bool next) {
+  void _commit(bool next, {bool instant = false}) {
     if (_open == next) return;
-    if (widget.open == null) setState(() => _internalOpen = next);
+    if (widget.open == null || _instant != instant) {
+      setState(() {
+        if (widget.open == null) _internalOpen = next;
+        _instant = instant;
+      });
+    }
     widget.onOpenChange?.call(next);
   }
 
-  void _hide() {
+  void _hide({bool instant = false}) {
     _timer?.cancel();
     _timer = null;
     _grace = null;
     final closeDelay =
         widget.closeDelay ?? _provider?.closeDelay ?? Duration.zero;
-    if (closeDelay > Duration.zero && _open) {
+    if (!instant && closeDelay > Duration.zero && _open) {
       _timer = Timer(closeDelay, _finishHide);
       return;
     }
-    _finishHide();
+    _finishHide(instant: instant);
   }
 
-  void _finishHide({bool warm = true}) {
+  void _finishHide({bool warm = true, bool instant = false}) {
     _timer?.cancel();
     _timer = null;
     if (_open) {
-      _commit(false);
+      _commit(false, instant: instant);
     }
     _tooltipSession.release(_owner, warm: warm);
   }
@@ -547,6 +625,11 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
 
   void _updatePosition() {
     if (!mounted || !_open) return;
+    // An inert anchor takes its label with it, at once.
+    if (_anchorInert()) {
+      _hideForInert();
+      return;
+    }
     final trigger = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
     final surface =
         _surfaceKey.currentContext?.findRenderObject() as RenderBox?;
@@ -622,13 +705,26 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
           )
         : Offset.zero;
     final actualPosition = positioned + shift;
+    // The arrow centres on the anchor, kept 16px in from the surface's corners
+    // (floating-ui's arrow middleware with padding 10 and a 12px arrow).
+    final vertical =
+        side == BeuiTooltipSide.top || side == BeuiTooltipSide.bottom;
+    final length = vertical ? size.width : size.height;
+    final along = _clampAlong(
+      vertical
+          ? anchorRect.center.dx - actualPosition.dx
+          : anchorRect.center.dy - actualPosition.dy,
+      length,
+    );
     if (!_positioned ||
         _resolvedSide != side ||
-        _surfacePosition != actualPosition) {
+        _surfacePosition != actualPosition ||
+        _arrowAlong != along) {
       setState(() {
         _positioned = true;
         _resolvedSide = side;
         _surfacePosition = actualPosition;
+        _arrowAlong = along;
       });
     }
   }
@@ -641,6 +737,10 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _anchorWatchPending = false;
       if (!mounted || !_open) return;
+      if (_anchorInert()) {
+        _hideForInert();
+        return;
+      }
       final bounds = _bounds(_anchorKey);
       if (_lastAnchorBounds != bounds) {
         _lastAnchorBounds = bounds;
@@ -684,9 +784,15 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
       open: _open,
       barrier: false,
       trapFocus: false,
-      onDismiss: _hide,
-      enterDuration: const Duration(milliseconds: 180),
-      exitDuration: const Duration(milliseconds: 120),
+      // Escape is a key press: the label goes at once, like upstream's `finish(true)`.
+      onDismiss: () => _hide(instant: true),
+      // An instant label skips both durations; the overlay still unmounts after its exit.
+      enterDuration: _instant
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      exitDuration: _instant
+          ? Duration.zero
+          : const Duration(milliseconds: 120),
       overlayBuilder: (context, animation, link) =>
           _buildTooltip(context, animation, link, side),
       child: MouseRegion(
@@ -708,13 +814,19 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
           canRequestFocus: false,
           skipTraversal: true,
           onFocusChange: (focused) {
-            _focused = focused && !_pointerFocus;
-            if (_focused) {
-              _show(immediate: true);
-            } else if (!focused) {
-              _pointerFocus = false;
-              _hide();
+            if (focused) {
+              _focused = !_pointerFocus;
+              // Keyboard focus is the only way a keyboard user reads the label, so it shows at once.
+              if (_focused) _show(immediate: true, instant: true);
+              return;
             }
+            // Focus leaving closes the label at once. Keyboard focus also leaves
+            // without a fade; a pointer press that took focus fades out as usual.
+            final fromKeyboard = _focused;
+            _focused = false;
+            _pointerFocus = false;
+            _grace = null;
+            _finishHide(instant: fromKeyboard);
           },
           child: Listener(
             onPointerDown: (event) {
@@ -782,6 +894,8 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final spec = _spec(side);
+    // calc(100vw - 16px), capped at 20rem: the same as the source's surface.
+    final maxWidth = math.min(320.0, MediaQuery.sizeOf(context).width - 16);
 
     return Positioned(
       left: _surfacePosition.dx,
@@ -806,7 +920,7 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
               child: Semantics(
                 container: true,
                 identifier: _semanticsIdentifier,
-                child: _surface(colors, side),
+                child: _surface(colors, side, maxWidth),
               ),
               builder: (context, surface) {
                 final t = animation.value.clamp(0.0, 1.0);
@@ -817,7 +931,8 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
                     ? 1 - beuiEaseOut.transform(1 - t)
                     : beuiEaseOut.transform(t);
                 return Transform.scale(
-                  scale: reduce ? 1 : 0.94 + 0.06 * progress,
+                  // Upstream scales from 0.97 (EASE_OUT) and holds still under reduced motion.
+                  scale: reduce ? 1 : 0.97 + 0.03 * progress,
                   alignment: spec.origin,
                   child: Opacity(
                     opacity: _positioned ? progress : 0,
@@ -832,65 +947,73 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
     );
   }
 
-  Widget _surface(BeuiColors colors, BeuiTooltipSide side) {
-    final bubble = DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.background, // bg-background (opaque)
-        border: Border.all(color: colors.border), // border-border
-        borderRadius: BorderRadius.circular(8), // rounded-lg
-        boxShadow: const [
-          // shadow-lg: 0 10px 15px -3px rgb(0 0 0 / .1),
-          //           0 4px 6px -4px rgb(0 0 0 / .1)
-          BoxShadow(
-            color: Color(0x1A000000),
-            blurRadius: 15,
-            spreadRadius: -3,
-            offset: Offset(0, 10),
+  Widget _surface(BeuiColors colors, BeuiTooltipSide side, double maxWidth) {
+    // rounded-[13px]: half a one-line tooltip's height, so one line is a pill
+    // and taller content gets rounded corners instead of round ends.
+    const radius = 13.0;
+    final bubble = ConstrainedBox(
+      // max-w-[min(20rem,calc(100vw-16px))] whitespace-normal: long text wraps.
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.background, // bg-background (opaque)
+          border: Border.all(color: colors.border), // border-border
+          borderRadius: BorderRadius.circular(radius),
+          // shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]: the one panel shadow.
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x29000000),
+              blurRadius: 24,
+              spreadRadius: -8,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Padding(
+          // CSS px-3 py-1 plus the 1px border, which Flutter's border does not inset.
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+          child: DefaultTextStyle.merge(
+            style: TextStyle(
+              fontSize: 12,
+              height: 16 / 12,
+              fontWeight: FontWeight.w500,
+              color: colors.foreground, // text-foreground
+            ),
+            child: widget.content,
           ),
-          BoxShadow(
-            color: Color(0x1A000000),
-            blurRadius: 6,
-            spreadRadius: -4,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Padding(
-        // CSS border-box includes the one-pixel border outside px-2.5/py-1.
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-        child: DefaultTextStyle.merge(
-          style: TextStyle(
-            fontSize: 12,
-            height: 16 / 12,
-            fontWeight: FontWeight.w500,
-            color: colors.foreground, // text-foreground
-          ),
-          child: widget.content,
         ),
       ),
     );
     if (!widget.arrow) return bubble;
-    final pointer = CustomPaint(
-      size: const Size(12, 12),
-      painter: _TooltipArrowPainter(
-        fill: colors.background,
-        border: colors.border,
-        side: side,
-      ),
-    );
+    // The arrow is drawn over the surface's own border box, so it can reach
+    // past the edge without taking layout space. Pointer events pass through.
     return Stack(
       clipBehavior: Clip.none,
-      alignment: Alignment.center,
       children: [
         bubble,
-        switch (side) {
-          BeuiTooltipSide.top => Positioned(bottom: -6, child: pointer),
-          BeuiTooltipSide.bottom => Positioned(top: -6, child: pointer),
-          BeuiTooltipSide.left => Positioned(right: -6, child: pointer),
-          BeuiTooltipSide.right => Positioned(left: -6, child: pointer),
-        },
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _TooltipArrowPainter(
+                side: side,
+                along: _arrowAlong,
+                radius: radius,
+                fill: colors.background,
+                stroke: Color.alphaBlend(colors.border, colors.background),
+              ),
+            ),
+          ),
+        ),
       ],
     );
+  }
+
+  /// Keeps the arrow's centre 16px in from the surface's corners, as
+  /// floating-ui's arrow middleware does with padding 10 and a 12px arrow.
+  double _clampAlong(double center, double length) {
+    const inset = 10 + _arrowSize / 2;
+    if (length <= inset * 2) return length / 2;
+    return center.clamp(inset, length - inset).toDouble();
   }
 
   _TooltipSpec _spec(BeuiTooltipSide side) {
@@ -988,52 +1111,155 @@ class _TooltipSpec {
   final Alignment origin;
 }
 
+/// The arrow's box, which the placement centres along the edge.
+const double _arrowSize = 12;
+
+/// How far the tip reaches past the border's inner edge.
+const double _arrowReach = 6;
+
+/// How far a rounded edge has curved in from its straight line at [position]
+/// along an edge of [length], with corners of [radius]. Zero on the straight
+/// stretch between the corners.
+double _curveDepth(double position, double length, double radius) {
+  final offset = position < radius
+      ? radius - position
+      : position > length - radius
+      ? position - (length - radius)
+      : 0.0;
+  if (offset <= 0) return 0;
+  return radius - math.sqrt(math.max(radius * radius - offset * offset, 0));
+}
+
+/// The arrow's fill and stroke in the surface's border-box coordinates. Each
+/// 45° side runs from the tip until it meets the middle of the border, on a
+/// straight stretch or partway round a pill's curved end. The stroke covers
+/// only those two sides; the fill closes a little inside the surface, hiding
+/// the stretch of border the arrow sits on.
+({Path fill, Path stroke}) _arrowShape({
+  required BeuiTooltipSide side,
+  required double center,
+  required double width,
+  required double height,
+  required double radius,
+  required double border,
+}) {
+  final vertical =
+      side == BeuiTooltipSide.top || side == BeuiTooltipSide.bottom;
+  final length = vertical ? width : height;
+  // Work on one edge: `depth` runs inward from the outer line, `along` runs down it.
+  final tip = (depth: border - _arrowReach, along: center);
+  // The border's centre line, where the stroke meets it.
+  final line = border / 2;
+  // Both sides follow one rule, so an arrow a pixel off-centre stays symmetric.
+  final curved =
+      _curveDepth(center - _arrowSize / 2, length, radius) > 0 ||
+      _curveDepth(center + _arrowSize / 2, length, radius) > 0;
+  ({double depth, double along}) meet(int direction) {
+    // On a straight stretch the 45° side meets the border directly.
+    if (!curved) {
+      for (var t = 0.0; t <= _arrowSize; t += 0.05) {
+        final along = center + direction * t;
+        final depth = tip.depth + t;
+        if (depth >= line) return (depth: depth, along: along);
+      }
+    }
+    // On a pill's round end, run the side tangent to the curve so the border
+    // flows into it without a corner.
+    final curve = radius - line;
+    final centre = (
+      depth: radius,
+      along: direction < 0 ? radius : length - radius,
+    );
+    final dx = tip.depth - centre.depth;
+    final dy = tip.along - centre.along;
+    final distance = math.sqrt(dx * dx + dy * dy);
+    if (distance <= curve) {
+      return (depth: line, along: center + direction * _arrowReach);
+    }
+    final base = math.atan2(dy, dx);
+    final spread = math.acos(curve / distance);
+    ({double depth, double along}) onCircle(double angle) => (
+      depth: centre.depth + curve * math.cos(angle),
+      along: centre.along + curve * math.sin(angle),
+    );
+    final a = onCircle(base + spread);
+    final b = onCircle(base - spread);
+    // The tangent on this side of the tip.
+    if (direction < 0) return a.along < b.along ? a : b;
+    return a.along > b.along ? a : b;
+  }
+
+  final start = meet(-1);
+  final end = meet(1);
+  final inside = math.max(start.depth, end.depth) + border + 1;
+  Offset point(double depth, double along) {
+    return switch (side) {
+      BeuiTooltipSide.right => Offset(depth, along),
+      BeuiTooltipSide.left => Offset(width - depth, along),
+      BeuiTooltipSide.bottom => Offset(along, depth),
+      BeuiTooltipSide.top => Offset(along, height - depth),
+    };
+  }
+
+  final tipAt = point(tip.depth, tip.along);
+  final startAt = point(start.depth, start.along);
+  final endAt = point(end.depth, end.along);
+  final fill = Path()
+    ..moveTo(tipAt.dx, tipAt.dy)
+    ..lineTo(startAt.dx, startAt.dy)
+    ..lineTo(point(inside, start.along).dx, point(inside, start.along).dy)
+    ..lineTo(point(inside, end.along).dx, point(inside, end.along).dy)
+    ..lineTo(endAt.dx, endAt.dy)
+    ..close();
+  final stroke = Path()
+    ..moveTo(startAt.dx, startAt.dy)
+    ..lineTo(tipAt.dx, tipAt.dy)
+    ..lineTo(endAt.dx, endAt.dy);
+  return (fill: fill, stroke: stroke);
+}
+
+/// Paints the arrow over the surface, redrawn to fit its edge (see [_arrowShape]).
 class _TooltipArrowPainter extends CustomPainter {
   const _TooltipArrowPainter({
-    required this.fill,
-    required this.border,
     required this.side,
+    required this.along,
+    required this.radius,
+    required this.fill,
+    required this.stroke,
   });
 
-  final Color fill;
-  final Color border;
   final BeuiTooltipSide side;
+
+  /// Centre of the arrow along the edge, or null before the first placement.
+  final double? along;
+  final double radius;
+  final Color fill;
+  final Color stroke;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = Path();
-    switch (side) {
-      case BeuiTooltipSide.top:
-        path
-          ..moveTo(0, size.height / 2)
-          ..lineTo(size.width / 2, size.height)
-          ..lineTo(size.width, size.height / 2);
-      case BeuiTooltipSide.bottom:
-        path
-          ..moveTo(0, size.height / 2)
-          ..lineTo(size.width / 2, 0)
-          ..lineTo(size.width, size.height / 2);
-      case BeuiTooltipSide.left:
-        path
-          ..moveTo(size.width / 2, 0)
-          ..lineTo(size.width, size.height / 2)
-          ..lineTo(size.width / 2, size.height);
-      case BeuiTooltipSide.right:
-        path
-          ..moveTo(size.width / 2, 0)
-          ..lineTo(0, size.height / 2)
-          ..lineTo(size.width / 2, size.height);
-    }
+    if (size.isEmpty) return;
+    final vertical =
+        side == BeuiTooltipSide.top || side == BeuiTooltipSide.bottom;
+    final length = vertical ? size.width : size.height;
+    final shape = _arrowShape(
+      side: side,
+      center: along ?? length / 2,
+      width: size.width,
+      height: size.height,
+      radius: math.min(radius, math.min(size.width, size.height) / 2),
+      border: 1,
+    );
     canvas.drawPath(
-      Path.from(path)..close(),
+      shape.fill,
       Paint()
         ..color = fill
         ..style = PaintingStyle.fill,
     );
     canvas.drawPath(
-      path,
+      shape.stroke,
       Paint()
-        ..color = border
+        ..color = stroke
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
@@ -1041,7 +1267,9 @@ class _TooltipArrowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TooltipArrowPainter oldDelegate) =>
+      side != oldDelegate.side ||
+      along != oldDelegate.along ||
+      radius != oldDelegate.radius ||
       fill != oldDelegate.fill ||
-      border != oldDelegate.border ||
-      side != oldDelegate.side;
+      stroke != oldDelegate.stroke;
 }

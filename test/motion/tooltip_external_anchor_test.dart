@@ -156,7 +156,8 @@ void main() {
       anchorBox.getTransformTo(null),
       Offset.zero & anchorBox.size,
     );
-    expect(surfaceRect.width, closeTo(170, .01));
+    // Upstream tooltip-surface.tsx now uses `px-3`: 148 + 2 × (12 + 1 border).
+    expect(surfaceRect.width, closeTo(174, .01));
     expect(surfaceRect.top - anchorRect.bottom, closeTo(8, .01));
   });
 
@@ -265,7 +266,7 @@ void main() {
     final after = tester.getRect(surface);
     expect(after.left - before.left, closeTo(50, .01));
     expect(after.top - before.top, closeTo(30, .01));
-    expect(after.width, closeTo(170, .01));
+    expect(after.width, closeTo(174, .01));
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
