@@ -474,15 +474,18 @@ class _BottomSheetPanelState extends State<_BottomSheetPanel>
             ),
             boxShadow: _shadowXl,
           ),
-          child: Column(
-            mainAxisSize: auto ? MainAxisSize.min : MainAxisSize.max,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _dragArea(title: title, description: description),
-              // `flex-1`: the body takes the rest of a fixed sheet and scrolls;
-              // an auto sheet is only as tall as its content, up to its cap.
-              if (auto) Flexible(child: scroll) else Expanded(child: scroll),
-            ],
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: colors.foreground),
+            child: Column(
+              mainAxisSize: auto ? MainAxisSize.min : MainAxisSize.max,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _dragArea(title: title, description: description),
+                // `flex-1`: the body takes the rest of a fixed sheet and scrolls;
+                // an auto sheet is only as tall as its content, up to its cap.
+                if (auto) Flexible(child: scroll) else Expanded(child: scroll),
+              ],
+            ),
           ),
         ),
       ),

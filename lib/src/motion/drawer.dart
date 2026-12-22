@@ -339,7 +339,10 @@ class _DrawerPanelState extends State<_DrawerPanel>
               ),
               boxShadow: beuiPanelShadow,
             ),
-            child: SizedBox.expand(child: widget.child),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: colors.foreground),
+              child: SizedBox.expand(child: widget.child),
+            ),
           ),
         ),
       ),
