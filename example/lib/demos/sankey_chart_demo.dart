@@ -81,27 +81,14 @@ class _SankeyChartDemoState extends State<SankeyChartDemo> {
         children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: Theme(
-              data: Theme.of(context).copyWith(
-                extensions: [
-                  ...Theme.of(
-                    context,
-                  ).extensions.values.where((value) => value is! BeuiColors),
-                  BeuiColors.resolve(context).copyWith(
-                    primary: const Color(0xff0285f7),
-                    primaryForeground: const Color(0xffffffff),
-                  ),
-                ],
-              ),
-              child: BeuiTabs<String>(
-                value: quarter,
-                onChanged: (q) => setState(() => quarter = q),
-                variant: BeuiTabsVariant.segment,
-                tabs: const [
-                  BeuiTab(value: 'q2', label: Text('Q2')),
-                  BeuiTab(value: 'q3', label: Text('Q3')),
-                ],
-              ),
+            child: BeuiTabs<String>(
+              value: quarter,
+              onChanged: (q) => setState(() => quarter = q),
+              variant: BeuiTabsVariant.segment,
+              tabs: const [
+                BeuiTab(value: 'q2', label: Text('Q2')),
+                BeuiTab(value: 'q3', label: Text('Q3')),
+              ],
             ),
           ),
           const SizedBox(height: 16),

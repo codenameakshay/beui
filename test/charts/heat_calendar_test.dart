@@ -124,30 +124,35 @@ void main() {
     );
   });
 
-  testWidgets(
-    'legend spans a 16-week grid with the date range opposite less/more',
-    (tester) async {
-      await tester.pumpWidget(
-        beuiTestApp(
-          BeuiHeatCalendar(
-            weeks: 16,
-            maxCount: 14,
-            endDate: DateTime.utc(2026, 10, 22),
-            values: List.generate(16, (w) => List.generate(7, (d) => 0.2)),
-          ),
-        ),
-      );
-      final grid = tester.getSize(find.byType(BeuiHeatCalendarGrid));
-      final legend = tester.getSize(find.byType(BeuiHeatCalendarLegend));
-      expect(legend.width, closeTo(grid.width, 0.5));
-      expect(find.text('Jul 6 – Oct 22'), findsOneWidget);
-      expect(find.text('less'), findsOneWidget);
-      expect(find.text('more'), findsOneWidget);
-      final range = tester.getTopLeft(find.text('Jul 6 – Oct 22'));
-      final more = tester.getTopLeft(find.text('more'));
-      expect(more.dx, greaterThan(range.dx + 80));
-    },
-  );
+  testWidgets('legend spans the grid with the date range opposite less/more', (
+    tester,
+  ) async {
+    Widget app(int weeks) => beuiTestApp(
+      BeuiHeatCalendar(
+        weeks: weeks,
+        maxCount: 14,
+        endDate: DateTime.utc(2026, 10, 22),
+        values: List.generate(weeks, (w) => List.generate(7, (d) => 0.2)),
+      ),
+    );
+    await tester.pumpWidget(app(26));
+    final grid = tester.getRect(find.byType(BeuiHeatCalendarGrid));
+    final legend = tester.getRect(find.byType(BeuiHeatCalendarLegend));
+    final range = tester.getRect(find.textContaining('Oct 22'));
+    final more = tester.getRect(find.text('more'));
+    expect(legend.width, closeTo(grid.width, 0.5));
+    expect(range.left, closeTo(grid.left, 0.5));
+    expect(more.right, closeTo(grid.right, 0.5));
+    expect(more.center.dy, closeTo(range.center.dy, 0.5));
+
+    // The test font is twice as wide as a real one, so 16 weeks has to wrap.
+    await tester.pumpWidget(app(16));
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getRect(find.text('more')).top,
+      greaterThan(tester.getRect(find.textContaining('Oct 22')).top),
+    );
+  });
 
   for (final viewportWidth in [200.0, 640.0]) {
     testWidgets(

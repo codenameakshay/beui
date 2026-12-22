@@ -700,13 +700,18 @@ class BeuiHeatCalendarLegend extends StatelessWidget {
       'end': '${_month[end.month - 1]} ${end.day}',
     });
     final gridWidth = state.widget.weeks * 20.0 - 4;
-    final labelStyle = TextStyle(fontSize: 10, color: colors.mutedForeground);
+    final labelStyle = TextStyle(
+      fontSize: 12,
+      height: 16 / 12,
+      color: colors.mutedForeground,
+    );
     final scale = MouseRegion(
       onExit: (_) => state._setFilter(null),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(t('less'), style: labelStyle),
+          const SizedBox(width: 4),
           for (var level = 0; level < 5; level++)
             Semantics(
               button: true,
@@ -753,6 +758,7 @@ class BeuiHeatCalendarLegend extends StatelessWidget {
                 ),
               ),
             ),
+          const SizedBox(width: 4),
           Text(t('more'), style: labelStyle),
         ],
       ),
@@ -763,7 +769,14 @@ class BeuiHeatCalendarLegend extends StatelessWidget {
     }
     return SizedBox(
       width: gridWidth,
-      child: Row(children: [rangeLabel, const Spacer(), scale]),
+      // Opposite ends of one row, or two rows when a wide font needs them.
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 12,
+        children: [rangeLabel, scale],
+      ),
     );
   }
 }
