@@ -511,6 +511,8 @@ class _MorphPanel extends StatelessWidget {
       children: [
         // Drop-shadow that hugs the growing clipped shape: source
         // `drop-shadow(0 10px 18px rgba(0,0,0,0.14))`.
+        // A drop-shadow's blur is its standard deviation, and Flutter's is
+        // `blurRadius * 0.57735 + 0.5`, so 18 takes 30.31.
         Positioned.fromRect(
           rect: clip,
           child: DecoratedBox(
@@ -519,7 +521,7 @@ class _MorphPanel extends StatelessWidget {
               boxShadow: const [
                 BoxShadow(
                   color: Color(0x24000000),
-                  blurRadius: 18,
+                  blurRadius: 30.31,
                   offset: Offset(0, 10),
                 ),
               ],
