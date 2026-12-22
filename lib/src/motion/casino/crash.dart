@@ -12,6 +12,7 @@ import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '_crash_parts.dart';
 import '_game_parts.dart';
+import '_crash_game.dart';
 import 'crash_controller.dart';
 
 // Graph geometry in viewBox units, matching the 10:7 stage.
@@ -30,8 +31,10 @@ const double _headY = 0.72;
 
 /// A crash game: a paper plane flies the multiplier up a curve until it crashes
 /// at a random point. Cash out before it does.
-class BeuiCrash extends StatefulWidget {
-  /// Creates a plane crash game.
+/// A crash game: a paper plane flies the multiplier up a curve until it crashes
+/// at a random point. Cash out before it does.
+class BeuiCrash extends StatelessWidget {
+  /// Creates a plane crash game. See [BeuiCrashGame] for the props.
   const BeuiCrash({
     this.autoCashOut,
     this.controlled,
@@ -53,42 +56,37 @@ class BeuiCrash extends StatefulWidget {
     super.key,
   });
 
-  /// The Auto cash-out target, or null for off. Used when [controlled].
+  /// The Auto cash-out target, or null for off.
   final double? autoCashOut;
 
-  /// Whether [autoCashOut] controls the target. Defaults to true when
-  /// [autoCashOut] is not null. Pass true to make null mean "no target" rather
-  /// than "uncontrolled".
+  /// Whether [autoCashOut] controls the target.
   final bool? controlled;
 
-  /// The initial auto target when uncontrolled. Null is off.
+  /// The initial auto target when uncontrolled.
   final double? defaultAutoCashOut;
 
   /// Called when the Auto menu changes between rounds.
   final ValueChanged<double?>? onAutoCashOutChange;
 
-  /// Decides each round's crash point; may return a future. Null uses the
-  /// built-in fair crash point, drawn from [random].
+  /// Decides each round's crash point.
   final FutureOr<double> Function()? getCrashPoint;
 
-  /// Whether rounds are server-decided: their crash point arrives through
-  /// [crashAt] while flying.
+  /// Whether rounds are server-decided.
   final bool live;
 
-  /// The live reveal for the round [onStart] reported, or null.
+  /// The live reveal for the round [onStart] reported.
   final BeuiCrashReveal? crashAt;
 
-  /// Called when a round starts, with the round's number.
+  /// Called when a round starts.
   final ValueChanged<int>? onStart;
 
   /// Called when a cash out stands.
   final ValueChanged<double>? onCashOut;
 
-  /// Called when the round crashes, with the crash point and the cash-out
-  /// multiplier or null.
+  /// Called when the round crashes.
   final void Function(double crashPoint, double? cashedOut)? onCrash;
 
-  /// Whether sounds play (controlled). Null uses the internal state.
+  /// Whether sounds play (controlled).
   final bool? sound;
 
   /// The initial sound state when uncontrolled.
@@ -97,68 +95,42 @@ class BeuiCrash extends StatefulWidget {
   /// Called when the sound button is pressed.
   final ValueChanged<bool>? onSoundChange;
 
-  /// The game's accessible name. Default "Crash".
+  /// The game's accessible name.
   final String? semanticLabel;
 
   /// Per-instance strings.
   final BeuiMessages? labels;
 
-  /// Random source for the fair crash point; pass a seeded one in tests.
+  /// Random source for the fair crash point.
   final math.Random? random;
 
   /// House edge of the fair crash point, 0 to 1.
   final double houseEdge;
 
   @override
-  State<BeuiCrash> createState() => _BeuiCrashState();
-}
-
-class _BeuiCrashState extends State<BeuiCrash> {
-  late bool _internalSound;
-  late double? _internalAuto;
-
-  @override
-  void initState() {
-    super.initState();
-    _internalSound = widget.defaultSound;
-    _internalAuto = widget.defaultAutoCashOut;
-  }
-
-  /// Whether the Auto target is controlled by the parent.
-  bool get _controlled => widget.controlled ?? widget.autoCashOut != null;
-
-  @override
   Widget build(BuildContext context) {
-    final label =
-        widget.semanticLabel ??
-        BeuiTranslator.of(context, 'Crash', crashMessages, widget.labels)(
-          'region',
-        );
-    return BeuiCrashShell(
+    return BeuiCrashGame(
       config: BeuiCrashShellConfig(
         paint: (look, repaint) => _PlanePainter(look: look, repaint: repaint),
         miniature: (miniature) => _MiniFlight(miniature: miniature),
       ),
-      sound: widget.sound ?? _internalSound,
-      onSoundChanged: (value) {
-        if (widget.sound == null) setState(() => _internalSound = value);
-        widget.onSoundChange?.call(value);
-      },
-      semanticLabel: label,
-      labels: widget.labels,
-      live: widget.live,
-      autoCashOut: _controlled ? widget.autoCashOut : _internalAuto,
-      onAutoChanged: (value) {
-        if (!_controlled) setState(() => _internalAuto = value);
-        widget.onAutoCashOutChange?.call(value);
-      },
-      onStart: widget.onStart,
-      onCashOut: widget.onCashOut,
-      onCrash: widget.onCrash,
-      getCrashPoint: widget.getCrashPoint,
-      reveal: widget.crashAt,
-      random: widget.random,
-      houseEdge: widget.houseEdge,
+      autoCashOut: autoCashOut,
+      controlled: controlled,
+      defaultAutoCashOut: defaultAutoCashOut,
+      onAutoCashOutChange: onAutoCashOutChange,
+      getCrashPoint: getCrashPoint,
+      live: live,
+      crashAt: crashAt,
+      onStart: onStart,
+      onCashOut: onCashOut,
+      onCrash: onCrash,
+      sound: sound,
+      defaultSound: defaultSound,
+      onSoundChange: onSoundChange,
+      semanticLabel: semanticLabel,
+      labels: labels,
+      random: random,
+      houseEdge: houseEdge,
     );
   }
 }
@@ -618,18 +590,6 @@ double _wrap(double value, double span) => ((value % span) + span) % span;
 
 Color _primaryTint(BeuiCrashStageLook look, double alpha) =>
     look.colors.primary.withValues(alpha: alpha);
-
-/// A tick step of 1, 2 or 5 times a power of ten, at least [min]. Float noise
-/// is dropped, so steps add up cleanly.
-double beuiCrashNiceAtLeast(double min) {
-  final power = math.pow(10, (math.log(min) / math.ln10).floor()).toDouble();
-  for (final unit in const [1, 2, 5, 10]) {
-    if (unit * power >= min) {
-      return double.parse((unit * power).toStringAsPrecision(12));
-    }
-  }
-  return double.parse((10 * power).toStringAsPrecision(12));
-}
 
 /// Points scattered over the plot by fixed strides.
 const double _plotH = _h - _padTop - _padBottom;

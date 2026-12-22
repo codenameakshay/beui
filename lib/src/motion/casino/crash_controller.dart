@@ -305,6 +305,22 @@ class BeuiCrashController {
   /// Recent rounds, newest first, up to 12.
   List<({int id, double value})> get history => List.unmodifiable(_history);
 
+  /// The auto target on the stage: the locked one in flight, the menu's while
+  /// idle, and none once cashed out or crashed.
+  double? get target => _cashed != null || isCrashed
+      ? null
+      : isFlying
+      ? _roundAuto
+      : _auto;
+
+  /// Last round's crash point, a quiet trace to climb past, or null. The
+  /// current round's while it is over.
+  double? get ghost {
+    if (_history.isEmpty) return null;
+    if (isCrashed) return _history.length > 1 ? _history[1].value : null;
+    return _history.first.value;
+  }
+
   /// The auto target the current or last round played with.
   double? get roundAuto => _roundAuto;
 

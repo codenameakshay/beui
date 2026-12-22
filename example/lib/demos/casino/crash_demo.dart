@@ -29,7 +29,7 @@ class _CrashDemoState extends State<CrashDemo> {
             text: 'Best cash out  ',
             children: [
               TextSpan(
-                text: casinoFormatMultiplier(_best),
+                text: beuiCasinoFormatMultiplier(_best),
                 style: TextStyle(
                   color: colors.foreground,
                   fontWeight: FontWeight.w500,

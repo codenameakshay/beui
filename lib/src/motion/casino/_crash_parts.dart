@@ -96,6 +96,13 @@ class BeuiCrashClock {
 
   /// Seconds since the round started, or null before it starts.
   double? sinceStart;
+
+  /// Seconds since the readout last pulsed (a milestone), or null.
+  double? sincePulse;
+
+  /// The scenery's opacity: 1 in flight, easing to 0 while a skip runs the
+  /// flight out (a 200ms transition, as the source's scenery fades).
+  double sceneOpacity = 1;
 }
 
 /// A design's look at the round for one frame: the controller, the colours, the
@@ -292,6 +299,8 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   int? _openRound;
   int _announced = 0;
   String _announcement = '';
+  int _lastPulse = 0;
+  double? _pulseElapsed;
   bool _tickerRunning = false;
   BeuiCrashPhase _lastPhase = BeuiCrashPhase.idle;
   double? _lastCashed;
@@ -380,6 +389,17 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
     _clock.sinceStart = _startElapsed == null
         ? null
         : _elapsed - _startElapsed!;
+    if (controller.pulse != _lastPulse) {
+      _lastPulse = controller.pulse;
+      _pulseElapsed = _elapsed;
+    }
+    _clock.sincePulse = _pulseElapsed == null
+        ? null
+        : _elapsed - _pulseElapsed!;
+    final sceneTarget = controller.skipping ? 0.0 : 1.0;
+    final step = dt / 0.2;
+    final gap = sceneTarget - _clock.sceneOpacity;
+    _clock.sceneOpacity += gap.clamp(-step, step);
     _frame.value++;
     if (!alive) _stopTicker();
   }
@@ -1660,4 +1680,16 @@ class _AutoMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A tick step of 1, 2 or 5 times a power of ten, at least [min]. Float noise
+/// is dropped, so steps add up cleanly.
+double beuiCrashNiceAtLeast(double min) {
+  final power = math.pow(10, (math.log(min) / math.ln10).floor()).toDouble();
+  for (final unit in const [1, 2, 5, 10]) {
+    if (unit * power >= min) {
+      return double.parse((unit * power).toStringAsPrecision(12));
+    }
+  }
+  return double.parse((10 * power).toStringAsPrecision(12));
 }
