@@ -581,27 +581,34 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     if (!_reduce) _catchTime.forward(from: 0);
   }
 
-  void _onTrayKey(KeyEvent event, List<BeuiReaction> reactions) {
-    if (event is! KeyDownEvent) return;
+  KeyEventResult _onTrayKey(KeyEvent event, List<BeuiReaction> reactions) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.escape) {
       _dismiss();
-      return;
+      return KeyEventResult.handled;
     }
     String? focused;
     for (final entry in _optionFocus.entries) {
       if (entry.value.hasFocus) focused = entry.key;
     }
     final index = _indexOf(reactions, focused);
-    if (index < 0) return;
+    if (index < 0) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+        event.logicalKey == LogicalKeyboardKey.space) {
+      _pick(reactions[index], reactions);
+      return KeyEventResult.handled;
+    }
     final step = event.logicalKey == LogicalKeyboardKey.arrowRight
         ? 1
         : event.logicalKey == LogicalKeyboardKey.arrowLeft
         ? -1
         : 0;
-    if (step == 0) return;
+    if (step == 0) return KeyEventResult.ignored;
     final next =
         reactions[(index + step + reactions.length) % reactions.length];
     _nodeFor(next.id).requestFocus();
+    return KeyEventResult.handled;
   }
 
   List<BeuiReaction> _defaultReactions(BuildContext context, BeuiTranslator t) {
@@ -888,10 +895,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
                     Focus(
                       canRequestFocus: false,
                       skipTraversal: true,
-                      onKeyEvent: (node, event) {
-                        _onTrayKey(event, reactions);
-                        return KeyEventResult.ignored;
-                      },
+                      onKeyEvent: (node, event) => _onTrayKey(event, reactions),
                       child: Semantics(
                         container: true,
                         label: t('reactions'),
@@ -1135,34 +1139,38 @@ class _Chip extends StatelessWidget {
       top: -25,
       width: _optionSize,
       height: 20,
-      child: IgnorePointer(
-        child: MicroTween(
-          target: lifted ? 1 : 0,
-          motion: lifted ? _hoverSpring : _chipFade,
-          builder: (context, v) => Opacity(
-            opacity: v.clamp(0.0, 1.0),
-            child: Transform.translate(
-              offset: Offset(0, 4 * (1 - v)),
-              child: OverflowBox(
-                maxWidth: 160,
-                child: Center(
-                  child: Container(
-                    height: 20,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: colors.background,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: colors.border),
-                    ),
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: colors.foreground,
+      // The option already says its name. Without this the chip's text joins the
+      // tray's own label.
+      child: ExcludeSemantics(
+        child: IgnorePointer(
+          child: MicroTween(
+            target: lifted ? 1 : 0,
+            motion: lifted ? _hoverSpring : _chipFade,
+            builder: (context, v) => Opacity(
+              opacity: v.clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(0, 4 * (1 - v)),
+                child: OverflowBox(
+                  maxWidth: 160,
+                  child: Center(
+                    child: Container(
+                      height: 20,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: colors.background,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: colors.border),
+                      ),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: colors.foreground,
+                        ),
                       ),
                     ),
                   ),

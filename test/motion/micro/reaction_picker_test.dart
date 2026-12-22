@@ -95,15 +95,30 @@ void main() {
     expect(rect.top, greaterThanOrEqualTo(0));
   });
 
-  testWidgets('arrow keys move between reactions', (tester) async {
-    await tester.pumpWidget(_app());
-    await tester.tap(_trigger);
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(_tray, findsNothing);
+  testWidgets('arrow keys move between reactions, and Enter or Space picks', (
+    tester,
+  ) async {
+    for (final (key, arrows, expected) in [
+      (LogicalKeyboardKey.enter, 1, 'love'),
+      (LogicalKeyboardKey.space, 2, 'haha'),
+    ]) {
+      final picks = <String?>[];
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(onChanged: picks.add));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < arrows; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+      }
+      expect(_tray, findsOneWidget, reason: 'still open while choosing');
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(picks, [expected]);
+      expect(_tray, findsNothing);
+    }
   });
 
   testWidgets('disposing mid flight does not throw', (tester) async {

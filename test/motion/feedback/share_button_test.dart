@@ -161,4 +161,28 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('an action can be chosen with the keyboard alone', (
+    tester,
+  ) async {
+    final chosen = <String>[];
+    await tester.pumpWidget(
+      beuiTestApp(BeuiShareButton(onAction: (id) async => chosen.add(id))),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await pumpFrames(tester, 75);
+    // The first press may leave focus on the trigger; Tab walks into the fan.
+    if (FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<BeuiShareButton>() !=
+        null) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await pumpFrames(tester, 10);
+    expect(chosen, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
 }
