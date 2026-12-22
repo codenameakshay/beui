@@ -48,7 +48,10 @@ export 'src/motion/animated_toast_stack.dart'
         BeuiToastAction,
         BeuiToastController,
         BeuiToastPosition,
-        BeuiToastStatus;
+        BeuiToastStatus,
+        BeuiToastSwipeDirection,
+        BeuiToaster,
+        beuiToast;
 export 'src/motion/availability_scheduler/availability_scheduler.dart'
     show
         BeuiAvailabilityScheduler,
