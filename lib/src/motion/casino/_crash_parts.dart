@@ -1303,17 +1303,8 @@ class BeuiCrashTicket extends StatelessWidget {
                 child: Semantics(
                   label: text('result'),
                   container: true,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.3),
-                          blurRadius: 16,
-                          offset: const Offset(0, 12),
-                        ),
-                      ],
-                    ),
+                  child: CustomPaint(
+                    painter: const BeuiCasinoTicketShadow(),
                     child: _TicketBody(
                       won: won,
                       cashed: cashed,
@@ -1401,7 +1392,7 @@ class _TicketBody extends StatelessWidget {
         ),
     ];
     return ClipPath(
-      clipper: const _TicketClipper(),
+      clipper: const BeuiCasinoTicketClipper(),
       child: ColoredBox(
         color: colors.card,
         child: Column(
@@ -1440,6 +1431,8 @@ class _TicketBody extends StatelessWidget {
                       color: won ? colors.foreground : colors.mutedForeground,
                       decoration: won ? null : TextDecoration.lineThrough,
                       decorationThickness: 2,
+                      // CSS strikes through in the text's own colour.
+                      decorationColor: colors.mutedForeground,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -1515,35 +1508,6 @@ class _Row extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Clips the receipt to a rounded card with half-circle notches cut out at
-/// the tear line, the source's radial-gradient mask.
-class _TicketClipper extends CustomClipper<Path> {
-  const _TicketClipper();
-
-  @override
-  Path getClip(Size size) {
-    const radius = 16.0;
-    const notch = 9.0;
-    const tear = 104.0;
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Offset.zero & size,
-          const Radius.circular(radius),
-        ),
-      );
-    final notches = Path()
-      ..addOval(Rect.fromCircle(center: const Offset(0, tear), radius: notch))
-      ..addOval(
-        Rect.fromCircle(center: Offset(size.width, tear), radius: notch),
-      );
-    return Path.combine(PathOperation.difference, path, notches);
-  }
-
-  @override
-  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }
 
 class _DashedRulePainter extends CustomPainter {

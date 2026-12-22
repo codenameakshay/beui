@@ -436,3 +436,51 @@ class BeuiCasinoSoundToggle extends StatelessWidget {
     );
   }
 }
+
+/// The outline of a result ticket: a card with 16px corners and a half-circle
+/// notch cut from each side at the tear line, 104px down.
+class BeuiCasinoTicketClipper extends CustomClipper<Path> {
+  /// Creates the clipper.
+  const BeuiCasinoTicketClipper();
+
+  @override
+  Path getClip(Size size) => Path.combine(
+    PathOperation.difference,
+    Path()..addRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
+    ),
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(0, 104), radius: 9))
+      ..addOval(Rect.fromCircle(center: Offset(size.width, 104), radius: 9)),
+  );
+
+  @override
+  bool shouldReclip(BeuiCasinoTicketClipper oldClipper) => false;
+}
+
+/// A result ticket's shadow, which follows its notches. The source's
+/// `drop-shadow(0 1px 1px / 0.12) drop-shadow(0 12px 16px / 0.3)`: a
+/// drop-shadow takes the standard deviation, where a box-shadow takes twice it.
+class BeuiCasinoTicketShadow extends CustomPainter {
+  /// Creates the painter. Paint it behind the clipped ticket.
+  const BeuiCasinoTicketShadow();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = const BeuiCasinoTicketClipper().getClip(size);
+    for (final (dy, alpha, sigma) in const [
+      (1.0, 0.12, 1.0),
+      (12.0, 0.3, 16.0),
+    ]) {
+      canvas.drawPath(
+        outline.shift(Offset(0, dy)),
+        Paint()
+          ..color = Colors.black.withValues(alpha: alpha)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(BeuiCasinoTicketShadow oldDelegate) => false;
+}

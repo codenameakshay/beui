@@ -19,6 +19,7 @@ import 'adaptive_stepper.dart';
 import 'button/base.dart';
 import 'casino/_game_parts.dart';
 import 'casino/_game_sounds.dart';
+import 'casino/_game_widgets.dart';
 import 'mines_round.dart';
 import 'number_ticker.dart';
 import 'tooltip.dart';
@@ -1920,9 +1921,9 @@ class _MinesResultCard extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 272),
         child: CustomPaint(
-          painter: const _TicketShadowPainter(),
+          painter: const BeuiCasinoTicketShadow(),
           child: ClipPath(
-            clipper: const _TicketClipper(),
+            clipper: const BeuiCasinoTicketClipper(),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: colors.card,
@@ -2071,35 +2072,6 @@ class _MinesResultCard extends StatelessWidget {
   }
 }
 
-/// The ticket's two drop shadows, painted under its notched clip so the clip
-/// doesn't cut them: 0 1px 1px at 12%, then 0 12px 16px at 30%. A blur radius
-/// of r is a Gaussian sigma of r / 2.
-class _TicketShadowPainter extends CustomPainter {
-  const _TicketShadowPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // CSS `drop-shadow` takes the standard deviation, where `box-shadow` takes
-    // twice that.
-    final outline = const _TicketClipper().getClip(size);
-    canvas.drawPath(
-      outline.shift(const Offset(0, 1)),
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.12)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1),
-    );
-    canvas.drawPath(
-      outline.shift(const Offset(0, 12)),
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.3)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _TicketShadowPainter oldDelegate) => false;
-}
-
 class _ResultRow extends StatelessWidget {
   const _ResultRow({
     required this.label,
@@ -2201,27 +2173,6 @@ class _MiniMap extends StatelessWidget {
       ),
     );
   }
-}
-
-class _TicketClipper extends CustomClipper<Path> {
-  const _TicketClipper();
-
-  @override
-  Path getClip(Size size) {
-    // Cut out, not even-odd: that would add the circles' outer halves.
-    return Path.combine(
-      PathOperation.difference,
-      Path()..addRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
-      ),
-      Path()
-        ..addOval(Rect.fromCircle(center: const Offset(0, 104), radius: 9))
-        ..addOval(Rect.fromCircle(center: Offset(size.width, 104), radius: 9)),
-    );
-  }
-
-  @override
-  bool shouldReclip(covariant _TicketClipper oldClipper) => false;
 }
 
 class _DashedLinePainter extends CustomPainter {
