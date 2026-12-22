@@ -90,9 +90,9 @@ class _ComboboxDemoState extends State<_ComboboxDemo> {
           BeuiCombobox(
             value: _value,
             onValueChange: (value) => setState(() => _value = value),
+            sound: true,
             trigger: const BeuiComboboxTrigger(
               height: 48,
-              radius: 16,
               padding: EdgeInsets.symmetric(horizontal: 10),
               child: BeuiComboboxInput(
                 label: 'Search workspaces',
@@ -104,12 +104,12 @@ class _ComboboxDemoState extends State<_ComboboxDemo> {
                 ariaLabel: 'Workspaces',
                 children: <Widget>[
                   const BeuiComboboxEmpty(child: Text('No workspaces found.')),
-                  for (final group in <String>['Recent', 'Workspaces'])
+                  for (final group in <String>['Recent', 'Workspaces']) ...[
+                    // Upstream: a separator before every group but the first.
+                    if (group != 'Recent') const BeuiComboboxSeparator(),
                     BeuiComboboxGroup(
                       label: group,
                       children: <Widget>[
-                        if (group == 'Workspaces')
-                          const BeuiComboboxSeparator(),
                         for (final workspace in _workspaces.where(
                           (item) => item.group == group,
                         ))
@@ -129,7 +129,7 @@ class _ComboboxDemoState extends State<_ComboboxDemo> {
                                     color: workspace.mark.withValues(
                                       alpha: 0.2,
                                     ),
-                                    borderRadius: BorderRadius.circular(8),
+                                    shape: BoxShape.circle,
                                   ),
                                   child: Icon(
                                     workspace.icon,
@@ -172,6 +172,7 @@ class _ComboboxDemoState extends State<_ComboboxDemo> {
                           ),
                       ],
                     ),
+                  ],
                 ],
               ),
             ),

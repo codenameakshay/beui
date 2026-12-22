@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beui/src/motion/combobox.dart';
+import 'package:beui/src/motion/menu/_menu_highlight.dart';
 import 'package:beui/src/theme/beui_colors.dart';
 import 'package:beui/src/theme/beui_text_theme.dart';
 
@@ -156,7 +157,14 @@ void main() {
               ),
             );
             await tester.pumpAndSettle();
-            expect(events, <String>['open:true', 'query:ban']);
+            // Upstream context.tsx updateOpen: `if (next !== open)` gates the
+            // change, so an owner that already accepted the open gets no event.
+            expect(
+              events,
+              acceptOpen
+                  ? <String>['query:ban']
+                  : <String>['open:true', 'query:ban'],
+            );
             final field = tester.widget<TextField>(find.byType(TextField));
             expect(
               field.controller!.text,
@@ -344,31 +352,25 @@ void main() {
       expect(decoration.border!.top.color, BeuiColors.light().borderStrong);
     });
 
-    testWidgets('pointer hover highlights an inactive option', (tester) async {
+    testWidgets('pointer hover moves the highlight to the hovered option', (
+      tester,
+    ) async {
       await tester.pumpWidget(_combobox());
       await tester.pumpAndSettle();
       await tester.tap(find.byType(BeuiComboboxInput));
       await tester.pumpAndSettle();
-      final banana = find.ancestor(
-        of: find.text('Banana'),
-        matching: find.byType(AnimatedContainer),
+      final highlight = find.descendant(
+        of: find.byType(BeuiMenuHighlight),
+        matching: find.byType(DecoratedBox),
       );
-      expect(
-        (tester.widget<AnimatedContainer>(banana).decoration! as BoxDecoration)
-            .color,
-        Colors.transparent,
-      );
-
+      // Upstream list.tsx: onPointerMove={() => { if (!disabled) context.setActiveValue(value); }}
+      final banana = tester.getCenter(find.text('Banana'));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: tester.getCenter(find.text('Banana')));
-      await mouse.moveTo(tester.getCenter(find.text('Banana')));
+      await mouse.addPointer(location: banana);
+      await mouse.moveTo(banana);
       await tester.pumpAndSettle();
 
-      expect(
-        (tester.widget<AnimatedContainer>(banana).decoration! as BoxDecoration)
-            .color,
-        BeuiColors.light().muted,
-      );
+      expect(tester.getRect(highlight).center.dy, closeTo(banana.dy, 2));
     });
   });
 
@@ -558,7 +560,9 @@ void main() {
             tester.widget<TextField>(find.byType(TextField)).controller!.text,
             acceptOpen || acceptQuery ? '' : 'ban',
           );
-          expect(events, ['open:false', 'query:', 'open:false', 'query:']);
+          // One Escape closes one layer once. The old trigger handler and the
+          // overlay's Escape both closed it, which fired twice.
+          expect(events, ['open:false', 'query:']);
           await tester.pumpAndSettle();
           expect(
             find.byType(BeuiComboboxList),

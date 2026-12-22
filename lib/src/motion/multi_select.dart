@@ -1,9 +1,27 @@
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
+import '../tokens/motion.dart';
+import '_listbox_panel.dart';
+import '_option_filter.dart';
+import 'menu/_menu_highlight.dart';
+
+/// English strings of [BeuiMultiSelect], under the `multiSelect` namespace.
+/// Override one through `labels`, or app-wide with `BeuiLocaleProvider`.
+const _multiSelectMessages = <String, String>{
+  'valuePlaceholder': 'Select options',
+  'removeValue': 'Remove {label}',
+  'inputLabel': 'Search options',
+  'inputPlaceholder': 'Search…',
+  'listLabel': 'Options',
+  'empty': 'No options found.',
+};
 
 /// One option displayed by [BeuiMultiSelect].
 @immutable
@@ -39,6 +57,12 @@ class BeuiMultiSelectOption {
 /// seed [defaultValue] for internal state. [open] and [query] follow the same
 /// controlled/uncontrolled convention. Selecting an item toggles it without
 /// closing the list.
+///
+/// **Keyboard**: Arrow keys open the list and then move the highlight; Home and
+/// End jump to its ends while it is open; Enter toggles the highlighted option
+/// (or opens the list); Backspace on an empty search removes the last token.
+/// Escape closes only the innermost open layer, through [BeuiOverlay]. Keyboard
+/// opens and moves are instant.
 class BeuiMultiSelect extends StatefulWidget {
   /// Creates a multi-select over [items].
   const BeuiMultiSelect({
@@ -53,10 +77,13 @@ class BeuiMultiSelect extends StatefulWidget {
     this.defaultQuery = '',
     this.onQueryChanged,
     this.disabled = false,
-    this.placeholder = 'Select options',
-    this.searchHint = 'Search…',
-    this.emptyLabel = 'No options found.',
+    this.placeholder,
+    this.searchHint,
+    this.emptyLabel,
     this.filter,
+    this.labels,
+    this.sideOffset = 6,
+    this.avoidCollisions = true,
     super.key,
   });
 
@@ -93,34 +120,55 @@ class BeuiMultiSelect extends StatefulWidget {
   /// Disable the trigger and all selection/removal actions.
   final bool disabled;
 
-  /// Placeholder shown when there are no selected values.
-  final String placeholder;
+  /// Placeholder shown when there are no selected values. Defaults to the
+  /// `valuePlaceholder` string.
+  final String? placeholder;
 
-  /// Search field hint.
-  final String searchHint;
+  /// Search field hint. Defaults to the `inputPlaceholder` string.
+  final String? searchHint;
 
-  /// Status text shown when filtering has no matches.
-  final String emptyLabel;
+  /// Status text shown when filtering has no matches. Defaults to the `empty`
+  /// string.
+  final String? emptyLabel;
 
-  /// Optional custom filter. Receives option, query; defaults to case-folded
-  /// substring matching over value, label, and keywords.
+  /// Optional custom filter. Receives option, query. Defaults to a subsequence
+  /// match over the value, the label and the keywords, the same rule as
+  /// [BeuiCombobox].
   final bool Function(BeuiMultiSelectOption option, String query)? filter;
+
+  /// Overrides any built-in string: `valuePlaceholder`, `removeValue` (with
+  /// `{label}`), `inputLabel`, `inputPlaceholder`, `listLabel` and `empty`.
+  final BeuiMessages? labels;
+
+  /// Gap between the field and the panel at rest, in logical pixels.
+  final double sideOffset;
+
+  /// Whether the panel flips above the field when there is more room there.
+  final bool avoidCollisions;
 
   @override
   State<BeuiMultiSelect> createState() => _BeuiMultiSelectState();
 }
 
-class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
+class _BeuiMultiSelectState extends State<BeuiMultiSelect>
+    with TickerProviderStateMixin {
   final LayerLink _link = LayerLink();
   final GlobalKey _triggerKey = GlobalKey();
-  final GlobalKey _contentKey = GlobalKey();
+  final GlobalKey _panelContentKey = GlobalKey();
+  final GlobalKey _stackKey = GlobalKey();
+  final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
   FocusNode? _lastPrimaryFocus;
   final FocusNode _inputFocus = FocusNode(debugLabel: 'beui_multi_select');
   late final TextEditingController _controller;
+  late final BeuiListboxReveal _reveal;
   late List<String> _internalValues;
   late bool _internalOpen;
   late String _internalQuery;
-  int _activeIndex = -1;
+  late BeuiTranslator _translator;
+  String? _activeValue;
+  bool _glide = false;
+  Rect? _highlight;
+  double _panelHeight = 0;
   int _focusIntent = 0;
 
   bool get _isOpen => widget.open ?? _internalOpen;
@@ -128,17 +176,30 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
   List<String> get _values => widget.value ?? _internalValues;
   bool get _reduceMotion => MediaQuery.disableAnimationsOf(context);
 
-  List<BeuiMultiSelectOption> get _visibleItems => widget.items
-      .where((item) {
-        final q = _query.trim().toLowerCase();
-        if (q.isEmpty) return true;
-        return widget.filter?.call(item, _query) ??
-            <String>[
-              item.value,
-              item.label,
-              ...item.keywords,
-            ].join(' ').toLowerCase().contains(q);
-      })
+  /// The translator resolved by the last build, for the parts that build later.
+  BeuiTranslator get translator => _translator;
+
+  GlobalKey rowKey(String value) =>
+      _rowKeys.putIfAbsent(value, () => GlobalKey());
+
+  List<BeuiMultiSelectOption> get _visibleItems {
+    final q = _query.trim();
+    return widget.items
+        .where(
+          (item) =>
+              q.isEmpty ||
+              (widget.filter?.call(item, _query) ??
+                  beuiOptionSubsequenceMatch(item.value, _query, <String>[
+                    item.label,
+                    ...item.keywords,
+                  ])),
+        )
+        .toList(growable: false);
+  }
+
+  List<String> get _enabledValues => _visibleItems
+      .where((item) => !item.disabled)
+      .map((item) => item.value)
       .toList(growable: false);
 
   @override
@@ -148,6 +209,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
     _internalOpen = widget.defaultOpen;
     _internalQuery = widget.defaultQuery;
     _controller = TextEditingController(text: widget.query ?? _internalQuery);
+    _reveal = BeuiListboxReveal(vsync: this, open: _isOpen);
     _lastPrimaryFocus = FocusManager.instance.primaryFocus;
     FocusManager.instance.addListener(_onFocusChanged);
   }
@@ -155,6 +217,9 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
   @override
   void didUpdateWidget(covariant BeuiMultiSelect oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.open != null && widget.open != oldWidget.open) {
+      _reveal.run(open: widget.open!, instant: _reduceMotion);
+    }
     if (widget.disabled ||
         (oldWidget.open != widget.open && widget.open == false)) {
       _focusIntent++;
@@ -168,6 +233,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
   @override
   void dispose() {
     FocusManager.instance.removeListener(_onFocusChanged);
+    _reveal.dispose();
     _controller.dispose();
     _inputFocus.dispose();
     super.dispose();
@@ -178,7 +244,13 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
     if (focus == _lastPrimaryFocus) return;
     _lastPrimaryFocus = focus;
     if (focus == _inputFocus) {
-      _setOpen(true);
+      // A focus that arrived by Tab or the keyboard opens at once.
+      _setOpen(
+        true,
+        instant:
+            FocusManager.instance.highlightMode ==
+            FocusHighlightMode.traditional,
+      );
       return;
     }
     if (focus == null || focus is FocusScopeNode) return;
@@ -186,7 +258,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
     focus.context?.visitAncestorElements((element) {
       inside =
           element == _triggerKey.currentContext ||
-          element == _contentKey.currentContext;
+          element == _panelContentKey.currentContext;
       return !inside;
     });
     if (!inside) {
@@ -195,13 +267,28 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
     }
   }
 
-  void _setOpen(bool open, {bool restoreFocus = false}) {
+  /// Opens or closes the panel. [instant] skips the reveal, used by keyboard
+  /// opens. Closing clears the search and returns focus when [restoreFocus].
+  void _setOpen(bool open, {bool restoreFocus = false, bool instant = false}) {
     if (widget.disabled && open) return;
-    if (widget.open == null) setState(() => _internalOpen = open);
+    if (open == _isOpen) {
+      if (restoreFocus) _inputFocus.requestFocus();
+      return;
+    }
+    if (widget.open == null) {
+      setState(() => _internalOpen = open);
+      _reveal.run(open: open, instant: instant || _reduceMotion);
+    }
     widget.onOpenChanged?.call(open);
-    if (!open) {
+    if (open) {
+      _syncActive(reset: true);
+      _glide = false;
+      _scheduleHighlight();
+    } else {
       _focusIntent++;
       _setQuery('');
+      _activeValue = null;
+      _highlight = null;
     }
     if (restoreFocus) _inputFocus.requestFocus();
   }
@@ -216,24 +303,85 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
         selection: TextSelection.collapsed(offset: effectiveQuery.length),
       );
     }
-    _activeIndex = _firstEnabledIndex();
+    _syncActive();
   }
 
-  int _firstEnabledIndex() =>
-      _visibleItems.indexWhere((item) => !item.disabled);
+  /// Resolves the highlight against the visible, enabled rows. [reset] puts it
+  /// on the first selection, as opening does.
+  void _syncActive({bool reset = false}) {
+    final enabled = _enabledValues;
+    _activeValue = reset
+        ? beuiRestingActiveOption(
+            enabled: enabled,
+            selected: _values.firstOrNull,
+          )
+        : beuiKeptActiveOption(
+            current: _activeValue,
+            enabled: enabled,
+            selected: _values.firstOrNull,
+          );
+  }
 
-  void _moveActive(int direction) {
-    final items = _visibleItems;
-    if (items.isEmpty) return;
-    var next = _activeIndex;
-    for (var count = 0; count < items.length; count++) {
-      next = (next + direction) % items.length;
-      if (next < 0) next += items.length;
-      if (!items[next].disabled) {
-        setState(() => _activeIndex = next);
+  /// Moves the highlight to [value]. A pointer glides it there; a key jumps it
+  /// and keeps the row in view.
+  void _setActive(String? value, {required bool glide}) {
+    if (value == _activeValue && glide == _glide) return;
+    setState(() {
+      _activeValue = value;
+      _glide = glide;
+    });
+    _scheduleHighlight(keepInView: !glide);
+  }
+
+  /// Measures the highlight once the frame has laid the rows out, and scrolls
+  /// the active row into view when [keepInView] is set.
+  void _scheduleHighlight({bool keepInView = false, int attempt = 0}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final active = _activeValue;
+      if (keepInView && active != null) {
+        final rowContext = _rowKeys[active]?.currentContext;
+        if (rowContext != null) {
+          Scrollable.ensureVisible(rowContext, duration: Duration.zero);
+        }
+      }
+      final key = active == null || !_isOpen ? null : _rowKeys[active];
+      final next = key == null ? null : beuiMenuRowRect(key, _stackKey);
+      if (next == null && key != null && attempt < 6) {
+        _scheduleHighlight(keepInView: keepInView, attempt: attempt + 1);
         return;
       }
+      if (next != _highlight) setState(() => _highlight = next);
+    });
+  }
+
+  void _measurePanel() {
+    final box =
+        _panelContentKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box != null &&
+        box.hasSize &&
+        (box.size.height - _panelHeight).abs() > 0.5) {
+      _panelHeight = box.size.height;
+      if (mounted) setState(() {});
     }
+  }
+
+  void _moveActive(int delta) {
+    _setActive(
+      beuiSteppedActiveOption(
+        current: _activeValue,
+        enabled: _enabledValues,
+        delta: delta,
+      ),
+      glide: false,
+    );
+  }
+
+  void _moveToEdge({required bool last}) {
+    _setActive(
+      beuiEdgeActiveOption(enabled: _enabledValues, last: last),
+      glide: false,
+    );
   }
 
   void _toggleValue(String value) {
@@ -289,6 +437,8 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
     widget.onChanged?.call(List<String>.unmodifiable(next));
   }
 
+  /// Keys the field's input. Escape is not handled here: [BeuiOverlay] closes
+  /// the innermost open layer.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
@@ -301,35 +451,27 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
     if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowUp) {
       if (!_isOpen) {
-        _setOpen(true);
-        _activeIndex = _firstEnabledIndex();
+        _setOpen(true, instant: true);
       } else {
         _moveActive(key == LogicalKeyboardKey.arrowDown ? 1 : -1);
       }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.home && _isOpen) {
-      setState(() => _activeIndex = _firstEnabledIndex());
+      _moveToEdge(last: false);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.end && _isOpen) {
-      final items = _visibleItems;
-      setState(
-        () => _activeIndex = items.lastIndexWhere((item) => !item.disabled),
-      );
+      _moveToEdge(last: true);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.enter) {
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
       if (!_isOpen) {
-        _setOpen(true);
-        _activeIndex = _firstEnabledIndex();
-      } else if (_activeIndex >= 0 && _activeIndex < _visibleItems.length) {
-        _toggleValue(_visibleItems[_activeIndex].value);
+        _setOpen(true, instant: true);
+      } else if (_activeValue != null) {
+        _toggleValue(_activeValue!);
       }
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.escape && _isOpen) {
-      _setOpen(false, restoreFocus: true);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -337,27 +479,30 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
 
   @override
   Widget build(BuildContext context) {
-    final scope = _MultiSelectScope(
+    _translator = BeuiTranslator.of(
+      context,
+      'multiSelect',
+      _multiSelectMessages,
+      widget.labels,
+    );
+    if (_isOpen) _syncActive();
+    return _MultiSelectScope(
       state: this,
-      child: BeuiOverlay(
-        open: _isOpen,
-        onDismiss: () => _setOpen(false),
-        barrier: false,
-        trapFocus: false,
-        barrierBlur: 0,
-        enterDuration: const Duration(milliseconds: 240),
-        exitDuration: const Duration(milliseconds: 160),
-        overlayBuilder: (context, animation, link) => _MultiSelectContent(
-          key: _contentKey,
-          animation: animation,
-          link: link,
-        ),
-        child: TapRegion(
-          groupId: this,
-          onTapOutside: (_) {
-            _focusIntent++;
-            if (_isOpen) _setOpen(false);
-          },
+      child: TapRegion(
+        groupId: this,
+        onTapOutside: (_) {
+          _focusIntent++;
+          if (_isOpen) _setOpen(false);
+        },
+        child: BeuiOverlay(
+          open: _isOpen,
+          onDismiss: () => _setOpen(false, restoreFocus: true),
+          barrier: false,
+          trapFocus: false,
+          barrierBlur: 0,
+          enterDuration: const Duration(milliseconds: 240),
+          exitDuration: Duration(milliseconds: _reduceMotion ? 80 : 600),
+          overlayBuilder: (context, animation, link) => _buildPanel(context),
           child: BeuiMultiSelectTrigger(
             key: _triggerKey,
             link: _link,
@@ -381,7 +526,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
                 ),
                 const SizedBox(width: 8),
                 Icon(
-                  LucideIcons.chevron_down,
+                  LucideIcons.chevrons_up_down,
                   size: 16,
                   color: BeuiColors.resolve(context).mutedForeground,
                 ),
@@ -391,11 +536,45 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect> {
         ),
       ),
     );
-    return scope;
+  }
+
+  Widget _buildPanel(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measurePanel());
+    // The rows exist only once the portal has built them, so measure the
+    // highlight again on every panel build.
+    _scheduleHighlight();
+    return BeuiListboxPanel(
+      link: _link,
+      reveal: _reveal,
+      open: _isOpen,
+      reduce: _reduceMotion,
+      triggerKey: _triggerKey,
+      contentKey: _panelContentKey,
+      sideOffset: widget.sideOffset,
+      avoidCollisions: widget.avoidCollisions,
+      measuredHeight: _panelHeight,
+      child: TapRegion(
+        groupId: this,
+        child: BeuiMultiSelectContent(
+          child: BeuiMultiSelectList(
+            items: _visibleItems,
+            activeIndex: _visibleItems.indexWhere(
+              (item) => item.value == _activeValue,
+            ),
+            emptyLabel: widget.emptyLabel,
+            stackKey: _stackKey,
+            highlight: _highlight,
+            glide: _glide,
+            reduce: _reduceMotion,
+          ),
+        ),
+      ),
+    );
   }
 }
 
-/// Trigger surface for a [BeuiMultiSelect].
+/// Trigger surface for a [BeuiMultiSelect]: a pill that holds the tokens and the
+/// search field.
 class BeuiMultiSelectTrigger extends StatefulWidget {
   /// Creates a trigger around [child].
   const BeuiMultiSelectTrigger({required this.child, this.link, super.key});
@@ -417,45 +596,58 @@ class _BeuiMultiSelectTriggerState extends State<BeuiMultiSelectTrigger> {
   Widget build(BuildContext context) {
     final scope = _MultiSelectScope.of(context);
     final colors = BeuiColors.resolve(context);
+    final state = scope.state;
     return CompositedTransformTarget(
-      link: widget.link ?? scope.state._link,
+      link: widget.link ?? state._link,
       child: MouseRegion(
-        onEnter: scope.state.widget.disabled
+        onEnter: state.widget.disabled
             ? null
             : (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: scope.state.widget.disabled
+          onTap: state.widget.disabled
               ? null
               : () {
-                  scope.state._setOpen(true);
-                  scope.state._inputFocus.requestFocus();
+                  state._setOpen(true);
+                  state._inputFocus.requestFocus();
                 },
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44, minWidth: 208),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: _hovered && !scope.state.widget.disabled
-                    ? colors.borderStrong
-                    : colors.border,
+          // The field's ring is listened to on its own, so a focus change
+          // repaints it without rebuilding the tokens and the input.
+          child: ListenableBuilder(
+            listenable: state._inputFocus,
+            builder: (context, _) => Opacity(
+              opacity: state.widget.disabled ? .5 : 1,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44, minWidth: 208),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: _hovered && !state.widget.disabled
+                        ? colors.borderStrong
+                        : colors.border,
+                  ),
+                  color: colors.background,
+                  // rounded-[22px]: a pill on the 44px field.
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                // focus-within:ring-2 ring-foreground/20, drawn over the edge.
+                // The decoration is always present so the children never
+                // re-parent when the ring appears.
+                foregroundDecoration: BoxDecoration(
+                  border: state._inputFocus.hasFocus
+                      ? Border.all(
+                          color: colors.foreground.withValues(alpha: .2),
+                          width: 2,
+                        )
+                      : null,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: widget.child,
               ),
-              color: colors.background,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: scope.state._inputFocus.hasFocus
-                  ? [
-                      BoxShadow(
-                        color: colors.ring.withValues(alpha: .2),
-                        blurRadius: 0,
-                        spreadRadius: 3,
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Opacity(
-              opacity: scope.state.widget.disabled ? .5 : 1,
-              child: widget.child,
             ),
           ),
         ),
@@ -467,10 +659,11 @@ class _BeuiMultiSelectTriggerState extends State<BeuiMultiSelectTrigger> {
 /// Selected values rendered as removable chips inside [BeuiMultiSelectTrigger].
 class BeuiMultiSelectValue extends StatelessWidget {
   /// Creates the token collection and its empty [placeholder].
-  const BeuiMultiSelectValue({this.placeholder = 'Select options', super.key});
+  const BeuiMultiSelectValue({this.placeholder, super.key});
 
-  /// Text shown when no values are selected.
-  final String placeholder;
+  /// Text shown when no values are selected. Defaults to the
+  /// `valuePlaceholder` string.
+  final String? placeholder;
 
   @override
   Widget build(BuildContext context) {
@@ -478,8 +671,8 @@ class BeuiMultiSelectValue extends StatelessWidget {
     final colors = BeuiColors.resolve(context);
     if (state._values.isEmpty && !state._isOpen) {
       return Text(
-        placeholder,
-        style: TextStyle(color: colors.mutedForeground, fontSize: 13),
+        placeholder ?? state.translator('valuePlaceholder'),
+        style: TextStyle(color: colors.mutedForeground, fontSize: 14),
       );
     }
     if (state._values.isEmpty) return const SizedBox.shrink();
@@ -521,12 +714,14 @@ class _MultiSelectToken extends StatelessWidget {
       duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
       curve: Curves.easeOut,
       child: Container(
+        // h-7 rounded-full px-2.5 text-xs font-medium, the remove button at the
+        // end.
         height: 28,
         constraints: const BoxConstraints(maxWidth: 180),
-        padding: const EdgeInsets.only(left: 8, right: 2),
+        padding: const EdgeInsets.only(left: 10, right: 4),
         decoration: BoxDecoration(
           color: colors.muted,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -544,7 +739,9 @@ class _MultiSelectToken extends StatelessWidget {
             ),
             MergeSemantics(
               child: Semantics(
-                label: 'Remove $label',
+                label: state.translator('removeValue', <String, Object>{
+                  'label': label,
+                }),
                 child: IconButton(
                   onPressed: state.widget.disabled
                       ? null
@@ -555,8 +752,8 @@ class _MultiSelectToken extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints.tightFor(
-                    width: 22,
-                    height: 22,
+                    width: 20,
+                    height: 20,
                   ),
                   color: colors.mutedForeground,
                 ),
@@ -576,7 +773,7 @@ class BeuiMultiSelectInput extends StatelessWidget {
     this.controller,
     this.focusNode,
     this.onKeyEvent,
-    this.hintText = 'Search…',
+    this.hintText,
     this.showIcon = false,
     super.key,
   });
@@ -590,8 +787,9 @@ class BeuiMultiSelectInput extends StatelessWidget {
   /// Keyboard handler.
   final FocusOnKeyEventCallback? onKeyEvent;
 
-  /// Hint shown while no text is entered.
-  final String hintText;
+  /// Hint shown while no text is entered. Defaults to the `inputPlaceholder`
+  /// string.
+  final String? hintText;
 
   /// Whether to show a search glyph.
   final bool showIcon;
@@ -600,6 +798,10 @@ class BeuiMultiSelectInput extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = _MultiSelectScope.of(context).state;
     final colors = BeuiColors.resolve(context);
+    // Text stays 16px on touch so focusing the field does not zoom or reflow.
+    final touch =
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android;
     return ConstrainedBox(
       constraints: const BoxConstraints(minWidth: 48, maxWidth: 190),
       child: Focus(
@@ -618,12 +820,14 @@ class BeuiMultiSelectInput extends StatelessWidget {
           textInputAction: TextInputAction.search,
           autocorrect: false,
           enableSuggestions: false,
-          style: TextStyle(color: colors.foreground, fontSize: 13),
+          style: TextStyle(color: colors.foreground, fontSize: touch ? 16 : 14),
           decoration: InputDecoration(
             isDense: true,
             border: InputBorder.none,
             contentPadding: EdgeInsets.zero,
-            hintText: state._values.isEmpty ? hintText : '',
+            hintText: state._values.isEmpty
+                ? (hintText ?? state.translator('inputPlaceholder'))
+                : '',
             hintStyle: TextStyle(color: colors.mutedForeground),
             prefixIcon: showIcon
                 ? const Icon(LucideIcons.search, size: 14)
@@ -639,135 +843,122 @@ class BeuiMultiSelectInput extends StatelessWidget {
   }
 }
 
-/// Anchored options panel. This widget is provided by the root overlay.
+/// The panel's content wrapper. The anchored, revealed panel is provided by
+/// [BeuiMultiSelect]; this widget only passes its [child] through.
 class BeuiMultiSelectContent extends StatelessWidget {
   /// Creates a content wrapper around [child].
-  const BeuiMultiSelectContent({
-    required this.child,
-    this.sideOffset = 6,
-    super.key,
-  });
+  const BeuiMultiSelectContent({required this.child, super.key});
 
   /// Panel content.
   final Widget child;
-
-  /// Gap between the trigger and panel.
-  final double sideOffset;
 
   @override
   Widget build(BuildContext context) => child;
 }
 
-class _MultiSelectContent extends StatelessWidget {
-  const _MultiSelectContent({
-    super.key,
-    required this.animation,
-    required this.link,
-  });
-  final Animation<double> animation;
-  final LayerLink link;
-
-  @override
-  Widget build(BuildContext context) {
-    final state = _MultiSelectScope.of(context).state;
-    final colors = BeuiColors.resolve(context);
-    final reduce = state._reduceMotion;
-    final box =
-        state._triggerKey.currentContext?.findRenderObject() as RenderBox?;
-    final width = box?.size.width ?? 240.0;
-    final height = box?.size.height ?? 44.0;
-    return CompositedTransformFollower(
-      link: state._link,
-      showWhenUnlinked: false,
-      offset: Offset(0, height + 6),
-      child: TapRegion(
-        groupId: state,
-        child: Material(
-          color: Colors.transparent,
-          child: SizedBox(
-            width: width,
-            child: AnimatedBuilder(
-              animation: animation,
-              builder: (context, child) {
-                final t = animation.value;
-                final y = reduce ? 0.0 : 6 * (1 - t);
-                return Opacity(
-                  opacity: t,
-                  child: Transform.translate(
-                    offset: Offset(0, y),
-                    child: child,
-                  ),
-                );
-              },
-              child: Material(
-                elevation: 8,
-                color: colors.background,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  side: BorderSide(color: colors.border),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: BeuiMultiSelectContent(
-                  child: BeuiMultiSelectList(
-                    items: state._visibleItems,
-                    activeIndex: state._activeIndex,
-                    emptyLabel: state.widget.emptyLabel,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Scrollable, multi-select option list.
+/// Scrollable, multi-select option list: `p-2` padding, 256px at most, with the
+/// highlight gliding behind the rows.
 class BeuiMultiSelectList extends StatelessWidget {
   /// Creates a list for [items].
   const BeuiMultiSelectList({
     required this.items,
     this.activeIndex = -1,
-    this.emptyLabel = 'No options found.',
+    this.emptyLabel,
+    this.ariaLabel,
+    this.stackKey,
+    this.highlight,
+    this.glide = false,
+    this.reduce = false,
     super.key,
   });
 
   /// Options to show.
   final List<BeuiMultiSelectOption> items;
 
-  /// Keyboard-highlighted row.
+  /// Keyboard-highlighted row, as an index into [items].
   final int activeIndex;
 
-  /// Empty search result message.
-  final String emptyLabel;
+  /// Empty search result message. Defaults to the `empty` string.
+  final String? emptyLabel;
+
+  /// Accessible name. Defaults to the `listLabel` string.
+  final String? ariaLabel;
+
+  /// Marks the stack the highlight is measured in.
+  final GlobalKey? stackKey;
+
+  /// The highlight rect in that stack, or null for none.
+  final Rect? highlight;
+
+  /// Whether the highlight glides to [highlight] or jumps.
+  final bool glide;
+
+  /// Reduced motion: the highlight jumps.
+  final bool reduce;
 
   @override
   Widget build(BuildContext context) {
     final state = _MultiSelectScope.of(context).state;
+    final t = state.translator;
+    // The listbox exists even with no matches, as upstream's does; the empty
+    // message sits inside it.
+    final empty = Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 32),
+        child: Center(
+          child: Text(
+            emptyLabel ?? t('empty'),
+            style: TextStyle(
+              fontSize: 14,
+              color: BeuiColors.resolve(context).mutedForeground,
+            ),
+          ),
+        ),
+      ),
+    );
+    final rows = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < items.length; i++)
+          BeuiMultiSelectItem(
+            option: items[i],
+            active: i == activeIndex,
+            selected: state._values.contains(items[i].value),
+            onSelect: state._toggleValue,
+          ),
+      ],
+    );
     return Semantics(
       container: true,
       explicitChildNodes: true,
-      label: 'Options',
+      label: ariaLabel ?? t('listLabel'),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 256),
         child: items.isEmpty
-            ? Semantics(
-                liveRegion: true,
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Center(child: Text(emptyLabel)),
-                ),
-              )
-            : ListView.builder(
-                shrinkWrap: true,
-                padding: const EdgeInsets.all(6),
-                itemCount: items.length,
-                itemBuilder: (context, index) => BeuiMultiSelectItem(
-                  option: items[index],
-                  active: index == activeIndex,
-                  selected: state._values.contains(items[index].value),
-                  onSelect: state._toggleValue,
+            ? empty
+            : NotificationListener<ScrollNotification>(
+                onNotification: (_) {
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => state._scheduleHighlight(),
+                  );
+                  return false;
+                },
+                child: Stack(
+                  key: stackKey,
+                  clipBehavior: Clip.none,
+                  children: <Widget>[
+                    BeuiMenuHighlight(
+                      rect: highlight,
+                      glide: glide,
+                      reduce: reduce,
+                    ),
+                    SingleChildScrollView(
+                      padding: const EdgeInsets.all(8),
+                      child: rows,
+                    ),
+                  ],
                 ),
               ),
       ),
@@ -803,71 +994,87 @@ class BeuiMultiSelectItem extends StatefulWidget {
 }
 
 class _BeuiMultiSelectItemState extends State<BeuiMultiSelectItem> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
     final state = _MultiSelectScope.of(context).state;
     final colors = BeuiColors.resolve(context);
     final option = widget.option;
     final selected = widget.selected;
+    final reduce = state._reduceMotion;
+    final emphasised = widget.active || selected;
     return Semantics(
       button: true,
       selected: selected,
       enabled: !option.disabled,
       label: option.label,
-      child: InkWell(
-        onTap: option.disabled
-            ? null
-            : () => (widget.onSelect ?? state._toggleValue)(option.value),
-        borderRadius: BorderRadius.circular(8),
+      child: ExcludeSemantics(
         child: MouseRegion(
-          onEnter: option.disabled
+          onHover: option.disabled
               ? null
-              : (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
+              : (_) => state._setActive(option.value, glide: true),
           cursor: option.disabled
               ? SystemMouseCursors.basic
               : SystemMouseCursors.click,
-          child: AnimatedContainer(
-            duration: state._reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-            decoration: BoxDecoration(
-              color: widget.active || selected || _hovered
-                  ? colors.muted
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                if (option.leading != null) ...[
-                  option.leading!,
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: Text(
-                    option.label,
-                    style: TextStyle(
-                      color: option.disabled
-                          ? colors.mutedForeground.withValues(alpha: .45)
-                          : colors.foreground,
-                      fontSize: 13,
-                    ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: option.disabled
+                ? null
+                : () => (widget.onSelect ?? state._toggleValue)(option.value),
+            child: Opacity(
+              opacity: option.disabled ? .45 : 1,
+              child: KeyedSubtree(
+                key: state.rowKey(option.value),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 32),
+                  // px-3 py-1.5 on a 32px row.
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      if (option.leading != null) ...[
+                        option.leading!,
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Text(
+                          option.label,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: emphasised
+                                ? colors.foreground
+                                : colors.mutedForeground,
+                          ),
+                        ),
+                      ),
+                      // The selection check sits at the end of the row.
+                      SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: AnimatedOpacity(
+                          opacity: selected ? 1 : 0,
+                          duration: Duration(milliseconds: reduce ? 0 : 140),
+                          curve: beuiEaseOut,
+                          child: AnimatedScale(
+                            scale: selected ? 1 : .82,
+                            duration: Duration(milliseconds: reduce ? 0 : 140),
+                            curve: beuiEaseOut,
+                            child: Center(
+                              child: Icon(
+                                LucideIcons.check,
+                                size: 16,
+                                color: colors.foreground,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                SizedBox(
-                  width: 20,
-                  child: selected
-                      ? Icon(
-                          LucideIcons.check,
-                          size: 16,
-                          color: colors.foreground,
-                        )
-                      : null,
-                ),
-              ],
+              ),
             ),
           ),
         ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:beui/src/motion/menu/_menu_highlight.dart';
 import 'package:beui/src/motion/multi_select.dart';
 import 'package:beui/src/theme/beui_colors.dart';
 import 'package:beui/src/theme/beui_text_theme.dart';
@@ -178,7 +179,9 @@ void main() {
         if (!reverse) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
         await tester.pumpAndSettle();
         expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
-        expect(opens, [true]);
+        // Upstream context.tsx updateOpen gates on `next !== open`: an owner that
+        // already reports open gets no second open.
+        expect(opens, reject ? isEmpty : [true]);
         expect(queries, isEmpty);
         expect(selections, isEmpty);
         expect(find.byType(BeuiMultiSelectContent), findsOneWidget);
@@ -226,7 +229,8 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       'xy',
     );
-    expect(opens, [true]);
+    // Already open, so the Tab back in changes nothing (upstream gates on next !== open).
+    expect(opens, isEmpty);
     expect(queries, isEmpty);
     expect(selections, isEmpty);
   });
@@ -418,35 +422,24 @@ void main() {
       expect(borderColor(), BeuiColors.light().borderStrong);
     });
 
-    testWidgets('hovering an unselected item highlights its background', (
+    testWidgets('hovering an unselected item moves the highlight to it', (
       tester,
     ) async {
       await tester.pumpWidget(_app(reduce: true));
       await tester.tap(find.byType(BeuiMultiSelectTrigger));
       await tester.pumpAndSettle();
-      final item = find.ancestor(
-        of: find.text('Engineering'),
-        matching: find.byType(AnimatedContainer),
+      final highlight = find.descendant(
+        of: find.byType(BeuiMenuHighlight),
+        matching: find.byType(DecoratedBox),
       );
-      expect(item, findsOneWidget);
-      expect(
-        (tester.widget<AnimatedContainer>(item).decoration! as BoxDecoration)
-            .color,
-        Colors.transparent,
-      );
-
+      // Upstream multi-select/list.tsx: onPointerMove={() => { if (!disabled) context.setActiveValue(value); }}
+      final engineering = tester.getCenter(find.text('Engineering'));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(
-        location: tester.getCenter(find.text('Engineering')),
-      );
+      await mouse.addPointer(location: engineering);
       await tester.pump();
-      await mouse.moveTo(tester.getCenter(find.text('Engineering')));
-      await tester.pump();
-      expect(
-        (tester.widget<AnimatedContainer>(item).decoration! as BoxDecoration)
-            .color,
-        BeuiColors.light().muted,
-      );
+      await mouse.moveTo(engineering);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(highlight).center.dy, closeTo(engineering.dy, 2));
     });
 
     testWidgets('opens, picks multiple values, and keeps panel open', (
