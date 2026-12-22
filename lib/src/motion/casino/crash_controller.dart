@@ -208,8 +208,9 @@ class BeuiCrashController {
   /// Live rounds: the crash point is revealed through [reveal] while flying.
   final bool live;
 
-  /// Reduced motion: the flight jumps to its end when skipped.
-  final bool reduce;
+  /// Reduced motion: the flight jumps to its end when skipped. A widget sets
+  /// it from the platform's setting, which can change while a game is open.
+  bool reduce;
 
   /// Decides each round's crash point, once per round. Null uses [crashPoint].
   final FutureOr<double> Function()? getCrashPoint;
@@ -581,13 +582,15 @@ class BeuiCrashController {
             crashMilestone(f.milestone - 1),
           ),
         );
+        _notify();
         final count = f.milestone;
         _call(() => onMilestone?.call(count));
       }
     }
+    // Per-frame progress is read by the painter through the widget's repaint
+    // notifier, so it does not notify state listeners.
     if (f.t < end) {
       _elapsed = f.t;
-      _notify();
       return true;
     }
     _crash(wasIn);
