@@ -15,15 +15,14 @@ import '../../locale/beui_locale.dart';
 import '../../sound/sound_provider.dart';
 import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
-import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_announcer.dart';
 import '../_svg_path.dart';
 import '../button/base.dart';
 import '../select.dart';
-import '_crash_parts.dart';
 import '_game_parts.dart';
 import '_game_sounds.dart';
+import '_game_widgets.dart';
 import 'slide_controller.dart';
 
 /// English defaults for the slide game. Override per instance with `labels`.
@@ -203,12 +202,29 @@ class _BeuiSlideGameState extends State<BeuiSlideGame>
   void didUpdateWidget(covariant BeuiSlideGame oldWidget) {
     super.didUpdateWidget(oldWidget);
     _controller.duration = widget.duration;
+    _syncBetText();
+  }
+
+  /// A controlled bet that disagrees with the field replaces what it shows. The
+  /// field otherwise keeps what the player typed ("1." mid-edit).
+  void _syncBetText() {
     final controlled = widget.bet;
     if (controlled != null &&
         controlled != beuiSlideParseBet(_betText.text) &&
         _numText(controlled) != _betText.text) {
       _betText.text = _numText(controlled);
     }
+  }
+
+  /// Reports a bet the player asked for. An owner that does not take it gets the
+  /// field put back.
+  void _reportBet(double bet) {
+    widget.onBetChange?.call(bet);
+    if (widget.bet == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncBetText();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
@@ -343,12 +359,15 @@ class _BeuiSlideGameState extends State<BeuiSlideGame>
   }
 
   void _play() {
-    if (_controller.play(bet: _bet, target: _target)) _ensureTicking();
+    if (!_controller.play(bet: _bet, target: _target)) return;
+    // Cleared so the same outcome twice in a row is spoken twice.
+    setState(() => _announcement = '');
+    _ensureTicking();
   }
 
   void _changeBet(String text) {
     setState(() {});
-    widget.onBetChange?.call(beuiSlideParseBet(text));
+    _reportBet(beuiSlideParseBet(text));
   }
 
   void _scaleBet(double factor) {
@@ -360,7 +379,7 @@ class _BeuiSlideGameState extends State<BeuiSlideGame>
       selection: TextSelection.collapsed(offset: text.length),
     );
     setState(() {});
-    widget.onBetChange?.call(next);
+    _reportBet(next);
   }
 
   void _changeTarget(String value) {
@@ -445,13 +464,16 @@ class _BeuiSlideGameState extends State<BeuiSlideGame>
       container: true,
       label: widget.semanticLabel ?? t('label'),
       child: Align(
-        alignment: Alignment.topLeft,
+        alignment: AlignmentDirectional.topStart,
+        // Hug the card's height; Align would fill a bounded parent.
+        heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 768),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= _wideBreakpoint;
               final stage = _Stage(
+                fill: wide,
                 controller: _controller,
                 colors: colors,
                 brightness: brightness,
@@ -521,14 +543,14 @@ String _numText(double value) {
 
 /// An amount grouped and to two decimals: $1,234,567.50.
 String beuiSlideFormatAmount(double amount, String currency) {
-  final parts = amount.toStringAsFixed(2).split('.');
+  final parts = amount.abs().toStringAsFixed(2).split('.');
   final whole = parts[0];
   final grouped = StringBuffer();
   for (var i = 0; i < whole.length; i++) {
     if (i > 0 && (whole.length - i) % 3 == 0) grouped.write(',');
     grouped.write(whole[i]);
   }
-  return '$currency$grouped.${parts[1]}';
+  return '${amount < 0 ? '-' : ''}$currency$grouped.${parts[1]}';
 }
 
 /// The controls column: the bet, the target, the stats and Start.
@@ -641,6 +663,7 @@ class _Controls {
         const SizedBox(height: 12),
         _Stats(
           colors: colors,
+          stacked: stacked,
           rows: [(winChanceLabel, chance), (profitLabel, profit)],
         ),
         const SizedBox(height: 12),
@@ -656,7 +679,7 @@ class _Controls {
 }
 
 /// The bet field: a pill with the currency, the amount and the ½ and 2× keys.
-class _BetField extends StatelessWidget {
+class _BetField extends StatefulWidget {
   const _BetField({
     required this.controller,
     required this.enabled,
@@ -684,102 +707,174 @@ class _BetField extends StatelessWidget {
   final VoidCallback? onDouble;
 
   @override
+  State<_BetField> createState() => _BetFieldState();
+}
+
+class _BetFieldState extends State<_BetField> {
+  bool _focused = false;
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final brightness = Theme.of(context).brightness;
+    final colors = widget.colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ExcludeSemantics(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: colors.mutedForeground,
-            ),
-          ),
-        ),
+        _FieldLabel(widget.label, colors: colors),
         const SizedBox(height: 6),
-        Container(
-          height: 40,
-          padding: const EdgeInsets.only(left: 12, right: 4),
-          decoration: BoxDecoration(
-            color: colors.background,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: invalid
-                  ? beuiCasinoJackpotText(brightness)
-                  : colors.border,
+        MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          // The source rings the pill for focus anywhere inside it, the ½ and
+          // 2× keys included.
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            includeSemantics: false,
+            onFocusChange: (focused) => setState(() => _focused = focused),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              curve: beuiEaseOut,
+              height: 40,
+              padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
+              decoration: BoxDecoration(
+                color: colors.background,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: widget.invalid
+                      ? _rose500.withValues(alpha: 0.6)
+                      : _hovered
+                      ? colors.borderStrong
+                      : colors.border,
+                ),
+                boxShadow: _focused
+                    ? [
+                        BoxShadow(
+                          color: colors.foreground.withValues(alpha: 0.2),
+                          spreadRadius: 2,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Row(
+                children: [
+                  if (widget.currency.isNotEmpty) ...[
+                    ExcludeSemantics(
+                      child: Text(
+                        widget.currency,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colors.mutedForeground,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Expanded(
+                    child: Semantics(
+                      label: widget.label,
+                      child: TextField(
+                        controller: widget.controller,
+                        enabled: widget.enabled,
+                        onChanged: widget.onChanged,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        cursorColor: colors.foreground,
+                        cursorWidth: 1,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colors.foreground.withValues(
+                            alpha: widget.enabled ? 1 : 0.5,
+                          ),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        decoration: null,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  _BetKey(
+                    key: const ValueKey('slideHalve'),
+                    label: '½',
+                    semanticLabel: widget.halveLabel,
+                    onPressed: widget.onHalve,
+                  ),
+                  const SizedBox(width: 2),
+                  _BetKey(
+                    key: const ValueKey('slideDouble'),
+                    label: '2×',
+                    semanticLabel: widget.doubleLabel,
+                    onPressed: widget.onDouble,
+                  ),
+                ],
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              ExcludeSemantics(
-                child: Text(
-                  currency,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: colors.mutedForeground,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 2),
-              Expanded(
-                child: Semantics(
-                  label: label,
-                  textField: true,
-                  child: TextField(
-                    controller: controller,
-                    enabled: enabled,
-                    onChanged: onChanged,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    autocorrect: false,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: colors.foreground,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                    decoration: null,
-                  ),
-                ),
-              ),
-              Semantics(
-                label: halveLabel,
-                button: true,
-                excludeSemantics: true,
-                child: BeuiButton(
-                  key: const ValueKey('slideHalve'),
-                  variant: BeuiButtonVariant.ghost,
-                  size: BeuiButtonSize.sm,
-                  pressScale: 0.96,
-                  onPressed: onHalve,
-                  child: const Text('½'),
-                ),
-              ),
-              Semantics(
-                label: doubleLabel,
-                button: true,
-                excludeSemantics: true,
-                child: BeuiButton(
-                  key: const ValueKey('slideDouble'),
-                  variant: BeuiButtonVariant.ghost,
-                  size: BeuiButtonSize.sm,
-                  pressScale: 0.96,
-                  onPressed: onDouble,
-                  child: const Text('2×'),
-                ),
-              ),
-            ],
           ),
         ),
       ],
     );
   }
+}
+
+/// The small label above a field. The field itself speaks it.
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text, {required this.colors});
+
+  final String text;
+  final BeuiColors colors;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 12,
+        height: 16 / 12,
+        fontWeight: FontWeight.w500,
+        color: colors.mutedForeground,
+      ),
+    ),
+  );
+}
+
+/// The ½ or the 2× key inside the bet field.
+class _BetKey extends StatelessWidget {
+  const _BetKey({
+    required this.label,
+    required this.semanticLabel,
+    required this.onPressed,
+    super.key,
+  });
+
+  final String label;
+  final String semanticLabel;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    button: true,
+    enabled: onPressed != null,
+    label: semanticLabel,
+    // The button's own node is excluded with its text, so the action is here.
+    onTap: onPressed,
+    excludeSemantics: true,
+    child: BeuiButton(
+      variant: BeuiButtonVariant.ghost,
+      size: BeuiButtonSize.sm,
+      pressScale: 0.96,
+      onPressed: onPressed,
+      child: Text(label),
+    ),
+  );
 }
 
 /// The target menu: a select over the offered targets, labelled above.
@@ -806,18 +901,10 @@ class _TargetField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ExcludeSemantics(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: colors.mutedForeground,
-            ),
-          ),
-        ),
+        _FieldLabel(label, colors: colors),
         const SizedBox(height: 6),
         BeuiSelect(
+          semanticLabel: label,
           options: options,
           value: value,
           onChanged: onChanged,
@@ -828,15 +915,22 @@ class _TargetField extends StatelessWidget {
   }
 }
 
-/// The win chance and the profit on a win.
+/// The win chance and the profit on a win: one above the other beside the stage,
+/// side by side under it.
 class _Stats extends StatelessWidget {
-  const _Stats({required this.colors, required this.rows});
+  const _Stats({
+    required this.colors,
+    required this.rows,
+    required this.stacked,
+  });
 
   final BeuiColors colors;
   final List<(String, String)> rows;
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) {
+    final cells = [for (final (label, value) in rows) _cell(label, value)];
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.muted.withValues(alpha: 0.4),
@@ -844,42 +938,55 @@ class _Stats extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (label, value) in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: ExcludeSemantics(
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.mutedForeground,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Text(
-                      value,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: colors.foreground,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
+        child: stacked
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [cells[0], const SizedBox(height: 8), cells[1]],
+              )
+            : Row(
+                children: [
+                  Expanded(child: cells[0]),
+                  const SizedBox(width: 12),
+                  Expanded(child: cells[1]),
+                ],
               ),
-          ],
-        ),
       ),
     );
   }
+
+  /// A label and its value, spoken together.
+  Widget _cell(String label, String value) => MergeSemantics(
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              height: 16 / 12,
+              color: colors.mutedForeground,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              height: 16 / 12,
+              fontWeight: FontWeight.w500,
+              color: colors.foreground,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The Start button, full width. It stays focusable while it can't act, so
@@ -924,6 +1031,7 @@ class _StartButton extends StatelessWidget {
 /// The stage: the history and sound toggle, the reel, and the eyebrow.
 class _Stage extends StatelessWidget {
   const _Stage({
+    required this.fill,
     required this.controller,
     required this.colors,
     required this.brightness,
@@ -944,6 +1052,8 @@ class _Stage extends StatelessWidget {
     required this.announcement,
   });
 
+  /// Whether the reel grows to the height of the controls beside it.
+  final bool fill;
   final BeuiSlideController controller;
   final BeuiColors colors;
   final Brightness brightness;
@@ -965,31 +1075,40 @@ class _Stage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final live = tone == _Tone.live;
-    final icon = switch (tone) {
-      _Tone.live => null,
-      _Tone.won => Icon(LucideIcons.check, size: 14, color: colors.primary),
-      _Tone.lost => Icon(
-        LucideIcons.x,
-        size: 14,
-        color: beuiCasinoJackpotText(brightness),
+    // The reel is decoration: the eyebrow below says the state in words.
+    final reel = ExcludeSemantics(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: _stageHeight),
+        child: SizedBox(
+          width: double.infinity,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _SlideReelPainter(
+                controller: controller,
+                colors: colors,
+                reduce: reduce,
+                goal: goal,
+                fontFamily: fontFamily,
+                toneFrom: toneFrom,
+                toneTo: tone,
+                toneAt: toneAt,
+                labelCache: labelCache,
+              ),
+            ),
+          ),
+        ),
       ),
-      _Tone.idle => null,
-    };
-    final labelColor = switch (tone) {
-      _Tone.won => colors.primary,
-      _Tone.lost => beuiCasinoJackpotText(brightness),
-      _ => colors.mutedForeground,
-    };
+    );
 
     return Column(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
           height: 32,
           child: Row(
             children: [
+              const SizedBox(width: 4),
               ExcludeSemantics(
                 child: SizedBox.square(
                   dimension: 14,
@@ -1000,15 +1119,17 @@ class _Stage extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _SlideHistory(
+                child: BeuiCasinoHistory(
                   history: history,
+                  reduce: reduce,
+                  markJackpot: true,
                   brightness: brightness,
                   colors: colors,
                   label: historyLabel,
                   emptyLabel: emptyLabel,
                 ),
               ),
-              BeuiCrashSoundToggle(
+              BeuiCasinoSoundToggle(
                 on: soundOn,
                 label: soundLabel,
                 onToggle: onToggleSound,
@@ -1017,70 +1138,23 @@ class _Stage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        // The reel is decoration: the eyebrow below says the state in words.
-        ExcludeSemantics(
-          child: SizedBox(
-            width: double.infinity,
-            height: _stageHeight,
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: _SlideReelPainter(
-                  controller: controller,
-                  colors: colors,
-                  brightness: brightness,
-                  reduce: reduce,
-                  goal: goal,
-                  fontFamily: fontFamily,
-                  toneFrom: toneFrom,
-                  toneTo: tone,
-                  toneAt: toneAt,
-                  labelCache: labelCache,
-                ),
-              ),
-            ),
-          ),
-        ),
+        if (fill) Expanded(child: reel) else reel,
         const SizedBox(height: 8),
         SizedBox(
           height: 32,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                ExcludeSemantics(
-                  child: SizedBox.square(
-                    dimension: 14,
-                    child: Center(child: icon),
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ] else if (live) ...[
-                ExcludeSemantics(
-                  child: Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: colors.primary,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: labelColor,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
+          child: Center(
+            child: BeuiCasinoEyebrow(
+              label: eyebrow,
+              state: switch (tone) {
+                _Tone.idle => BeuiCasinoEyebrowState.idle,
+                _Tone.live => BeuiCasinoEyebrowState.live,
+                _Tone.won => BeuiCasinoEyebrowState.won,
+                _Tone.lost => BeuiCasinoEyebrowState.lost,
+              },
+              reduce: reduce,
+              colors: colors,
+              brightness: brightness,
+            ),
           ),
         ),
         BeuiAnnouncer(announcement),
@@ -1123,114 +1197,6 @@ class _HistoryGlyphPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// The recent results, newest first, coloured by heat.
-class _SlideHistory extends StatelessWidget {
-  const _SlideHistory({
-    required this.history,
-    required this.brightness,
-    required this.colors,
-    required this.label,
-    required this.emptyLabel,
-  });
-
-  final List<({int id, double value})> history;
-  final Brightness brightness;
-  final BeuiColors colors;
-  final String label;
-  final String emptyLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = history.isEmpty
-        ? emptyLabel
-        : history.map((e) => beuiCasinoFormatMultiplier(e.value)).join(', ');
-    return Semantics(
-      label: label,
-      value: value,
-      container: true,
-      child: ExcludeSemantics(
-        child: ShaderMask(
-          shaderCallback: (rect) => const LinearGradient(
-            colors: [Colors.black, Colors.black, Colors.transparent],
-            stops: [0, 0.85, 1],
-          ).createShader(rect),
-          blendMode: BlendMode.dstIn,
-          child: ClipRect(
-            child: history.isEmpty
-                ? Text(
-                    emptyLabel,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colors.mutedForeground,
-                    ),
-                  )
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const NeverScrollableScrollPhysics(),
-                    child: Row(
-                      children: [
-                        for (final entry in history)
-                          Padding(
-                            key: ValueKey(entry.id),
-                            padding: const EdgeInsets.only(right: 6),
-                            child: _SlidePill(
-                              value: entry.value,
-                              colors: colors,
-                              brightness: brightness,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One result in the history: neutral, green, amber, or rose from 100×.
-class _SlidePill extends StatelessWidget {
-  const _SlidePill({
-    required this.value,
-    required this.colors,
-    required this.brightness,
-  });
-
-  final double value;
-  final BeuiColors colors;
-  final Brightness brightness;
-
-  @override
-  Widget build(BuildContext context) {
-    final jackpot = value >= 100;
-    final heat = beuiCasinoHeat(value);
-    final fill = jackpot ? casinoJackpotFill : beuiCasinoHeatPillFill(heat);
-    final text = jackpot
-        ? beuiCasinoJackpotText(brightness)
-        : beuiCasinoHeatPillText(heat, brightness, colors.mutedForeground);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: Text(
-          beuiCasinoFormatMultiplier(value),
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: text,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // Card faces by value: slate under 2×, green to 10×, amber to 100×, then rose.
 // Cards are physical objects, so they keep these colours in both themes.
 const Color _slate700 = Color(0xFF3F3F46);
@@ -1267,7 +1233,6 @@ class _SlideReelPainter extends CustomPainter {
   _SlideReelPainter({
     required this.controller,
     required this.colors,
-    required this.brightness,
     required this.reduce,
     required this.goal,
     required this.fontFamily,
@@ -1279,7 +1244,6 @@ class _SlideReelPainter extends CustomPainter {
 
   final BeuiSlideController controller;
   final BeuiColors colors;
-  final Brightness brightness;
   final bool reduce;
   final double goal;
   final String? fontFamily;
@@ -1312,8 +1276,10 @@ class _SlideReelPainter extends CustomPainter {
     final centre = beuiSlideJsRound(
       (-x - beuiSlideCardWidth / 2) / beuiSlideCardPitch,
     );
-    final first = math.max(0, centre - 14);
-    final last = math.min(tiles.length - 1, centre + 14);
+    // Only the cards on the stage: each one costs a layer and a blur.
+    final reach = (size.width / 2 / beuiSlideCardPitch).ceil() + 1;
+    final first = math.max(0, centre - reach);
+    final last = math.min(tiles.length - 1, centre + reach);
     for (var i = first; i <= last; i++) {
       // Distance from the centre, in cards.
       final d =
@@ -1364,7 +1330,7 @@ class _SlideReelPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
-        ..color = colors.border.withValues(alpha: 0.5),
+        ..color = colors.border.withValues(alpha: colors.border.a * 0.5),
     );
 
     final tone = Color.lerp(
@@ -1444,9 +1410,12 @@ class _SlideReelPainter extends CustomPainter {
       rect.inflate(40),
       Paint()..color = Colors.white.withValues(alpha: fade),
     );
-    // A soft drop under the card, then the face.
+    // The drop, 0 12px 24px -10px, then the face over it.
     canvas.drawRRect(
-      rr.shift(const Offset(0, 12)),
+      RRect.fromRectAndRadius(
+        rect.deflate(10).shift(const Offset(0, 12)),
+        const Radius.circular(_cardRadius - 10),
+      ),
       Paint()
         ..color = const Color(0x99000000)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
@@ -1524,17 +1493,19 @@ class _SlideReelPainter extends CustomPainter {
           fontFamily: fontFamily,
           fontSize: big,
           fontWeight: FontWeight.w600,
+          // tracking-tight
+          letterSpacing: big * -0.025,
           height: 1,
           color: color,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
         children: [
-          TextSpan(text: whole),
-          if (decimals != null)
-            TextSpan(
-              text: '.$decimals',
-              style: TextStyle(fontSize: big * 0.7),
-            ),
+          if (decimals == null)
+            ..._spacedEnd(whole, big, big)
+          else ...[
+            TextSpan(text: whole),
+            ..._spacedEnd('.$decimals', big * 0.7, big),
+          ],
           TextSpan(
             text: '×',
             style: TextStyle(
@@ -1548,6 +1519,19 @@ class _SlideReelPainter extends CustomPainter {
     labelCache[key] = painter;
     return painter;
   }
+
+  /// [text] with the source's 2px gap (`ml-0.5`) after its last character, which
+  /// is where the × follows.
+  static List<TextSpan> _spacedEnd(String text, double size, double big) => [
+    TextSpan(
+      text: text.substring(0, text.length - 1),
+      style: TextStyle(fontSize: size),
+    ),
+    TextSpan(
+      text: text.substring(text.length - 1),
+      style: TextStyle(fontSize: size, letterSpacing: 2 - big * 0.025),
+    ),
+  ];
 
   @override
   bool shouldRepaint(covariant _SlideReelPainter oldDelegate) => true;
@@ -1578,8 +1562,9 @@ class _Placement {
     canvas.translate(cx, cy);
     canvas.transform(perspective.storage);
     canvas.translate(offset, 0);
-    canvas.transform(_rotationY(turn).storage);
+    // Scale outside the turn, as the source orders them, so depth is unscaled.
     canvas.scale(scale);
+    canvas.transform(_rotationY(turn).storage);
   }
 }
 

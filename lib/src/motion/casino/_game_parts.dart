@@ -3,6 +3,8 @@
 // Ported from components/motion/casino/game-parts.tsx. Not exported from the
 // barrel; the games in this folder are the public surface.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// Presses this soon after a round starts or ends are the same press repeated
@@ -22,16 +24,34 @@ const Duration casinoExitDuration = Duration(milliseconds: 120);
 /// A loss shakes the readout once, quickly.
 const Duration casinoShakeDuration = Duration(milliseconds: 300);
 
-/// Mass 1 spring for a duration (seconds) and bounce, the way the source's
-/// `spring({ duration, bounce })` maps them: stiffness from the period, and
-/// damping ratio of `1 - bounce`.
+/// The mass 1 spring for the source's `{ type: "spring", duration, bounce }`.
+/// The duration is when the motion's envelope has all but died away, so the
+/// frequency has to be solved for: this is `findSpring` from motion 12.43.0,
+/// step for step. (`2π / duration` gives a visibly softer spring.)
 SpringDescription beuiCasinoSpringFor(double duration, double bounce) {
-  final omega = 2 * 3.141592653589793 / duration;
-  final stiffness = omega * omega;
+  const safeMin = 0.001;
+  final ratio = (1 - bounce).clamp(0.05, 1.0);
+  var omega = 5 / duration;
+  for (var i = 1; i < 12; i++) {
+    final double envelope;
+    final double derivative;
+    if (ratio < 1) {
+      final damped = math.sqrt(1 - ratio * ratio);
+      final decay = math.exp(-omega * ratio * duration);
+      envelope = safeMin - ratio / damped * decay;
+      final factor = -envelope + safeMin > 0 ? -1 : 1;
+      derivative = factor * -(ratio * ratio * duration * decay) / damped;
+    } else {
+      final decay = math.exp(-omega * duration);
+      envelope = decay * (omega * duration + 1) - safeMin;
+      derivative = -decay * omega * duration * duration;
+    }
+    omega -= envelope / derivative;
+  }
   return SpringDescription(
     mass: 1,
-    stiffness: stiffness,
-    damping: 2 * (1 - bounce) * omega,
+    stiffness: omega * omega,
+    damping: 2 * ratio * omega,
   );
 }
 

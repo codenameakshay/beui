@@ -22,8 +22,10 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../_announcer.dart';
 import '../_svg_path.dart';
+import '../select.dart';
 import '_game_parts.dart';
 import '_game_sounds.dart';
+import '_game_widgets.dart';
 import 'crash_controller.dart';
 
 /// English strings for the Crash games, from components/motion/crash/messages.ts.
@@ -588,8 +590,12 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
                                 child: _Readout(
                                   eyebrow: eyebrow,
                                   state: crashed
-                                      ? (lost ? _Eyebrow.lost : _Eyebrow.won)
-                                      : (live ? _Eyebrow.live : _Eyebrow.idle),
+                                      ? (lost
+                                            ? BeuiCasinoEyebrowState.lost
+                                            : BeuiCasinoEyebrowState.won)
+                                      : (live
+                                            ? BeuiCasinoEyebrowState.live
+                                            : BeuiCasinoEyebrowState.idle),
                                   controller: controller,
                                   frame: _frame,
                                   colors: colors,
@@ -685,8 +691,6 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   BeuiCrashStageLook? get lastLook => _lookCache;
 }
 
-enum _Eyebrow { idle, live, won, lost }
-
 /// The small label, multiplier and status pinned top left on the stage.
 class _Readout extends StatelessWidget {
   const _Readout({
@@ -703,7 +707,7 @@ class _Readout extends StatelessWidget {
   });
 
   final String eyebrow;
-  final _Eyebrow state;
+  final BeuiCasinoEyebrowState state;
   final BeuiCrashController controller;
   final ValueListenable<int> frame;
   final BeuiColors colors;
@@ -716,11 +720,6 @@ class _Readout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lostColor = beuiCasinoJackpotText(brightness);
-    final labelColor = state == _Eyebrow.lost
-        ? lostColor
-        : state == _Eyebrow.won
-        ? colors.primary
-        : colors.mutedForeground;
     final crashed = controller.isCrashed;
     final cashed = controller.cashed;
     final final_ = crashed && cashed != null;
@@ -731,29 +730,12 @@ class _Readout extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 16,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (state != _Eyebrow.idle) ...[
-                  _EyebrowIcon(state: state, color: labelColor),
-                  const SizedBox(width: 6),
-                ],
-                Flexible(
-                  child: Text(
-                    eyebrow.toUpperCase(),
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.88,
-                      color: labelColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          BeuiCasinoEyebrow(
+            label: eyebrow,
+            state: state,
+            reduce: reduce,
+            colors: colors,
+            brightness: brightness,
           ),
           const SizedBox(height: 4),
           ValueListenableBuilder<int>(
@@ -795,33 +777,6 @@ class _Readout extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _EyebrowIcon extends StatelessWidget {
-  const _EyebrowIcon({required this.state, required this.color});
-
-  final _Eyebrow state;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final Widget child;
-    switch (state) {
-      case _Eyebrow.live:
-        child = Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        );
-      case _Eyebrow.won:
-        child = Icon(LucideIcons.check, size: 14, color: color);
-      case _Eyebrow.lost:
-        child = Icon(LucideIcons.x, size: 14, color: color);
-      case _Eyebrow.idle:
-        child = const SizedBox.shrink();
-    }
-    return SizedBox.square(dimension: 14, child: Center(child: child));
   }
 }
 
@@ -895,164 +850,11 @@ class _StatusPill extends StatelessWidget {
   }
 }
 
-/// The recent rounds, newest first, sliding in from the left and coloured by
-/// heat.
-class BeuiCrashHistoryStrip extends StatelessWidget {
-  /// Creates the strip.
-  const BeuiCrashHistoryStrip({
-    required this.history,
-    required this.reduce,
-    required this.label,
-    required this.emptyLabel,
-    required this.colors,
-    required this.brightness,
-    super.key,
-  });
+/// The recent rounds: [BeuiCasinoHistory] without the 100× tier.
+typedef BeuiCrashHistoryStrip = BeuiCasinoHistory;
 
-  /// Newest first.
-  final List<({int id, double value})> history;
-
-  /// Whether motion is reduced.
-  final bool reduce;
-
-  /// Accessible name.
-  final String label;
-
-  /// Shown before the first round.
-  final String emptyLabel;
-
-  /// The palette.
-  final BeuiColors colors;
-
-  /// Light or dark.
-  final Brightness brightness;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: label,
-      container: true,
-      child: ShaderMask(
-        shaderCallback: (rect) => const LinearGradient(
-          colors: [Colors.black, Colors.black, Colors.transparent],
-          stops: [0, 0.85, 1],
-        ).createShader(rect),
-        blendMode: BlendMode.dstIn,
-        child: ClipRect(
-          child: history.isEmpty
-              ? Text(
-                  emptyLabel,
-                  maxLines: 1,
-                  style: TextStyle(fontSize: 12, color: colors.mutedForeground),
-                )
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const NeverScrollableScrollPhysics(),
-                  child: Row(
-                    children: [
-                      for (final entry in history)
-                        Padding(
-                          key: ValueKey(entry.id),
-                          padding: const EdgeInsets.only(right: 6),
-                          child: _HistoryPill(
-                            value: entry.value,
-                            colors: colors,
-                            brightness: brightness,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HistoryPill extends StatelessWidget {
-  const _HistoryPill({
-    required this.value,
-    required this.colors,
-    required this.brightness,
-  });
-
-  final double value;
-  final BeuiColors colors;
-  final Brightness brightness;
-
-  @override
-  Widget build(BuildContext context) {
-    final heat = beuiCasinoHeat(value);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: beuiCasinoHeatPillFill(heat),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: Text(
-          beuiCasinoFormatMultiplier(value),
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: beuiCasinoHeatPillText(
-              heat,
-              brightness,
-              colors.mutedForeground,
-            ),
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The sound toggle: a quiet 32px icon button in the card's header.
-class BeuiCrashSoundToggle extends StatelessWidget {
-  /// Creates the toggle.
-  const BeuiCrashSoundToggle({
-    required this.on,
-    required this.label,
-    required this.onToggle,
-    super.key,
-  });
-
-  /// Whether sound is on.
-  final bool on;
-
-  /// The name and tooltip.
-  final String label;
-
-  /// Called on press.
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = BeuiColors.resolve(context);
-    return Tooltip(
-      message: label,
-      child: Semantics(
-        button: true,
-        toggled: on,
-        label: label,
-        excludeSemantics: true,
-        child: SizedBox.square(
-          dimension: 32,
-          child: IconButton(
-            padding: EdgeInsets.zero,
-            onPressed: onToggle,
-            icon: Icon(
-              on ? LucideIcons.volume_2 : LucideIcons.volume_x,
-              size: 16,
-              color: on ? colors.foreground : colors.mutedForeground,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// The sound toggle in the card's header.
+typedef BeuiCrashSoundToggle = BeuiCasinoSoundToggle;
 
 /// The end-of-round receipt over a dimmed stage. It has no buttons; tapping the
 /// stage or pressing Escape puts it away.
@@ -1465,7 +1267,6 @@ class BeuiCrashControls extends StatelessWidget {
               auto: auto,
               enabled: !running && !starting,
               text: text,
-              colors: colors,
               onChanged: onAutoChanged,
             ),
           ),
@@ -1608,14 +1409,12 @@ class _AutoMenu extends StatelessWidget {
     required this.auto,
     required this.enabled,
     required this.text,
-    required this.colors,
     required this.onChanged,
   });
 
   final double? auto;
   final bool enabled;
   final BeuiTranslator text;
-  final BeuiColors colors;
   final ValueChanged<double?> onChanged;
 
   @override
@@ -1626,60 +1425,24 @@ class _AutoMenu extends StatelessWidget {
         ..add(auto)
         ..sort((a, b) => (a ?? 0).compareTo(b ?? 0));
     }
-    return Semantics(
-      label: text('auto'),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: colors.border),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<double?>(
-              isExpanded: true,
-              // The Lucide chevron, as the source's Select trigger draws it.
-              icon: Icon(
-                LucideIcons.chevron_down,
-                size: 16,
-                color: colors.mutedForeground,
-              ),
-              value: auto,
-              onChanged: enabled ? onChanged : null,
-              style: TextStyle(
-                fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-                fontSize: 14,
-                color: colors.foreground,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-              selectedItemBuilder: (context) => [
-                for (final step in steps)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '${text('auto')}  ${step == null ? text('autoOff') : beuiCasinoFormatShort(step)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              items: [
-                for (final step in steps)
-                  DropdownMenuItem<double?>(
-                    value: step,
-                    child: Text(
-                      step == null
-                          ? text('autoOff')
-                          : beuiCasinoFormatShort(step),
-                    ),
-                  ),
-              ],
-            ),
+    return BeuiSelect(
+      leadingLabel: text('auto'),
+      enabled: enabled,
+      value: _id(auto),
+      onChanged: (id) => onChanged(id == _off ? null : double.parse(id)),
+      options: [
+        for (final step in steps)
+          BeuiSelectOption(
+            value: _id(step),
+            label: step == null ? text('autoOff') : beuiCasinoFormatShort(step),
           ),
-        ),
-      ),
+      ],
     );
   }
+
+  static const String _off = 'off';
+
+  static String _id(double? step) => step == null ? _off : '$step';
 }
 
 /// A tick step of 1, 2 or 5 times a power of ten, at least [min]. Float noise

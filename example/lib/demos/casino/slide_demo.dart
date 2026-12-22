@@ -1,8 +1,4 @@
-// ignore_for_file: implementation_imports (BeuiSlideGame is not in the barrel yet)
 // The Slide gallery route, matching components/previews/casino/slide-game.preview.tsx.
-// BeuiSlideGame is not in the barrel yet, so this imports it from its source
-// file; the barrel export is listed in the lane report.
-import 'package:beui/src/motion/casino/slide_game.dart';
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 

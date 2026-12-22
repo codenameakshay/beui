@@ -84,10 +84,10 @@ const _rowsEnter = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
 const _rowsExit = CurvedMotion(Duration(milliseconds: 80), beuiEaseOut);
 
 /// Source `MORPH_CLOSE = {type: "spring", duration: 0.35, bounce: 0}`: the fold
-/// back into the trigger. ω = 2π/0.35 ≈ 17.95 with ζ = 1, so stiffness ≈ 322.2
-/// and damping ≈ 35.9 at mass 1.
+/// back into the trigger. motion's `findSpring` solves that pair to ω = 26.381
+/// with ζ = 1.
 const _morphCloseSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 322.2, damping: 35.9),
+  SpringDescription(mass: 1, stiffness: 695.967, damping: 52.762),
 );
 
 const double _gap = 8; // source GAP / panel pull-away
@@ -168,6 +168,8 @@ class BeuiSelect extends StatefulWidget {
     this.enabled = true,
     this.variant = BeuiSelectVariant.standard,
     this.sound = false,
+    this.leadingLabel,
+    this.semanticLabel,
     super.key,
   });
 
@@ -204,6 +206,14 @@ class BeuiSelect extends StatefulWidget {
   /// Plays the open and close swishes, and a select sound on a pick. Off by
   /// default; a [BeuiSoundProvider] can mute it app-wide.
   final bool sound;
+
+  /// A small muted label shown before the value inside the trigger, and spoken
+  /// with it: "Auto 2×".
+  final String? leadingLabel;
+
+  /// What the select chooses, spoken before the value, for a trigger whose label
+  /// sits outside it. Falls back to [leadingLabel].
+  final String? semanticLabel;
 
   @override
   State<BeuiSelect> createState() => _BeuiSelectState();
@@ -815,8 +825,10 @@ class _BeuiSelectState extends State<BeuiSelect>
     final compact = widget.variant == BeuiSelectVariant.compact;
     final radius = compact ? _compactTriggerRadius : _triggerRadius;
 
+    final name = widget.semanticLabel ?? widget.leadingLabel;
+
     return Semantics(
-      label: label,
+      label: name == null ? label : '$name $label',
       button: true,
       enabled: widget.enabled,
       expanded: _isOpen,
@@ -934,6 +946,16 @@ class _BeuiSelectState extends State<BeuiSelect>
                               glyphSize: compact ? 14 : 16,
                             ),
                             SizedBox(width: compact ? 6 : 8),
+                          ],
+                          if (widget.leadingLabel case final leading?) ...[
+                            Text(
+                              leading,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.mutedForeground,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
                           ],
                           if (selectedOption?.labelWidget
                               case final labelWidget?)

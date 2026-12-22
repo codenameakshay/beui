@@ -32,6 +32,7 @@ import '../demos/card_folder_demo.dart';
 import '../demos/casino/crash_balloon_demo.dart';
 import '../demos/casino/crash_demo.dart';
 import '../demos/casino/crash_tower_demo.dart';
+import '../demos/casino/slide_demo.dart';
 import '../demos/center_morph_modal_demo.dart';
 import '../demos/chat_app_demo.dart';
 import '../demos/checkbox_demo.dart';
@@ -1075,6 +1076,16 @@ const List<ExploreEntry> kCasino = [
         'A crash game in three designs: a paper plane, a balloon and a tower. Cash out before it ends.',
     builder: _crashCombined,
     sourceFile: 'example/lib/demos/casino/crash_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Slide',
+    slug: 'slide-game',
+    section: ExploreSection.casino,
+    isNew: true,
+    blurb:
+        'A reel of multiplier cards races past, slows and clicks into place. Reach the target to win.',
+    builder: slideDemo,
+    sourceFile: 'example/lib/demos/casino/slide_demo.dart',
   ),
   ExploreEntry(
     title: 'Mines',

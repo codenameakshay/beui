@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:beui/src/motion/button/base.dart';
+import 'package:beui/src/motion/casino/_game_widgets.dart';
 import 'package:beui/src/motion/casino/slide_game.dart';
 import 'package:beui/src/motion/select.dart';
 import 'package:flutter/material.dart';
@@ -26,11 +27,14 @@ FocusNode _startFocus(WidgetTester tester) => tester
     .focusNode!;
 
 /// Whether the keyboard focus is on the control with [key].
-bool _focusOnKey(String key) =>
-    FocusManager.instance.primaryFocus?.context
-        ?.findAncestorWidgetOfExactType<BeuiButton>()
-        ?.key ==
-    ValueKey(key);
+bool _focusOnKey(String key) {
+  var found = false;
+  FocusManager.instance.primaryFocus?.context?.visitAncestorElements((element) {
+    found = element.widget.key == ValueKey(key);
+    return !found;
+  });
+  return found;
+}
 
 /// Plays a round by tapping Start and runs its frames until it settles.
 Future<void> _playAndSettle(WidgetTester tester) async {
@@ -48,7 +52,7 @@ void main() {
       expect(find.text('49.50%'), findsOneWidget);
       expect(find.text('\$1.00'), findsOneWidget);
       expect(
-        find.text('49.50% chance of 2× · marked cards win'),
+        find.text('49.50% CHANCE OF 2× · MARKED CARDS WIN'),
         findsOneWidget,
       );
     },
@@ -65,16 +69,16 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('slideStart')));
       await tester.pump();
-      expect(find.text('Starting'), findsOneWidget);
+      expect(find.text('STARTING'), findsOneWidget);
       expect(find.text('Starting…'), findsOneWidget);
 
       draw.complete(3);
       await casinoRunFrames(tester, 300);
-      expect(find.text('Sliding · needs 2×'), findsOneWidget);
+      expect(find.text('SLIDING · NEEDS 2×'), findsOneWidget);
       expect(find.text('Sliding…'), findsOneWidget);
 
       await casinoRunFrames(tester, 5000);
-      expect(find.text('Won · beat 2×'), findsOneWidget);
+      expect(find.text('WON · BEAT 2×'), findsOneWidget);
       expect(find.text('Slide again'), findsOneWidget);
       expect(_spoken(), ['Landed on 3.00×. Win, target 2×.']);
       handle.dispose();
@@ -87,7 +91,7 @@ void main() {
       casinoTestHost(BeuiSlideGame(getResult: () => 1.5)),
     );
     await _playAndSettle(tester);
-    expect(find.text('Missed · needed 2×'), findsOneWidget);
+    expect(find.text('MISSED · NEEDED 2×'), findsOneWidget);
     expect(_spoken(), ['Landed on 1.50×. Loss, target 2×.']);
     handle.dispose();
   });
@@ -188,12 +192,12 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await casinoRunFrames(tester, 200);
       expect(draws, 1);
-      expect(find.text('Sliding · needs 3×'), findsOneWidget);
+      expect(find.text('SLIDING · NEEDS 3×'), findsOneWidget);
       // Focus stays on Start while the round runs.
       expect(start.hasPrimaryFocus, isTrue);
 
       await casinoRunFrames(tester, 5000);
-      expect(find.text('Won · beat 3×'), findsOneWidget);
+      expect(find.text('WON · BEAT 3×'), findsOneWidget);
       expect(start.hasPrimaryFocus, isTrue);
 
       // A held Enter repeats presses; the repeat must not start a round.
@@ -219,7 +223,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('slideStart')));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Won · beat 2×'), findsOneWidget);
+    expect(find.text('WON · BEAT 2×'), findsOneWidget);
   });
 
   testWidgets(
@@ -232,11 +236,11 @@ void main() {
       await tester.pumpWidget(casinoTestHost(game(false)));
       await tester.tap(find.byKey(const ValueKey('slideStart')));
       await casinoRunFrames(tester, 2000);
-      expect(find.text('Sliding · needs 2×'), findsOneWidget);
+      expect(find.text('SLIDING · NEEDS 2×'), findsOneWidget);
 
       await tester.pumpWidget(casinoTestHost(game(true)));
       await casinoRunFrames(tester, 5000);
-      expect(find.text('Won · beat 2×'), findsOneWidget);
+      expect(find.text('WON · BEAT 2×'), findsOneWidget);
     },
   );
 
@@ -281,7 +285,7 @@ void main() {
     );
     await _playAndSettle(tester);
     expect(reported, hasLength(1));
-    expect(find.text('Won · beat 2×'), findsOneWidget);
+    expect(find.text('WON · BEAT 2×'), findsOneWidget);
 
     await casinoRealDelay(tester);
     await tester.tap(find.byKey(const ValueKey('slideStart')));
@@ -336,5 +340,78 @@ void main() {
         expect(tester.takeException(), isNull, reason: '$width $brightness');
       }
     }
+  });
+
+  testWidgets('a screen reader can work the bet keys and hears every field', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(casinoTestHost(const BeuiSlideGame()));
+
+    final halve = find.semantics.byLabel('Halve bet');
+    expect(halve, findsOne);
+    tester.semantics.tap(halve);
+    await tester.pump();
+    expect(find.text('0.50'), findsOneWidget);
+
+    expect(find.semantics.byLabel('Target 2×'), findsOne);
+    expect(find.semantics.byLabel(RegExp(r'Win chance\s+49\.50%')), findsOne);
+    expect(
+      find.semantics.byLabel(RegExp(r'Profit on win\s+\$0\.50')),
+      findsOne,
+    );
+    handle.dispose();
+  });
+
+  testWidgets('the same outcome twice in a row is announced twice', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    var fail = true;
+    final draw = Completer<double>();
+    await tester.pumpWidget(
+      casinoTestHost(
+        BeuiSlideGame(
+          getResult: () => fail ? Future<double>.error('down') : draw.future,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('slideStart')));
+    await casinoRunFrames(tester, 100);
+    expect(_spoken(), ["Couldn't start the round. Try again."]);
+    fail = false;
+    await tester.tap(find.byKey(const ValueKey('slideStart')));
+    await casinoRunFrames(tester, 100);
+    expect(_spoken().where((line) => line.isNotEmpty), isEmpty);
+    handle.dispose();
+  });
+
+  testWidgets('a controlled bet the owner refuses is put back', (tester) async {
+    await tester.pumpWidget(casinoTestHost(const BeuiSlideGame(bet: 5)));
+    await tester.enterText(find.byType(TextField), '80');
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '5',
+    );
+  });
+
+  testWidgets('the card hugs its height, and the reel fills beside controls', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(casinoTestHost(const BeuiSlideGame(), width: 700));
+    expect(tester.takeException(), isNull);
+    final card = tester.getRect(find.byType(BeuiSlideGame));
+    expect(card.height, lessThan(400));
+    // The Start button and the status line both end at the card's padding: the
+    // reel has taken up the difference.
+    final start = tester.getRect(find.byKey(const ValueKey('slideStart')));
+    final status = tester.getRect(find.byType(BeuiCasinoEyebrow));
+    expect(start.bottom, moreOrLessEquals(card.bottom - 12, epsilon: 1));
+    expect(status.center.dy, moreOrLessEquals(card.bottom - 28, epsilon: 1));
   });
 }

@@ -21,6 +21,8 @@ export 'src/motion/casino/crash_balloon.dart' show BeuiCrashBalloon;
 export 'src/motion/casino/crash_controller.dart'
     show BeuiCrashReveal, beuiCrashPoint;
 export 'src/motion/casino/crash_tower.dart' show BeuiCrashTower;
+export 'src/motion/casino/slide_controller.dart' show beuiSlideResult;
+export 'src/motion/casino/slide_game.dart' show BeuiSlideGame;
 
 // Micro interactions.
 export 'src/motion/micro/confetti.dart' show BeuiConfetti;

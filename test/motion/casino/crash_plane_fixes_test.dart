@@ -68,8 +68,8 @@ void main() {
           const BeuiCrash(controlled: true, defaultAutoCashOut: 2),
         ),
       );
-      expect(find.text('Auto  Off'), findsOneWidget);
-      expect(find.text('Auto  2×'), findsNothing);
+      expect(find.bySemanticsLabel('Auto Off'), findsOneWidget);
+      expect(find.bySemanticsLabel('Auto 2×'), findsNothing);
     },
   );
 
@@ -77,7 +77,7 @@ void main() {
     await tester.pumpWidget(
       casinoTestHost(const BeuiCrash(defaultAutoCashOut: 2)),
     );
-    expect(find.text('Auto  2×'), findsOneWidget);
+    expect(find.bySemanticsLabel('Auto 2×'), findsOneWidget);
   });
 
   testWidgets('keyboard alone: choose the Auto target, then Start and play', (
@@ -90,10 +90,7 @@ void main() {
       ),
     );
     // Tab to the Auto menu, open it, move to 1.5× and choose it.
-    await casinoTabUntil(
-      tester,
-      () => casinoFocusIsIn<DropdownButton<double?>>(),
-    );
+    await casinoTabUntil(tester, () => casinoFocusIsIn<BeuiSelect>());
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -101,7 +98,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(changes, [1.5]);
-    expect(find.text('Auto  1.5×'), findsOneWidget);
+    expect(find.bySemanticsLabel('Auto 1.5×'), findsOneWidget);
 
     // Tab to the main button and start the round with Enter.
     await casinoTabUntil(tester, () => casinoFocusIsIn<FilledButton>());
