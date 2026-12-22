@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beui/src/locale/beui_locale.dart';
+import 'package:beui/src/motion/_listbox_panel.dart';
 import 'package:beui/src/motion/combobox.dart';
 import 'package:beui/src/motion/menu/_menu_highlight.dart';
 import 'package:beui/src/overlay/beui_overlay.dart';
@@ -241,6 +242,86 @@ void main() {
   });
 
   group('layout and copy', () {
+    testWidgets('typing puts the highlight back on the first match', (
+      tester,
+    ) async {
+      final picked = <String>[];
+      await tester.pumpWidget(_app(_combobox(onValueChange: picked.add)));
+      await tester.tap(find.byType(TextField));
+      await _step(tester, 600);
+      // Move to Banana, then type a query both rows still match.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _step(tester, 48);
+      await tester.enterText(find.byType(TextField), 'a');
+      await _step(tester, 48);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _step(tester, 700);
+      expect(picked, ['apple']);
+    });
+
+    testWidgets('the highlight keeps its row while the list folds away', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(_combobox()));
+      await tester.tap(find.byType(TextField));
+      await _step(tester, 600);
+      await tester.tap(find.text('Banana'));
+      await _step(tester, 48);
+      expect(find.text('Banana'), findsWidgets);
+      expect(
+        tester.widget<BeuiMenuHighlight>(find.byType(BeuiMenuHighlight)).rect,
+        isNotNull,
+      );
+      await _step(tester, 900);
+    });
+
+    testWidgets('a screen reader can pick an option', (tester) async {
+      final handle = tester.ensureSemantics();
+      final picked = <String>[];
+      await tester.pumpWidget(_app(_combobox(onValueChange: picked.add)));
+      await tester.tap(find.byType(TextField));
+      await _step(tester, 600);
+      tester.semantics.tap(find.semantics.byLabel('Banana'));
+      await _step(tester, 700);
+      expect(picked, ['banana']);
+      handle.dispose();
+    });
+
+    testWidgets('a panel wider than the space beside it stays on screen', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          const Align(
+            alignment: Alignment.topRight,
+            child: SizedBox(
+              width: 208,
+              child: BeuiCombobox(
+                width: 320,
+                trigger: BeuiComboboxTrigger(child: BeuiComboboxInput()),
+                content: BeuiComboboxContent(
+                  child: BeuiComboboxList(
+                    children: [
+                      BeuiComboboxItem(value: 'apple', child: Text('Apple')),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await _step(tester, 900);
+      final list = tester.getRect(find.byType(BeuiComboboxList).last);
+      expect(list.width, 320);
+      expect(list.right, lessThanOrEqualTo(352.5));
+      expect(list.left, greaterThanOrEqualTo(7.5));
+    });
+
     testWidgets('no results shows the default empty message', (tester) async {
       await tester.pumpWidget(_app(_combobox()));
       await tester.pumpAndSettle();
@@ -342,11 +423,9 @@ void main() {
       final field = tester.getRect(find.byType(BeuiComboboxTrigger));
       final panel = tester.getRect(
         find
-            .byWidgetPredicate(
-              (w) =>
-                  w is DecoratedBox &&
-                  w.decoration is BoxDecoration &&
-                  (w.decoration as BoxDecoration).boxShadow != null,
+            .descendant(
+              of: find.byType(BeuiListboxPanel),
+              matching: find.byType(ClipRRect),
             )
             .first,
       );

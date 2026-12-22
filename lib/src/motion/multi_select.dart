@@ -170,9 +170,21 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
   Rect? _highlight;
   double _panelHeight = 0;
   int _focusIntent = 0;
+  String _openQuery = '';
+
+  /// The query the highlight was placed under. See [_syncActive].
+  String _activeQuery = '';
+
+  /// Whether the change an owner of [BeuiMultiSelect.open] is about to make was
+  /// asked for by the keyboard, and so skips the reveal.
+  bool _instant = false;
 
   bool get _isOpen => widget.open ?? _internalOpen;
   String get _query => widget.query ?? _internalQuery;
+
+  /// The query the list filters by. Closing clears [_query] while the panel is
+  /// still folding away, so it keeps the one it was open with.
+  String get _listQuery => _isOpen ? _query : _openQuery;
   List<String> get _values => widget.value ?? _internalValues;
   bool get _reduceMotion => MediaQuery.disableAnimationsOf(context);
 
@@ -183,13 +195,13 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
       _rowKeys.putIfAbsent(value, () => GlobalKey());
 
   List<BeuiMultiSelectOption> get _visibleItems {
-    final q = _query.trim();
+    final query = _listQuery;
     return widget.items
         .where(
           (item) =>
-              q.isEmpty ||
-              (widget.filter?.call(item, _query) ??
-                  beuiOptionSubsequenceMatch(item.value, _query, <String>[
+              query.trim().isEmpty ||
+              (widget.filter?.call(item, query) ??
+                  beuiOptionSubsequenceMatch(item.value, query, <String>[
                     item.label,
                     ...item.keywords,
                   ])),
@@ -218,8 +230,9 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
   void didUpdateWidget(covariant BeuiMultiSelect oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.open != null && widget.open != oldWidget.open) {
-      _reveal.run(open: widget.open!, instant: _reduceMotion);
+      _reveal.run(open: widget.open!, instant: _instant || _reduceMotion);
     }
+    _instant = false;
     if (widget.disabled ||
         (oldWidget.open != widget.open && widget.open == false)) {
       _focusIntent++;
@@ -278,6 +291,8 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
     if (widget.open == null) {
       setState(() => _internalOpen = open);
       _reveal.run(open: open, instant: instant || _reduceMotion);
+    } else {
+      _instant = instant;
     }
     widget.onOpenChanged?.call(open);
     if (open) {
@@ -286,9 +301,8 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
       _scheduleHighlight();
     } else {
       _focusIntent++;
+      // The highlight stays on its row while the panel folds away.
       _setQuery('');
-      _activeValue = null;
-      _highlight = null;
     }
     if (restoreFocus) _inputFocus.requestFocus();
   }
@@ -303,14 +317,19 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
         selection: TextSelection.collapsed(offset: effectiveQuery.length),
       );
     }
-    _syncActive();
+    if (_isOpen) _syncActive();
   }
 
   /// Resolves the highlight against the visible, enabled rows. [reset] puts it
-  /// on the first selection, as opening does.
+  /// on the first selection, as opening does, and so does a changed query: a
+  /// highlight that outlived its query would take Enter from the row the user is
+  /// aiming at.
   void _syncActive({bool reset = false}) {
     final enabled = _enabledValues;
-    _activeValue = reset
+    final query = _listQuery;
+    final stale = query != _activeQuery;
+    _activeQuery = query;
+    _activeValue = reset || stale
         ? beuiRestingActiveOption(
             enabled: enabled,
             selected: _values.firstOrNull,
@@ -337,7 +356,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
   /// the active row into view when [keepInView] is set.
   void _scheduleHighlight({bool keepInView = false, int attempt = 0}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !_isOpen) return;
       final active = _activeValue;
       if (keepInView && active != null) {
         final rowContext = _rowKeys[active]?.currentContext;
@@ -345,7 +364,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
           Scrollable.ensureVisible(rowContext, duration: Duration.zero);
         }
       }
-      final key = active == null || !_isOpen ? null : _rowKeys[active];
+      final key = active == null ? null : _rowKeys[active];
       final next = key == null ? null : beuiMenuRowRect(key, _stackKey);
       if (next == null && key != null && attempt < 6) {
         _scheduleHighlight(keepInView: keepInView, attempt: attempt + 1);
@@ -467,6 +486,10 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
+      // Enter that commits an input-method composition is not a pick.
+      if (_controller.value.isComposingRangeValid) {
+        return KeyEventResult.ignored;
+      }
       if (!_isOpen) {
         _setOpen(true, instant: true);
       } else if (_activeValue != null) {
@@ -485,7 +508,10 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
       _multiSelectMessages,
       widget.labels,
     );
-    if (_isOpen) _syncActive();
+    if (_isOpen) {
+      _openQuery = _query;
+      _syncActive();
+    }
     return _MultiSelectScope(
       state: this,
       child: TapRegion(
@@ -630,11 +656,11 @@ class _BeuiMultiSelectTriggerState extends State<BeuiMultiSelectTrigger> {
                         ? colors.borderStrong
                         : colors.border,
                   ),
-                  color: colors.background,
                   // rounded-[22px]: a pill on the 44px field.
                   borderRadius: BorderRadius.circular(22),
                 ),
-                // focus-within:ring-2 ring-foreground/20, drawn over the edge.
+                // focus-within:ring-2 ring-foreground/20, a 2px stroke
+                // outside the field.
                 // The decoration is always present so the children never
                 // re-parent when the ring appears.
                 foregroundDecoration: BoxDecoration(
@@ -642,6 +668,7 @@ class _BeuiMultiSelectTriggerState extends State<BeuiMultiSelectTrigger> {
                       ? Border.all(
                           color: colors.foreground.withValues(alpha: .2),
                           width: 2,
+                          strokeAlign: BorderSide.strokeAlignOutside,
                         )
                       : null,
                   borderRadius: BorderRadius.circular(22),
@@ -1002,11 +1029,14 @@ class _BeuiMultiSelectItemState extends State<BeuiMultiSelectItem> {
     final selected = widget.selected;
     final reduce = state._reduceMotion;
     final emphasised = widget.active || selected;
+    void pick() => (widget.onSelect ?? state._toggleValue)(option.value);
+
     return Semantics(
       button: true,
       selected: selected,
       enabled: !option.disabled,
       label: option.label,
+      onTap: option.disabled ? null : pick,
       child: ExcludeSemantics(
         child: MouseRegion(
           onHover: option.disabled
@@ -1015,11 +1045,9 @@ class _BeuiMultiSelectItemState extends State<BeuiMultiSelectItem> {
           cursor: option.disabled
               ? SystemMouseCursors.basic
               : SystemMouseCursors.click,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: option.disabled
-                ? null
-                : () => (widget.onSelect ?? state._toggleValue)(option.value),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: option.disabled ? null : pick,
             child: Opacity(
               opacity: option.disabled ? .45 : 1,
               child: KeyedSubtree(
@@ -1049,6 +1077,7 @@ class _BeuiMultiSelectItemState extends State<BeuiMultiSelectItem> {
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       // The selection check sits at the end of the row.
                       SizedBox(
                         width: 20,

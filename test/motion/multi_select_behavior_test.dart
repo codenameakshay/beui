@@ -209,6 +209,50 @@ void main() {
   });
 
   group('layout', () {
+    testWidgets('typing puts the highlight back on the first match', (
+      tester,
+    ) async {
+      List<String>? picked;
+      await tester.pumpWidget(_app(_select(onChanged: (v) => picked = v)));
+      await tester.tap(find.byType(TextField));
+      await _settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _settle(tester);
+      // Design and Engineering both match; the first one is the aim.
+      await tester.enterText(find.byType(TextField), 'e');
+      await _settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      expect(picked, ['design']);
+    });
+
+    testWidgets('the list does not refill while it folds away', (tester) async {
+      await tester.pumpWidget(_app(_select()));
+      await tester.tap(find.byType(TextField));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), 'operat');
+      await _settle(tester);
+      expect(find.text('Design'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.text('Operations'), findsOneWidget);
+      expect(find.text('Design'), findsNothing);
+      await _settle(tester);
+    });
+
+    testWidgets('a screen reader can pick an option', (tester) async {
+      final handle = tester.ensureSemantics();
+      List<String>? picked;
+      await tester.pumpWidget(_app(_select(onChanged: (v) => picked = v)));
+      await tester.tap(find.byType(TextField));
+      await _settle(tester);
+      tester.semantics.tap(find.semantics.byLabel('Product'));
+      await _settle(tester);
+      expect(picked, ['product']);
+      handle.dispose();
+    });
+
     testWidgets('touch text is 16px so focusing cannot zoom', (tester) async {
       await tester.pumpWidget(_app(_select()));
       await _settle(tester);

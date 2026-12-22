@@ -1,8 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
-import '../tokens/shadows.dart';
 import '_engine.dart' show SingleMotionController;
 
 /// Radius of a floating listbox panel: source `rounded-2xl` (16px). Its rows
@@ -80,12 +81,11 @@ class _RevealClipper extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) {
+    // The source's `inset(0 0 100% 0 round 16px)`, growing to the whole panel.
     final revealed = size.height * progress.clamp(0.0, 1.0);
-    // The band extends 64px past the panel's sides and fixed edge so the
-    // shadow is not cut there; only the moving edge is the reveal.
     final rect = fromBottom
-        ? Rect.fromLTRB(0, size.height - revealed, size.width, size.height + 64)
-        : Rect.fromLTRB(0, -64, size.width, revealed);
+        ? Rect.fromLTRB(0, size.height - revealed, size.width, size.height)
+        : Rect.fromLTRB(0, 0, size.width, revealed);
     return Path()..addRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(beuiListboxRadius)),
     );
@@ -168,7 +168,12 @@ class BeuiListboxPanel extends StatelessWidget {
     final colors = BeuiColors.resolve(context);
     final box = triggerKey.currentContext?.findRenderObject() as RenderBox?;
     final fieldWidth = box != null && box.hasSize ? box.size.width : 240.0;
-    final panelWidth = width ?? fieldWidth;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    // `min-width` is the field's own width, so it wins over the screen's room.
+    final panelWidth = math.max(
+      fieldWidth,
+      math.min(width ?? fieldWidth, screenWidth - 16),
+    );
     final placeTop = _placeTop(context, box);
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final x = switch (align) {
@@ -177,9 +182,20 @@ class BeuiListboxPanel extends StatelessWidget {
       BeuiListboxAlign.end => rtl ? -1.0 : 1.0,
     };
 
+    // Kept 8px inside the screen, as the source clamps `left`.
+    var shift = 0.0;
+    if (box != null && box.hasSize && screenWidth > 0) {
+      final left =
+          box.localToGlobal(Offset.zero).dx +
+          (fieldWidth - panelWidth) * (x + 1) / 2;
+      final maxLeft = math.max(8.0, screenWidth - panelWidth - 8);
+      shift = left.clamp(8.0, maxLeft) - left;
+    }
+
     return CompositedTransformFollower(
       link: link,
       showWhenUnlinked: false,
+      offset: Offset(shift, 0),
       targetAnchor: Alignment(x, placeTop ? -1 : 1),
       followerAnchor: Alignment(x, placeTop ? 1 : -1),
       child: Material(
@@ -193,22 +209,23 @@ class BeuiListboxPanel extends StatelessWidget {
             final travel = reduce
                 ? 0.0
                 : (placeTop ? -sideOffset : sideOffset) * progress;
+            // A border and no shadow: the source clips the panel to its own
+            // edges, so none could show.
             final panel = DecoratedBox(
               decoration: BoxDecoration(
+                color: colors.background,
+                border: Border.all(color: colors.border),
                 borderRadius: BorderRadius.circular(beuiListboxRadius),
-                boxShadow: beuiPanelShadow,
               ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.background,
-                  border: Border.all(color: colors.border),
-                  borderRadius: BorderRadius.circular(beuiListboxRadius),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(beuiListboxRadius),
-                  clipBehavior: Clip.antiAlias,
-                  child: SizedBox(
-                    width: panelWidth,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(beuiListboxRadius),
+                clipBehavior: Clip.antiAlias,
+                child: SizedBox(
+                  width: panelWidth,
+                  // The content fades on the same spring, inside the panel's own
+                  // fade.
+                  child: Opacity(
+                    opacity: progress,
                     child: KeyedSubtree(key: contentKey, child: child),
                   ),
                 ),

@@ -148,6 +148,13 @@ class _BeuiComboboxState extends State<BeuiCombobox>
   double _panelHeight = 0;
   bool _registrationRefreshScheduled = false;
 
+  /// The query the highlight was placed under. See [_syncActive].
+  String _activeQuery = '';
+
+  /// Whether the change an owner of [BeuiCombobox.open] is about to make was
+  /// asked for by the keyboard, and so skips the reveal.
+  bool _instant = false;
+
   String? get _value => widget.value ?? _internalValue;
   String get _query => widget.query ?? _internalQuery;
   String get _listQuery => _open ? _query : _openQuery;
@@ -188,10 +195,10 @@ class _BeuiComboboxState extends State<BeuiCombobox>
     if (widget.open != null && widget.open != oldWidget.open) {
       _reveal.run(
         open: widget.open!,
-        instant: MediaQuery.disableAnimationsOf(context),
+        instant: _instant || MediaQuery.disableAnimationsOf(context),
       );
     }
-    if (!_open) _activeValue = null;
+    _instant = false;
   }
 
   @override
@@ -252,6 +259,8 @@ class _BeuiComboboxState extends State<BeuiCombobox>
         open: next,
         instant: instant || MediaQuery.disableAnimationsOf(context),
       );
+    } else {
+      _instant = instant;
     }
     widget.onOpenChange?.call(next);
     if (next) {
@@ -260,9 +269,8 @@ class _BeuiComboboxState extends State<BeuiCombobox>
       if (!_inputFocus.hasFocus) _focusField();
       _scheduleHighlight();
     } else {
+      // The highlight stays on its row while the panel folds away.
       _setQuery('');
-      _activeValue = null;
-      _highlight = null;
       if (restoreFocus) _focusField();
     }
   }
@@ -277,7 +285,6 @@ class _BeuiComboboxState extends State<BeuiCombobox>
       return;
     }
     _items[item.value] = item;
-    _syncActive();
     if (!_registrationRefreshScheduled) {
       _registrationRefreshScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -306,10 +313,14 @@ class _BeuiComboboxState extends State<BeuiCombobox>
 
   /// Resolves the highlight against the visible, enabled rows. [reset] puts it
   /// back on the selection, as opening does; otherwise it is kept if it still
-  /// can be picked.
+  /// can be picked. A changed query always resets it: a highlight that outlived
+  /// its query would take Enter from the row the user is aiming at.
   void _syncActive({bool reset = false}) {
     final enabled = _enabledValues;
-    _activeValue = reset
+    final query = _listQuery;
+    final stale = query != _activeQuery;
+    _activeQuery = query;
+    _activeValue = reset || stale
         ? beuiRestingActiveOption(enabled: enabled, selected: _value)
         : beuiKeptActiveOption(
             current: _activeValue,
@@ -333,7 +344,7 @@ class _BeuiComboboxState extends State<BeuiCombobox>
   /// the active row into view when [keepInView] is set.
   void _scheduleHighlight({bool keepInView = false, int attempt = 0}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !_open) return;
       final active = _activeValue;
       if (keepInView && active != null) {
         final rowContext = _rowKeys[active]?.currentContext;
@@ -341,7 +352,7 @@ class _BeuiComboboxState extends State<BeuiCombobox>
           Scrollable.ensureVisible(rowContext, duration: Duration.zero);
         }
       }
-      final key = active == null || !_open ? null : _rowKeys[active];
+      final key = active == null ? null : _rowKeys[active];
       final next = key == null ? null : beuiMenuRowRect(key, _stackKey);
       if (next == null && key != null && attempt < 6) {
         _scheduleHighlight(keepInView: keepInView, attempt: attempt + 1);
@@ -408,6 +419,10 @@ class _BeuiComboboxState extends State<BeuiCombobox>
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
+      // Enter that commits an input-method composition is not a pick.
+      if (_inputController.value.isComposingRangeValid) {
+        return KeyEventResult.ignored;
+      }
       if (_open && _activeValue != null) {
         _select(_activeValue!);
       } else {
@@ -709,8 +724,8 @@ class _BeuiComboboxTriggerState extends State<BeuiComboboxTrigger> {
                   widget.radius ?? widget.height / 2,
                 ),
               ),
-              // focus-within:ring-2 ring-foreground/20, drawn over the edge so
-              // the pill's fill stays clear. The decoration is always present
+              // focus-within:ring-2 ring-foreground/20, a 2px stroke outside the
+              // pill: its fill is clear, so a shadow would show through. The decoration is always present
               // and only its border changes: adding or removing it would
               // re-parent the field and drop its text input on focus.
               foregroundDecoration: BoxDecoration(
@@ -718,6 +733,7 @@ class _BeuiComboboxTriggerState extends State<BeuiComboboxTrigger> {
                     ? Border.all(
                         color: scope.colors.foreground.withValues(alpha: 0.2),
                         width: 2,
+                        strokeAlign: BorderSide.strokeAlignOutside,
                       )
                     : null,
                 borderRadius: BorderRadius.circular(
@@ -904,6 +920,7 @@ class BeuiComboboxList extends StatelessWidget {
             children: <Widget>[
               BeuiMenuHighlight(
                 rect: scope.highlight,
+                color: scope.colors.muted,
                 glide: scope.glide,
                 reduce: scope.reduce,
               ),
@@ -1026,12 +1043,18 @@ class _BeuiComboboxItemState extends State<BeuiComboboxItem> {
     final active = scope.activeValue == widget.value;
     final selected = scope.value == widget.value;
     final reduce = scope.reduce;
+    void pick() {
+      widget.onSelect?.call(widget.value);
+      if (state.mounted) state._select(widget.value);
+    }
+
     return Semantics(
       button: true,
       inMutuallyExclusiveGroup: true,
       selected: selected,
       enabled: !disabled,
       label: _label,
+      onTap: disabled ? null : pick,
       child: ExcludeSemantics(
         child: MouseRegion(
           onHover: disabled
@@ -1042,12 +1065,7 @@ class _BeuiComboboxItemState extends State<BeuiComboboxItem> {
               : SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: disabled
-                ? null
-                : () {
-                    widget.onSelect?.call(widget.value);
-                    state._select(widget.value);
-                  },
+            onTap: disabled ? null : pick,
             child: Opacity(
               opacity: disabled ? 0.45 : 1,
               child: _keyedRow(
@@ -1073,6 +1091,7 @@ class _BeuiComboboxItemState extends State<BeuiComboboxItem> {
                           child: widget.child,
                         ),
                       ),
+                      const SizedBox(width: 8),
                       // The selection check sits at the end of the row.
                       SizedBox(
                         width: 20,
@@ -1212,10 +1231,23 @@ class BeuiComboboxSeparator extends StatelessWidget {
   /// Creates a separator.
   const BeuiComboboxSeparator({super.key});
   @override
-  Widget build(BuildContext context) => Divider(
-    height: 1,
-    thickness: 1,
-    color: BeuiColors.resolve(context).border,
+  Widget build(BuildContext context) => ExcludeSemantics(
+    // `-mx-1 my-1 h-px`: 4px past the rows on both sides.
+    child: SizedBox(
+      height: 9,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: -4,
+            right: -4,
+            top: 4,
+            height: 1,
+            child: ColoredBox(color: BeuiColors.resolve(context).border),
+          ),
+        ],
+      ),
+    ),
   );
 }
 

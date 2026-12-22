@@ -23,6 +23,7 @@ class BeuiMenuHighlight extends StatelessWidget {
     required this.glide,
     required this.reduce,
     this.destructive = false,
+    this.color,
     super.key,
   });
 
@@ -38,6 +39,9 @@ class BeuiMenuHighlight extends StatelessWidget {
   /// Tints the highlight for a destructive row.
   final bool destructive;
 
+  /// The fill, where it is not the menus' 7% foreground.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
     final target = rect;
@@ -45,9 +49,11 @@ class BeuiMenuHighlight extends StatelessWidget {
     final colors = BeuiColors.resolve(context);
     final decoration = BoxDecoration(
       // bg-destructive/10 and bg-foreground/[0.07] in upstream menu-item-highlight.tsx.
-      color: destructive
-          ? colors.destructive.withValues(alpha: 0.10)
-          : colors.foreground.withValues(alpha: 0.07),
+      color:
+          color ??
+          (destructive
+              ? colors.destructive.withValues(alpha: 0.10)
+              : colors.foreground.withValues(alpha: 0.07)),
       borderRadius: BorderRadius.circular(beuiMenuRowRadius),
     );
     if (reduce || !glide) {
