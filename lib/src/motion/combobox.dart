@@ -1081,12 +1081,20 @@ class _BeuiComboboxItemState extends State<BeuiComboboxItem> {
                   child: Row(
                     children: <Widget>[
                       Expanded(
-                        child: DefaultTextStyle.merge(
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: active
-                                ? scope.colors.foreground
-                                : scope.colors.mutedForeground,
+                        // A pointer glides the highlight, so the colour fades
+                        // over 150ms. A key moves it at once.
+                        child: AnimatedDefaultTextStyle(
+                          duration: Duration(
+                            milliseconds: scope.glide ? 150 : 0,
+                          ),
+                          curve: beuiEaseOut,
+                          style: DefaultTextStyle.of(context).style.merge(
+                            TextStyle(
+                              fontSize: 14,
+                              color: active
+                                  ? scope.colors.foreground
+                                  : scope.colors.mutedForeground,
+                            ),
                           ),
                           child: widget.child,
                         ),

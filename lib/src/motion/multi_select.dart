@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../locale/beui_locale.dart';
@@ -8,9 +9,11 @@ import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_engine.dart';
 import '_listbox_panel.dart';
 import '_option_filter.dart';
 import 'menu/_menu_highlight.dart';
+import 'micro/_micro_button.dart';
 
 /// English strings of [BeuiMultiSelect], under the `multiSelect` namespace.
 /// Override one through `labels`, or app-wide with `BeuiLocaleProvider`.
@@ -535,19 +538,15 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
             child: Row(
               children: [
                 Expanded(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      BeuiMultiSelectValue(placeholder: widget.placeholder),
-                      BeuiMultiSelectInput(
-                        controller: _controller,
-                        focusNode: _inputFocus,
-                        onKeyEvent: _onKey,
-                        hintText: widget.searchHint,
-                      ),
-                    ],
+                  child: _MultiSelectFlow(
+                    state: this,
+                    placeholder: widget.placeholder,
+                    input: BeuiMultiSelectInput(
+                      controller: _controller,
+                      focusNode: _inputFocus,
+                      onKeyEvent: _onKey,
+                      hintText: widget.searchHint,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -695,30 +694,350 @@ class BeuiMultiSelectValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = _MultiSelectScope.of(context).state;
-    final colors = BeuiColors.resolve(context);
-    if (state._values.isEmpty && !state._isOpen) {
-      return Text(
-        placeholder ?? state.translator('valuePlaceholder'),
-        style: TextStyle(color: colors.mutedForeground, fontSize: 14),
+    return _MultiSelectFlow(
+      state: state,
+      placeholder: placeholder,
+      input: null,
+    );
+  }
+}
+
+/// The chips, the placeholder and the search input on one wrapping line, the
+/// way the source's flex-wrap lays them out. A removed chip stays drawn where
+/// it was while a wipe takes it away, and the others glide to their new places.
+class _MultiSelectFlow extends StatefulWidget {
+  const _MultiSelectFlow({
+    required this.state,
+    required this.placeholder,
+    required this.input,
+  });
+
+  final _BeuiMultiSelectState state;
+  final String? placeholder;
+  final Widget? input;
+
+  @override
+  State<_MultiSelectFlow> createState() => _MultiSelectFlowState();
+}
+
+/// A removed chip that is still being wiped out, drawn where it was.
+class _LeavingChip {
+  _LeavingChip({
+    required this.value,
+    required this.label,
+    required this.origin,
+    required this.size,
+  });
+
+  final String value;
+  final String label;
+
+  /// Top-left corner, in the flow's coordinates, where the chip was drawn.
+  final Offset origin;
+  final Size size;
+}
+
+class _MultiSelectFlowState extends State<_MultiSelectFlow> {
+  final Map<String, GlobalKey> _chipKeys = <String, GlobalKey>{};
+  final GlobalKey _inputKey = GlobalKey();
+  final GlobalKey _stackKey = GlobalKey();
+  final List<_LeavingChip> _leaving = <_LeavingChip>[];
+  List<String> _previous = const <String>[];
+  bool _built = false;
+
+  String _labelFor(String value) =>
+      widget.state.widget.items
+          .where((item) => item.value == value)
+          .firstOrNull
+          ?.label ??
+      value;
+
+  /// Finds the chips that [values] drop. They are still laid out where they
+  /// were, so their place is read here, before the flow is rebuilt. Under
+  /// reduced motion nothing leaves: the chip is removed at once.
+  void _collectLeaving(List<String> values, bool reduce) {
+    final stack = _stackKey.currentContext?.findRenderObject();
+    for (final value in _previous) {
+      if (values.contains(value)) continue;
+      final render = _chipKeys
+          .remove(value)
+          ?.currentContext
+          ?.findRenderObject();
+      if (reduce ||
+          render is! _RenderFlip ||
+          stack is! RenderBox ||
+          !render.hasSize) {
+        continue;
+      }
+      // Where the chip is drawn now, in the stack's own coordinates.
+      final origin =
+          render.place + render.visual - stack.localToGlobal(Offset.zero);
+      _leaving.add(
+        _LeavingChip(
+          value: value,
+          label: _labelFor(value),
+          origin: origin,
+          size: render.size,
+        ),
       );
     }
-    if (state._values.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      spacing: 6,
-      runSpacing: 4,
-      children: [
-        for (final value in state._values)
-          _MultiSelectToken(
-            key: ValueKey('beui_multi_select_token_$value'),
-            value: value,
-            label:
-                state.widget.items
-                    .where((item) => item.value == value)
-                    .firstOrNull
-                    ?.label ??
-                value,
+  }
+
+  void _finishLeaving(_LeavingChip chip) {
+    if (!mounted) return;
+    setState(() => _leaving.remove(chip));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    final colors = BeuiColors.resolve(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final values = state._values;
+    // Chips on the first build are already there, so they do not enter.
+    final animateIn = _built;
+    _built = true;
+    _collectLeaving(values, reduce);
+    // A value that comes back while its chip is still leaving takes the chip
+    // back: the leaving copy goes, and the new chip enters.
+    _leaving.removeWhere((chip) => values.contains(chip.value));
+    _previous = List<String>.of(values);
+    final showPlaceholder = values.isEmpty && !state._isOpen;
+    final input = widget.input;
+    return LayoutBuilder(
+      builder: (context, constraints) => Stack(
+        key: _stackKey,
+        clipBehavior: Clip.none,
+        children: [
+          // A chip that glides starts where it was drawn, which can lie outside
+          // the new line. Hit testing stops at a box's own edge, so the wrap
+          // takes the full line width and covers that place.
+          SizedBox(
+            width: constraints.hasBoundedWidth ? constraints.maxWidth : null,
+            child: Wrap(
+              // gap-1.5 on both axes.
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (showPlaceholder)
+                  Text(
+                    widget.placeholder ?? state.translator('valuePlaceholder'),
+                    key: const ValueKey('multi-select-placeholder'),
+                    style: TextStyle(
+                      color: colors.mutedForeground,
+                      fontSize: 14,
+                    ),
+                  ),
+                for (final value in values)
+                  _Flip(
+                    key: _chipKeys.putIfAbsent(value, () => GlobalKey()),
+                    reduce: reduce,
+                    child: _MultiSelectToken(
+                      key: ValueKey('beui_multi_select_token_$value'),
+                      value: value,
+                      label: _labelFor(value),
+                      animateIn: animateIn,
+                    ),
+                  ),
+                if (input != null)
+                  _Flip(key: _inputKey, reduce: reduce, child: input),
+              ],
+            ),
           ),
-      ],
+          for (final chip in _leaving)
+            Positioned(
+              key: ValueKey('beui_multi_select_leaving_${chip.value}'),
+              left: chip.origin.dx,
+              top: chip.origin.dy,
+              child: _LeavingChipView(
+                label: chip.label,
+                size: chip.size,
+                onDone: () => _finishLeaving(chip),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A removed chip, wiped away from its start edge over 160ms on the ease-out,
+/// then removed. It takes no taps, focus or semantics while it leaves.
+class _LeavingChipView extends StatelessWidget {
+  const _LeavingChipView({
+    required this.label,
+    required this.size,
+    required this.onDone,
+  });
+
+  final String label;
+  final Size size;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return SizedBox(
+      width: size.width,
+      height: size.height,
+      child: MicroTween(
+        target: 1,
+        from: 0,
+        animateOnMount: true,
+        motion: const CurvedMotion(Duration(milliseconds: 160), beuiEaseOut),
+        onSettled: onDone,
+        builder: (context, progress) => ClipPath(
+          clipper: _WipeClipper(progress: progress, rtl: rtl),
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: ExcludeFocus(
+                child: _ChipBody(
+                  label: label,
+                  remove: const _RemoveButton(
+                    semanticsLabel: '',
+                    onRemove: null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keeps the visible part of a leaving chip. The source's
+/// `inset(0 0 0 p%)` removes from the left, and the mirror in right-to-left.
+/// The clip has the source's 0.5rem corners.
+class _WipeClipper extends CustomClipper<Path> {
+  const _WipeClipper({required this.progress, required this.rtl});
+
+  final double progress;
+  final bool rtl;
+
+  @override
+  Path getClip(Size size) {
+    final p = progress.clamp(0.0, 1.0);
+    final rect = Rect.fromLTRB(
+      rtl ? 0 : size.width * p,
+      0,
+      rtl ? size.width * (1 - p) : size.width,
+      size.height,
+    );
+    return Path()
+      ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(8)));
+  }
+
+  @override
+  bool shouldReclip(_WipeClipper oldClipper) =>
+      oldClipper.progress != progress || oldClipper.rtl != rtl;
+}
+
+/// The enter motion of a chip: opacity 0 to 1 over 180ms on the ease-out, and
+/// `translateY(6px) scale(.92)` to rest on the swap spring. Reduced motion keeps
+/// a 150ms fade and no movement.
+///
+/// The shape of this tree never changes, and [animate] is read only on mount,
+/// so a chip that was there on the first build does not play its entrance when
+/// a later chip is added.
+class _EnterMotion extends StatelessWidget {
+  const _EnterMotion({
+    required this.animate,
+    required this.reduce,
+    required this.child,
+  });
+
+  final bool animate;
+  final bool reduce;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return MicroTween(
+      target: 1,
+      from: 0,
+      animateOnMount: animate,
+      motion: CurvedMotion(
+        Duration(milliseconds: reduce ? 150 : 180),
+        beuiEaseOut,
+      ),
+      builder: (context, opacity) => Opacity(
+        opacity: opacity.clamp(0.0, 1.0),
+        child: MicroTween(
+          target: 0,
+          from: reduce ? null : 6,
+          animateOnMount: animate,
+          motion: beuiSpringSwap,
+          builder: (context, dy) => Transform.translate(
+            offset: Offset(0, dy),
+            child: MicroTween(
+              target: 1,
+              from: reduce ? null : .92,
+              animateOnMount: animate,
+              motion: beuiSpringSwap,
+              builder: (context, scale) =>
+                  Transform.scale(scale: scale, child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The chip itself: h-7, a `muted` pill with 10px on both sides. The label
+/// ellipsizes. The remove button sits 4px into the end padding (`-mr-1`), so
+/// no space is left after the X.
+class _ChipBody extends StatelessWidget {
+  const _ChipBody({required this.label, required this.remove});
+
+  final String label;
+  final Widget remove;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BeuiColors.resolve(context);
+    return Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: colors.muted,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.foreground,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          // The 20px button takes a 16px slot and overflows it by 4px to the
+          // right: the -mr-1.
+          SizedBox(
+            width: 16,
+            height: 20,
+            child: OverflowBox(
+              alignment: Alignment.centerLeft,
+              minWidth: 20,
+              maxWidth: 20,
+              minHeight: 20,
+              maxHeight: 20,
+              child: remove,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -727,68 +1046,339 @@ class _MultiSelectToken extends StatelessWidget {
   const _MultiSelectToken({
     required this.value,
     required this.label,
+    required this.animateIn,
     super.key,
   });
+
   final String value;
   final String label;
+  final bool animateIn;
 
   @override
   Widget build(BuildContext context) {
     final state = _MultiSelectScope.of(context).state;
-    final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
-    return AnimatedSize(
-      duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
-      curve: Curves.easeOut,
-      child: Container(
-        // h-7 rounded-full px-2.5 text-xs font-medium, the remove button at the
-        // end.
-        height: 28,
-        constraints: const BoxConstraints(maxWidth: 180),
-        padding: const EdgeInsets.only(left: 10, right: 4),
-        decoration: BoxDecoration(
-          color: colors.muted,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.foreground,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-            MergeSemantics(
-              child: Semantics(
-                label: state.translator('removeValue', <String, Object>{
-                  'label': label,
-                }),
-                child: IconButton(
-                  onPressed: state.widget.disabled
-                      ? null
-                      : () {
-                          state._removeChip(value);
-                        },
-                  icon: const Icon(LucideIcons.x, size: 12),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 20,
-                    height: 20,
-                  ),
-                  color: colors.mutedForeground,
-                ),
-              ),
-            ),
-          ],
+    return _EnterMotion(
+      animate: animateIn,
+      reduce: reduce,
+      child: _ChipBody(
+        label: label,
+        remove: _RemoveButton(
+          semanticsLabel: state.translator('removeValue', <String, Object>{
+            'label': label,
+          }),
+          onRemove: state.widget.disabled
+              ? null
+              : () => state._removeChip(value),
         ),
       ),
+    );
+  }
+}
+
+/// The round remove button on a chip: 20px, with a muted X of 12px. On hover
+/// it fills with foreground at 10% and the X turns foreground, both over 150ms.
+/// A 2px ring shows for keyboard focus only. Enter and Space remove.
+class _RemoveButton extends StatefulWidget {
+  const _RemoveButton({required this.semanticsLabel, required this.onRemove});
+
+  /// Spoken name of the button, such as "Remove Design".
+  final String semanticsLabel;
+
+  /// Removes the chip. Null disables the button.
+  final VoidCallback? onRemove;
+
+  @override
+  State<_RemoveButton> createState() => _RemoveButtonState();
+}
+
+class _RemoveButtonState extends State<_RemoveButton> {
+  // transition-colors uses the source's default ease.
+  static const Cubic _curve = Cubic(0.4, 0, 0.2, 1);
+
+  bool _hovered = false;
+  bool _focused = false;
+  FocusHighlightMode? _mode;
+
+  @override
+  void initState() {
+    super.initState();
+    _mode = FocusManager.instance.highlightMode;
+    FocusManager.instance.addHighlightModeListener(_onHighlightMode);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_onHighlightMode);
+    super.dispose();
+  }
+
+  void _onHighlightMode(FocusHighlightMode mode) {
+    if (mounted) setState(() => _mode = mode);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BeuiColors.resolve(context);
+    final enabled = widget.onRemove != null;
+    final hovered = _hovered && enabled;
+    // focus-visible: the ring shows for keyboard focus only.
+    final ring = _focused && _mode == FocusHighlightMode.traditional;
+    final fill = colors.foreground.withValues(alpha: hovered ? .1 : 0);
+    final glyph = hovered ? colors.foreground : colors.mutedForeground;
+    return Semantics(
+      // A container of its own, so its label is not merged into the field's
+      // even when it has no tap action (disabled).
+      container: true,
+      button: true,
+      enabled: enabled,
+      label: widget.semanticsLabel,
+      onTap: widget.onRemove,
+      child: ExcludeSemantics(
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+          onExit: (_) => setState(() => _hovered = false),
+          child: Focus(
+            canRequestFocus: enabled,
+            onFocusChange: (focused) => setState(() => _focused = focused),
+            onKeyEvent: (node, event) {
+              final onRemove = widget.onRemove;
+              if (onRemove == null || event is! KeyDownEvent) {
+                return KeyEventResult.ignored;
+              }
+              final key = event.logicalKey;
+              if (key == LogicalKeyboardKey.enter ||
+                  key == LogicalKeyboardKey.numpadEnter ||
+                  key == LogicalKeyboardKey.space) {
+                onRemove();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onRemove,
+              child: Container(
+                width: 20,
+                height: 20,
+                foregroundDecoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: ring
+                      ? Border.all(
+                          color: colors.ring,
+                          width: 2,
+                          strokeAlign: BorderSide.strokeAlignOutside,
+                        )
+                      : null,
+                ),
+                // The fill and the X colour are each tweened to their target,
+                // so a hover animates from wherever the last one stopped.
+                child: TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(end: fill),
+                  duration: const Duration(milliseconds: 150),
+                  curve: _curve,
+                  builder: (context, fillColor, _) =>
+                      TweenAnimationBuilder<Color?>(
+                        tween: ColorTween(end: glyph),
+                        duration: const Duration(milliseconds: 150),
+                        curve: _curve,
+                        builder: (context, glyphColor, _) => DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: fillColor,
+                          ),
+                          child: Center(
+                            child: Icon(
+                              LucideIcons.x,
+                              size: 12,
+                              color: glyphColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Glides its child from where it was on screen to where the layout now puts
+/// it, on the layout spring. A child that was not laid out before does not
+/// move. Under reduced motion it jumps.
+///
+/// The offset is applied in paint, so a move shows in the frame it happens in.
+class _Flip extends StatefulWidget {
+  const _Flip({required this.reduce, required this.child, super.key});
+
+  final bool reduce;
+  final Widget child;
+
+  @override
+  State<_Flip> createState() => _FlipState();
+}
+
+class _FlipState extends State<_Flip> with TickerProviderStateMixin {
+  late final SingleMotionController _x;
+  late final SingleMotionController _y;
+  _RenderFlip? _render;
+  Offset? _pending;
+  bool _scheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _x = SingleMotionController(
+      motion: beuiSpringLayout,
+      vsync: this,
+      initialValue: 0,
+    );
+    _y = SingleMotionController(
+      motion: beuiSpringLayout,
+      vsync: this,
+      initialValue: 0,
+    );
+    _x.addListener(_onTick);
+    _y.addListener(_onTick);
+  }
+
+  @override
+  void dispose() {
+    _x.dispose();
+    _y.dispose();
+    super.dispose();
+  }
+
+  void _onTick() => _render?.setVisual(Offset(_x.value, _y.value));
+
+  /// Starts a glide from [start]. Runs after the frame, since the controllers
+  /// cannot change while the frame is painted.
+  void _onMoved(Offset start) {
+    _pending = start;
+    if (_scheduled) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      final from = _pending;
+      _pending = null;
+      if (!mounted || from == null) return;
+      _x.value = from.dx;
+      _y.value = from.dy;
+      if (from == Offset.zero) return;
+      _x.animateTo(0).ignore();
+      _y.animateTo(0).ignore();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _FlipBox(state: this, reduce: widget.reduce, child: widget.child);
+}
+
+class _FlipBox extends SingleChildRenderObjectWidget {
+  const _FlipBox({
+    required this.state,
+    required this.reduce,
+    required super.child,
+  });
+
+  final _FlipState state;
+  final bool reduce;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFlip(state, reduce);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFlip renderObject) {
+    renderObject.reduce = reduce;
+  }
+}
+
+class _RenderFlip extends RenderProxyBox {
+  _RenderFlip(this._owner, this._reduce);
+
+  final _FlipState _owner;
+  bool _reduce;
+
+  /// The offset this box is drawn at, beyond its layout place.
+  Offset visual = Offset.zero;
+
+  /// Where this box sat on screen, without [visual], when it was last painted.
+  Offset? _last;
+
+  set reduce(bool value) {
+    if (_reduce == value) return;
+    _reduce = value;
+    markNeedsPaint();
+  }
+
+  void setVisual(Offset value) {
+    if (value == visual) return;
+    visual = value;
+    markNeedsPaint();
+    // The semantics rectangles of the chip's controls are measured through
+    // this offset, so a glide must refresh them as well.
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _owner._render = this;
+  }
+
+  @override
+  void detach() {
+    if (_owner._render == this) _owner._render = null;
+    super.detach();
+  }
+
+  /// The box's place on screen, without its own [visual] offset.
+  Offset get place => localToGlobal(Offset.zero);
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    // Screen positions, not parent positions: the field itself can move when a
+    // chip wraps away, and the chips must still start where they were seen.
+    final now = place;
+    final last = _last;
+    _last = now;
+    if (_reduce) {
+      if (visual != Offset.zero) {
+        visual = Offset.zero;
+        markNeedsSemanticsUpdate();
+        _owner._onMoved(Offset.zero);
+      }
+    } else if (last != null && (now - last).distance > .5) {
+      // Drawn where it was on screen last frame, then glides to its new place.
+      final start = last + visual - now;
+      visual = start;
+      markNeedsSemanticsUpdate();
+      _owner._onMoved(start);
+    }
+    final child = this.child;
+    if (child != null) context.paintChild(child, offset + visual);
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.translateByDouble(visual.dx, visual.dy, 0, 1);
+  }
+
+  /// Hits the child where it is drawn, not where it is laid out.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final child = this.child;
+    if (child == null) return false;
+    return result.addWithPaintOffset(
+      offset: visual,
+      position: position,
+      hitTest: (result, position) => child.hitTest(result, position: position),
     );
   }
 }
@@ -1066,14 +1656,24 @@ class _BeuiMultiSelectItemState extends State<BeuiMultiSelectItem> {
                         const SizedBox(width: 8),
                       ],
                       Expanded(
-                        child: Text(
-                          option.label,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: emphasised
-                                ? colors.foreground
-                                : colors.mutedForeground,
+                        // A pointer glides the highlight, so the colour fades
+                        // over 150ms. A key moves it at once.
+                        child: AnimatedDefaultTextStyle(
+                          duration: Duration(
+                            milliseconds: state._glide ? 150 : 0,
+                          ),
+                          curve: beuiEaseOut,
+                          style: DefaultTextStyle.of(context).style.merge(
+                            TextStyle(
+                              fontSize: 14,
+                              color: emphasised
+                                  ? colors.foreground
+                                  : colors.mutedForeground,
+                            ),
+                          ),
+                          child: Text(
+                            option.label,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ),
