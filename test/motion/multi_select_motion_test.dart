@@ -334,7 +334,7 @@ void main() {
   });
 
   group('re-flow', () {
-    testWidgets('a chip that wraps glides from where it was on screen', (
+    testWidgets('a chip that wraps glides from where it was in the field', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -346,16 +346,21 @@ void main() {
       );
       await tester.pump();
       await _advance(tester, 800);
-      final before = tester.getTopLeft(_chipText('Engineering'));
+      // In the field, not on screen: the field is centred, so it moves itself
+      // when it loses a line, and its chips move with it.
+      Offset inField() =>
+          tester.getTopLeft(_chipText('Engineering')) -
+          tester.getTopLeft(find.byType(BeuiMultiSelect));
+      final before = inField();
       await tester.tap(find.bySemanticsLabel('Remove Design'));
       await tester.pump();
       // The first frame draws it where it was, then it glides.
-      final first = tester.getTopLeft(_chipText('Engineering'));
+      final first = inField();
       expect(first.dx, closeTo(before.dx, 1));
       expect(first.dy, closeTo(before.dy, 1));
 
       await _advance(tester, 1200);
-      final settled = tester.getTopLeft(_chipText('Engineering'));
+      final settled = inField();
       expect(settled, isNot(before));
     });
 
@@ -632,5 +637,77 @@ void main() {
       await tester.pumpAndSettle();
       expect(_harnessKey.currentState!.values, isEmpty);
     });
+  });
+
+  testWidgets('scrolling the page does not send the chips flying', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    var hue = 0;
+    late StateSetter repaint;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            controller: scroll,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                repaint = setState;
+                return Column(
+                  children: [
+                    SizedBox(height: 300, child: Text('$hue')),
+                    const SizedBox(
+                      width: 340,
+                      child: BeuiMultiSelect(
+                        items: _items,
+                        defaultValue: ['design', 'product'],
+                      ),
+                    ),
+                    const SizedBox(height: 1200),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Offset gap() =>
+        tester.getTopLeft(find.text('Design')) -
+        tester.getTopLeft(find.byType(BeuiMultiSelect));
+    final rest = gap();
+    scroll.jumpTo(200);
+    repaint(() => hue++);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect((gap() - rest).distance, lessThan(0.1));
+    }
+  });
+
+  testWidgets('a dialog that measures its content can hold the field', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+        home: const Scaffold(
+          body: AlertDialog(
+            content: SizedBox(
+              width: 300,
+              child: IntrinsicHeight(
+                child: BeuiMultiSelect(
+                  items: _items,
+                  defaultValue: ['design', 'engineering', 'product'],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
   });
 }

@@ -756,22 +756,17 @@ class _MultiSelectFlowState extends State<_MultiSelectFlow> {
   /// were, so their place is read here, before the flow is rebuilt. Under
   /// reduced motion nothing leaves: the chip is removed at once.
   void _collectLeaving(List<String> values, bool reduce) {
-    final stack = _stackKey.currentContext?.findRenderObject();
     for (final value in _previous) {
       if (values.contains(value)) continue;
       final render = _chipKeys
           .remove(value)
           ?.currentContext
           ?.findRenderObject();
-      if (reduce ||
-          render is! _RenderFlip ||
-          stack is! RenderBox ||
-          !render.hasSize) {
+      if (reduce || render is! _RenderFlip || !render.hasSize) {
         continue;
       }
-      // Where the chip is drawn now, in the stack's own coordinates.
-      final origin =
-          render.place + render.visual - stack.localToGlobal(Offset.zero);
+      // Where the chip is drawn now, in the flow's own coordinates.
+      final origin = render.place + render.visual;
       _leaving.add(
         _LeavingChip(
           value: value,
@@ -804,60 +799,60 @@ class _MultiSelectFlowState extends State<_MultiSelectFlow> {
     _previous = List<String>.of(values);
     final showPlaceholder = values.isEmpty && !state._isOpen;
     final input = widget.input;
-    return LayoutBuilder(
-      builder: (context, constraints) => Stack(
-        key: _stackKey,
-        clipBehavior: Clip.none,
-        children: [
-          // A chip that glides starts where it was drawn, which can lie outside
-          // the new line. Hit testing stops at a box's own edge, so the wrap
-          // takes the full line width and covers that place.
-          SizedBox(
-            width: constraints.hasBoundedWidth ? constraints.maxWidth : null,
-            child: Wrap(
-              // gap-1.5 on both axes.
-              spacing: 6,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (showPlaceholder)
-                  Text(
-                    widget.placeholder ?? state.translator('valuePlaceholder'),
-                    key: const ValueKey('multi-select-placeholder'),
-                    style: TextStyle(
-                      color: colors.mutedForeground,
-                      fontSize: 14,
-                    ),
-                  ),
-                for (final value in values)
-                  _Flip(
-                    key: _chipKeys.putIfAbsent(value, () => GlobalKey()),
-                    reduce: reduce,
-                    child: _MultiSelectToken(
-                      key: ValueKey('beui_multi_select_token_$value'),
-                      value: value,
-                      label: _labelFor(value),
-                      animateIn: animateIn,
-                    ),
-                  ),
-                if (input != null)
-                  _Flip(key: _inputKey, reduce: reduce, child: input),
-              ],
+    return Stack(
+      key: _stackKey,
+      clipBehavior: Clip.none,
+      // Passes the field's own width on, so the wrap fills the line. A chip
+      // that glides starts where it was drawn, which can lie outside the new
+      // line, and hit testing stops at a box's edge. (No LayoutBuilder: it
+      // cannot be measured, and dialogs measure their content.)
+      fit: StackFit.passthrough,
+      children: [
+        Wrap(
+          // gap-1.5 on both axes.
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (showPlaceholder)
+              Text(
+                widget.placeholder ?? state.translator('valuePlaceholder'),
+                key: const ValueKey('multi-select-placeholder'),
+                style: TextStyle(color: colors.mutedForeground, fontSize: 14),
+              ),
+            for (final value in values)
+              _Flip(
+                key: _chipKeys.putIfAbsent(value, () => GlobalKey()),
+                flow: _stackKey,
+                reduce: reduce,
+                child: _MultiSelectToken(
+                  key: ValueKey('beui_multi_select_token_$value'),
+                  value: value,
+                  label: _labelFor(value),
+                  animateIn: animateIn,
+                ),
+              ),
+            if (input != null)
+              _Flip(
+                key: _inputKey,
+                flow: _stackKey,
+                reduce: reduce,
+                child: input,
+              ),
+          ],
+        ),
+        for (final chip in _leaving)
+          Positioned(
+            key: ValueKey('beui_multi_select_leaving_${chip.value}'),
+            left: chip.origin.dx,
+            top: chip.origin.dy,
+            child: _LeavingChipView(
+              label: chip.label,
+              size: chip.size,
+              onDone: () => _finishLeaving(chip),
             ),
           ),
-          for (final chip in _leaving)
-            Positioned(
-              key: ValueKey('beui_multi_select_leaving_${chip.value}'),
-              left: chip.origin.dx,
-              top: chip.origin.dy,
-              child: _LeavingChipView(
-                label: chip.label,
-                size: chip.size,
-                onDone: () => _finishLeaving(chip),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -1022,13 +1017,13 @@ class _ChipBody extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          // The 20px button takes a 16px slot and overflows it by 4px to the
-          // right: the -mr-1.
+          // The 20px button takes a 16px slot and overflows it by 4px at the
+          // end: the -mr-1.
           SizedBox(
             width: 16,
             height: 20,
             child: OverflowBox(
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               minWidth: 20,
               maxWidth: 20,
               minHeight: 20,
@@ -1207,13 +1202,21 @@ class _RemoveButtonState extends State<_RemoveButton> {
   }
 }
 
-/// Glides its child from where it was on screen to where the layout now puts
+/// Glides its child from where it was in its flow to where the layout now puts
 /// it, on the layout spring. A child that was not laid out before does not
 /// move. Under reduced motion it jumps.
 ///
 /// The offset is applied in paint, so a move shows in the frame it happens in.
 class _Flip extends StatefulWidget {
-  const _Flip({required this.reduce, required this.child, super.key});
+  const _Flip({
+    required this.flow,
+    required this.reduce,
+    required this.child,
+    super.key,
+  });
+
+  /// Marks the flow that places are measured in.
+  final GlobalKey flow;
 
   final bool reduce;
   final Widget child;
@@ -1308,7 +1311,7 @@ class _RenderFlip extends RenderProxyBox {
   /// The offset this box is drawn at, beyond its layout place.
   Offset visual = Offset.zero;
 
-  /// Where this box sat on screen, without [visual], when it was last painted.
+  /// Where this box sat in the flow, without [visual], when last painted.
   Offset? _last;
 
   set reduce(bool value) {
@@ -1338,13 +1341,15 @@ class _RenderFlip extends RenderProxyBox {
     super.detach();
   }
 
-  /// The box's place on screen, without its own [visual] offset.
-  Offset get place => localToGlobal(Offset.zero);
+  /// The box's place in the flow, without its own [visual] offset. Never its
+  /// place on screen: scrolling the page moves that, and is not a re-flow.
+  Offset get place => localToGlobal(
+    Offset.zero,
+    ancestor: _owner.widget.flow.currentContext?.findRenderObject(),
+  );
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    // Screen positions, not parent positions: the field itself can move when a
-    // chip wraps away, and the chips must still start where they were seen.
     final now = place;
     final last = _last;
     _last = now;
@@ -1355,7 +1360,7 @@ class _RenderFlip extends RenderProxyBox {
         _owner._onMoved(Offset.zero);
       }
     } else if (last != null && (now - last).distance > .5) {
-      // Drawn where it was on screen last frame, then glides to its new place.
+      // Drawn where it was last frame, then glides to its new place.
       final start = last + visual - now;
       visual = start;
       markNeedsSemanticsUpdate();
