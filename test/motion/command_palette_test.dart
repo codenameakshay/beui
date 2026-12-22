@@ -83,16 +83,16 @@ void main() {
       expect(find.text('New file'), findsNothing);
     });
 
-    testWidgets('fuzzy filter matches subsequences and keywords', (
-      tester,
-    ) async {
+    testWidgets('filter matches word starts and keywords', (tester) async {
       await tester.pumpWidget(
         beuiTestApp(BeuiCommandPalette(items: _items([]))),
       );
       await _openWithShortcut(tester);
-      await tester.enterText(find.byType(EditableText), 'gh');
+      // Upstream command-search.ts replaced the subsequence match, so "gh" no
+      // longer finds GitHub.
+      await tester.enterText(find.byType(EditableText), 'git');
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('GitHub'), findsOneWidget); // g…h subsequence
+      expect(find.text('GitHub'), findsOneWidget);
       expect(find.text('New file'), findsNothing);
 
       await tester.enterText(find.byType(EditableText), 'repo');
