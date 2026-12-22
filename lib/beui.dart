@@ -119,6 +119,8 @@ export 'src/motion/availability_scheduler/availability_scheduler.dart'
         BeuiTimeRange,
         BeuiWeekAvailability,
         beuiDefaultWeek;
+export 'src/motion/bookshelf.dart'
+    show BeuiBookshelf, BeuiBookshelfBook, beuiBookshelfMessages;
 export 'src/motion/before_after_slider.dart' show BeuiBeforeAfterSlider;
 export 'src/motion/bloom_menu.dart'
     show BeuiBloomMenu, BeuiBloomMenuItem, beuiDefaultBloomMenuItems;

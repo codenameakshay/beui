@@ -97,8 +97,9 @@ class BeuiBookshelf extends StatefulWidget {
   /// Books on the shelf, in order.
   final List<BeuiBookshelfBook> books;
 
-  /// Id of the open book, or null for none. A non-null value controls the
-  /// shelf. Null leaves it uncontrolled.
+  /// Id of the open book. A non-null value controls the shelf, and going back
+  /// to null closes the book. A shelf that only ever gets null keeps its own
+  /// state.
   final String? value;
 
   /// Id of the book open at first when uncontrolled. Defaults to none.
@@ -179,62 +180,148 @@ const _kSpineOpacity = 9;
 const _kCoverOpacity = 10;
 const _channelCount = 11;
 
-/// The soft tick as a finger runs along the spines.
-final BeuiSound _tapSound = BeuiSound(
-  name: 'Book tap',
-  duration: 0.05,
-  room: 0.05,
-  build: (v) =>
-      v.noise(freq: 2600, to: 1800, decay: 0.04, gain: 0.3, attack: 0.004),
+// The source plays books at a master gain of 0.2, and the engine runs at 0.16.
+const double _bookGain = 0.2 / 0.16;
+// When a pulled book lands face-on, and when a pushed one seats.
+const double _landAt = 0.2;
+const double _seatAt = 0.22;
+
+/// `burst` in the source's `lib/book-sounds.ts`.
+void _burst(
+  BeuiSoundVoice v,
+  BeuiNoiseFilter filter, {
+  required double freq,
+  required double attack,
+  required double decay,
+  required double gain,
+  double? to,
+  double q = 0.8,
+  double at = 0,
+  bool grain = false,
+}) => v.noise(
+  filter: filter,
+  freq: freq,
+  to: to,
+  q: q,
+  at: at,
+  attack: attack,
+  decay: decay,
+  gain: gain * _bookGain,
+  grain: grain,
+  softTail: true,
 );
 
-/// A book slides out and its board lands face-on.
+/// A short low sine under a thump, settling a touch flat: `body` in the source.
+void _thump(
+  BeuiSoundVoice v, {
+  required double freq,
+  required double decay,
+  required double gain,
+  required double at,
+}) => v.tone(
+  freq: freq,
+  to: freq * 0.88,
+  glide: decay,
+  attack: 0.003,
+  decay: decay - 0.003,
+  gain: gain * _bookGain,
+  at: at,
+);
+
+/// A dry tick as a finger runs along the spines, a little different each time.
+final BeuiSound _tapSound = BeuiSound(
+  name: 'Book tap',
+  duration: 0.07,
+  room: 0,
+  build: (v) => _burst(
+    v,
+    BeuiNoiseFilter.bandpass,
+    freq: 2600 + v.random() * 900,
+    to: 1800,
+    attack: 0.004,
+    decay: 0.04,
+    gain: 0.3,
+    grain: true,
+  ),
+);
+
+/// A finger catches the spine, the book drags out, and its board lands face-on.
 final BeuiSound _pullSound = BeuiSound(
   name: 'Book pull',
   duration: 0.32,
-  room: 0.1,
+  room: 0,
   build: (v) {
-    v.noise(freq: 3200, decay: 0.012, gain: 0.3, attack: 0.001);
-    v.noise(
+    _burst(
+      v,
+      BeuiNoiseFilter.highpass,
+      freq: 3200,
+      attack: 0.001,
+      decay: 0.012,
+      gain: 0.3,
+    );
+    _burst(
+      v,
+      BeuiNoiseFilter.bandpass,
       freq: 850,
       to: 2000,
-      decay: 0.17,
-      gain: 0.75,
-      attack: 0.05,
       q: 0.7,
       at: 0.008,
+      attack: 0.05,
+      decay: 0.17,
+      gain: 0.75,
+      grain: true,
     );
-    v.noise(
+    _burst(
+      v,
+      BeuiNoiseFilter.lowpass,
       freq: 1100,
+      q: 0.5,
+      at: _landAt,
+      attack: 0.002,
       decay: 0.06,
       gain: 0.45,
-      attack: 0.002,
-      q: 0.5,
-      at: 0.2,
-      filter: BeuiNoiseFilter.lowpass,
     );
-    v.tone(freq: 190, decay: 0.07, gain: 0.22, at: 0.2);
+    _thump(v, freq: 190, decay: 0.07, gain: 0.22, at: _landAt);
   },
 );
 
-/// A book slides back in and seats with a woody tock.
+/// The book drags back in and seats with a woody tock.
 final BeuiSound _pushSound = BeuiSound(
   name: 'Book push',
-  duration: 0.32,
-  room: 0.1,
+  duration: 0.36,
+  room: 0,
   build: (v) {
-    v.noise(freq: 1800, to: 750, decay: 0.17, gain: 0.65, attack: 0.04, q: 0.7);
-    v.noise(freq: 2200, decay: 0.01, gain: 0.35, attack: 0.001, at: 0.22);
-    v.noise(
+    _burst(
+      v,
+      BeuiNoiseFilter.bandpass,
+      freq: 1800,
+      to: 750,
+      q: 0.7,
+      attack: 0.04,
+      decay: 0.17,
+      gain: 0.65,
+      grain: true,
+    );
+    _burst(
+      v,
+      BeuiNoiseFilter.highpass,
+      freq: 2200,
+      at: _seatAt,
+      attack: 0.001,
+      decay: 0.01,
+      gain: 0.35,
+    );
+    _burst(
+      v,
+      BeuiNoiseFilter.lowpass,
       freq: 600,
+      q: 0.6,
+      at: _seatAt,
+      attack: 0.002,
       decay: 0.08,
       gain: 0.75,
-      attack: 0.002,
-      q: 0.6,
-      at: 0.22,
-      filter: BeuiNoiseFilter.lowpass,
     );
-    v.tone(freq: 115, decay: 0.09, gain: 0.4, at: 0.22);
+    _thump(v, freq: 115, decay: 0.09, gain: 0.4, at: _seatAt);
   },
 );
 
@@ -357,7 +444,6 @@ class _BeuiBookshelfState extends State<BeuiBookshelf>
   List<double> _slots = const [];
   double _rowX = 0;
   double _visible = 0;
-  double _cover = 0;
   bool _overflowing = false;
 
   String? get _openId => widget.value ?? _uncontrolled;
@@ -384,6 +470,9 @@ class _BeuiBookshelfState extends State<BeuiBookshelf>
         _focusNodes.remove(id)?.dispose();
       }
     }
+    // A parent that hands back null closes the shelf. Without this the book last
+    // opened by a tap would come back.
+    if (widget.value != oldWidget.value) _uncontrolled = widget.value;
     if (_openId != _renderedOpen) {
       // A book opened or closed from outside: the old one still turns back.
       _closingId = _renderedOpen;
@@ -465,7 +554,9 @@ class _BeuiBookshelfState extends State<BeuiBookshelf>
   void _reveal(int i) {
     if (!_overflowing || i >= _slots.length) return;
     final book = widget.books[i];
-    final width = _openId == book.id ? _cover : book.thickness;
+    // The row centres on the open book by itself.
+    if (_openId == book.id) return;
+    final width = book.thickness;
     final left = _visible / 2 + _rowX + _slots[i] + _pan.value;
     var target = _pan.value;
     if (left < 0) {
@@ -565,7 +656,7 @@ class _BeuiBookshelfState extends State<BeuiBookshelf>
     final reduce = MediaQuery.disableAnimationsOf(context);
     _reduce = reduce;
     _renderedOpen = _openId;
-    final ring = BeuiColors.resolve(context).ring;
+    final ring = BeuiColors.resolve(context).focusRing;
     final books = widget.books;
     final openId = _openId;
     final openIndex = books.indexWhere((b) => b.id == openId);
@@ -622,7 +713,6 @@ class _BeuiBookshelfState extends State<BeuiBookshelf>
             _slots = shelf.slots;
             _rowX = rowX;
             _visible = visible;
-            _cover = cover;
             _overflowing = overflowing;
 
             final frameHeight = (height + _headroom) * fit;

@@ -66,6 +66,39 @@ void main() {
     expect(_frequency(_samples(glide.render()), 0.12, 0.27), closeTo(800, 12));
   });
 
+  test('a high-pass drops the lows, and a soft tail outlasts a hard one', () {
+    BeuiSound noise(BeuiNoiseFilter filter, {bool soft = false}) => BeuiSound(
+      name: 'Noise',
+      duration: 0.4,
+      room: 0,
+      build: (v) => v.noise(
+        filter: filter,
+        freq: 3000,
+        decay: 0.2,
+        gain: 1,
+        grain: soft,
+        softTail: soft,
+      ),
+    );
+    final low = _samples(noise(BeuiNoiseFilter.lowpass).render(seed: 3));
+    final high = _samples(noise(BeuiNoiseFilter.highpass).render(seed: 3));
+    expect(_frequency(high, 0, 0.05), greaterThan(5000));
+    expect(_frequency(low, 0, 0.05), lessThan(3500));
+
+    double loudness(Int16List samples) {
+      var sum = 0.0;
+      for (var i = 4410; i < 6615; i++) {
+        sum += samples[i * 2] * samples[i * 2];
+      }
+      return math.sqrt(sum / 2205);
+    }
+
+    final soft = _samples(
+      noise(BeuiNoiseFilter.lowpass, soft: true).render(seed: 3),
+    );
+    expect(loudness(soft), greaterThan(loudness(low) * 5));
+  });
+
   test('each waveform peaks at full level and keeps its pitch', () {
     for (final type in BeuiWaveform.values) {
       final sound = BeuiSound(

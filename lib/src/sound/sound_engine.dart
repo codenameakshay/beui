@@ -30,6 +30,9 @@ enum BeuiNoiseFilter {
 
   /// Keeps everything under the frequency.
   lowpass,
+
+  /// Keeps everything over the frequency.
+  highpass,
 }
 
 /// How a struck material rings: partials as `(ratio, level)` pairs, and how
@@ -144,6 +147,10 @@ class BeuiSoundVoice {
   }
 
   /// A burst of filtered white noise, sweeping to [to] over its length.
+  ///
+  /// [grain] gives it the stick-slip judder of cloth on wood. [softTail] lets it
+  /// die away in time constants of a third of [decay], as the source's book
+  /// sounds do, so a slide keeps its length instead of reading as a click.
   void noise({
     required double freq,
     required double decay,
@@ -153,16 +160,20 @@ class BeuiSoundVoice {
     double q = 1,
     double at = 0,
     double attack = 0.002,
+    bool grain = false,
+    bool softTail = false,
   }) {
     final base = freq * _pitch;
     final start = (at * _rate).round();
     final total = attack + decay;
-    final length = (total * _rate).ceil();
-    // Web Audio reads Q as decibels for a low-pass and as a plain ratio for a
-    // band-pass.
-    final sharpness = filter == BeuiNoiseFilter.lowpass
-        ? math.pow(10, q / 20).toDouble()
-        : q;
+    final length = ((softTail ? attack + decay * 1.6 : total) * _rate).ceil();
+    // Web Audio reads Q as decibels for a low-pass or high-pass and as a plain
+    // ratio for a band-pass.
+    final sharpness = filter == BeuiNoiseFilter.bandpass
+        ? q
+        : math.pow(10, q / 20).toDouble();
+    final grainLength = math.max(1, (_rate * 0.003).round());
+    var grainTarget = 0.6, grainLevel = 0.6;
     var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
     var b0 = 0.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
     for (var i = 0; i < length && start + i < _out.length; i++) {
@@ -179,6 +190,10 @@ class BeuiSoundVoice {
           b0 = alpha / a0;
           b1 = 0;
           b2 = -alpha / a0;
+        } else if (filter == BeuiNoiseFilter.highpass) {
+          b0 = (1 + cosine) / 2 / a0;
+          b1 = -(1 + cosine) / a0;
+          b2 = b0;
         } else {
           b0 = (1 - cosine) / 2 / a0;
           b1 = (1 - cosine) / a0;
@@ -187,13 +202,26 @@ class BeuiSoundVoice {
         a1 = -2 * cosine / a0;
         a2 = (1 - alpha) / a0;
       }
-      final x = _random.nextDouble() * 2 - 1;
+      var x = _random.nextDouble() * 2 - 1;
+      if (grain) {
+        if (i % grainLength == 0) {
+          // Its loudness wanders, with the odd louder catch.
+          grainTarget = _random.nextDouble() < 0.06
+              ? 1.5
+              : 0.3 + _random.nextDouble() * 0.7;
+        }
+        grainLevel += (grainTarget - grainLevel) * 0.02;
+        x *= grainLevel;
+      }
       final y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
       x2 = x1;
       x1 = x;
       y2 = y1;
       y1 = y;
-      _out[start + i] += y * _envelope(t, attack, decay, gain);
+      final level = softTail && t >= attack
+          ? gain * math.exp(-(t - attack) / (decay / 3))
+          : _envelope(t, attack, decay, gain);
+      _out[start + i] += y * level;
     }
   }
 

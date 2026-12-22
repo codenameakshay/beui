@@ -5,6 +5,7 @@
 // site's sidebar, wired to the Flutter demo builders.
 import 'package:flutter/widgets.dart';
 
+import '../demos/bookshelf_demo.dart';
 import '../demos/context_meter_demo.dart';
 import '../demos/split_flap_demo.dart';
 import '../demos/liquid_action_menu_demo.dart';
@@ -233,6 +234,14 @@ class _StackedDemos extends StatelessWidget {
 
 /// Components ("motion") — same order as beui.dev/components/motion (All).
 const List<ExploreEntry> kComponents = [
+  ExploreEntry(
+    title: 'Bookshelf',
+    slug: 'bookshelf',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb: 'Pull a book off the shelf and turn it to face you.',
+    builder: bookshelfDemo,
+  ),
   ExploreEntry(
     title: 'Wave Reveal',
     slug: 'wave-reveal',

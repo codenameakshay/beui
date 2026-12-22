@@ -1,6 +1,8 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:beui/src/motion/bookshelf.dart';
+import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -79,6 +81,14 @@ const _books = <BeuiBookshelfBook>[
     thickness: 46,
   ),
 ];
+
+class _Sounds extends BeuiSoundOutput {
+  final List<BeuiSound> played = [];
+
+  @override
+  void play(BeuiSound sound, {required double volume, required double pitch}) =>
+      played.add(sound);
+}
 
 Widget _shelf({
   List<BeuiBookshelfBook> books = _books,
@@ -184,6 +194,66 @@ void main() {
     // The parent did not take the change, so the shelf stays as it was.
     expect(_toggled(tester, _walden), ui.Tristate.isTrue);
     expect(_toggled(tester, _meditations), ui.Tristate.isFalse);
+    handle.dispose();
+  });
+
+  testWidgets('a parent can open a book and close it again with null', (
+    tester,
+  ) async {
+    String? open;
+    late StateSetter set;
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (context, setState) {
+          set = setState;
+          return _shelf(
+            value: open,
+            onValueChange: (id) => setState(() => open = id),
+          );
+        },
+      ),
+    );
+    final handle = tester.ensureSemantics();
+    await _run(tester, 200);
+    tester.semantics.tap(find.semantics.byLabel(_walden));
+    await _run(tester, 800);
+    expect(_toggled(tester, _walden), ui.Tristate.isTrue);
+    set(() => open = null);
+    await _run(tester, 800);
+    expect(_toggled(tester, _walden), ui.Tristate.isFalse);
+    handle.dispose();
+  });
+
+  testWidgets('sound plays a pull, a push and one pull on a switch', (
+    tester,
+  ) async {
+    final output = _Sounds();
+    final before = BeuiSoundOutput.instance;
+    BeuiSoundOutput.instance = output;
+    addTearDown(() => BeuiSoundOutput.instance = before);
+    await tester.pumpWidget(_shelf(sound: true));
+    final handle = tester.ensureSemantics();
+    await _run(tester, 200);
+    for (final name in [_walden, _meditations, _meditations]) {
+      tester.semantics.tap(find.semantics.byLabel(name));
+      await _run(tester, 800);
+    }
+    expect(output.played.map((s) => s.name), [
+      'Book pull',
+      'Book pull',
+      'Book push',
+    ]);
+    for (final sound in output.played) {
+      final wav = sound.render(seed: 1);
+      final samples = Int16List.sublistView(wav, 44, wav.length);
+      final peak = samples.fold(0, (m, s) => math.max(m, s.abs()));
+      expect(peak, inInclusiveRange(1500, 32000), reason: sound.name);
+      expect(
+        samples.skip(samples.length - 200).every((s) => s.abs() < 40),
+        isTrue,
+        reason: sound.name,
+      );
+    }
     handle.dispose();
   });
 
