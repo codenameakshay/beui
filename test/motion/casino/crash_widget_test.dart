@@ -51,7 +51,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byKey(const ValueKey('crash-main')));
       await _run(tester, 300);
       expect(find.text('IN FLIGHT'), findsOneWidget);
 
@@ -59,7 +59,7 @@ void main() {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 450)),
       );
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byKey(const ValueKey('crash-main')));
       await _run(tester, 100);
       expect(cashes, hasLength(1));
       expect(
@@ -78,11 +78,13 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(_host(const BeuiCrash(getCrashPoint: _two)));
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byKey(const ValueKey('crash-main')));
     await _run(tester, 16);
     expect(find.text('IN FLIGHT'), findsOneWidget);
     // Keyboard: the main button can take focus and activate from it.
-    final button = tester.widget<FilledButton>(find.byType(FilledButton));
+    final button = tester.widget<BeuiButton>(
+      find.byKey(const ValueKey('crash-main')),
+    );
     expect(button.onPressed, isNotNull);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await _run(tester, 16);
@@ -101,18 +103,18 @@ void main() {
           disableAnimations: true,
         ),
       );
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byKey(const ValueKey('crash-main')));
       await _run(tester, 100);
       expect(find.text('IN FLIGHT'), findsOneWidget);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 450)),
       );
       // Cash out, then skip: reduced motion jumps straight to the crash.
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byKey(const ValueKey('crash-main')));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 450)),
       );
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byKey(const ValueKey('crash-main')));
       await _run(tester, 100);
       expect(crashes, [3.0]);
     },
@@ -122,7 +124,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(_host(const BeuiCrash(getCrashPoint: _two)));
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byKey(const ValueKey('crash-main')));
     await _run(tester, 200);
     await tester.pumpWidget(const SizedBox());
     await _run(tester, 200);
@@ -140,11 +142,27 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byKey(const ValueKey('crash-main')));
       await _run(tester, 16);
       expect(find.text('Starting…'), findsOneWidget);
-      final button = tester.widget<FilledButton>(find.byType(FilledButton));
-      expect(button.onPressed, isNull);
+      // The source keeps the click bound and marks the button aria-disabled, so
+      // it keeps keyboard focus. The press is ignored by the controller.
+      final button = tester.widget<BeuiButton>(
+        find.byKey(const ValueKey('crash-main')),
+      );
+      expect(button.onPressed, isNotNull);
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('crash-main')),
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.enabled == false,
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('crash-main')));
+      await _run(tester, 16);
+      expect(find.text('Starting…'), findsOneWidget);
       // Let the timer finish so the test ends clean.
       await _run(tester, 1100);
     },
