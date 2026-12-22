@@ -5,22 +5,66 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_status_colors.dart';
 import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
-import '_disclosure.dart';
+import '_clip_resize_frame.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
+import '_icon_swap.dart';
 import 'action_swap.dart';
 import 'button/base.dart';
 import 'checkbox.dart';
 import 'input.dart';
 import 'radio.dart';
 import 'tool_approval.dart' show beuiAgentPressScale;
+import 'tooltip.dart';
+
+/// English strings for [BeuiApprovalCard]. Override per instance with `labels`.
+///
+/// Namespace `approvalCard`, the same keys as the source's
+/// `approvalCardMessages`. `{current}` and `{total}` fill the step texts.
+/// Order: per-instance `labels`, the app's provider, the themed
+/// [BeuiAgentStrings], then these English defaults.
+const Map<String, String> beuiApprovalCardMessages = {
+  'title': 'Approval required',
+  'approve': 'Approve',
+  'submit': 'Submit response',
+  'requestChanges': 'Request changes',
+  'reject': 'Reject',
+  'dismiss': 'Dismiss',
+  'previousQuestion': 'Previous question',
+  'nextQuestion': 'Next question',
+  'customPlaceholder': 'Add another response…',
+  'questionProgress': 'Question {current} of {total}',
+  'stepCount': '{current}/{total}',
+  'inputRequired': 'Input required',
+  'submitting': 'Submitting',
+  'approved': 'Approved',
+  'rejected': 'Rejected',
+  'changesRequested': 'Changes requested',
+  'answered': 'Response submitted',
+};
+
+/// A translated string. A key the caller or the app overrides is filled from
+/// the messages (so `{current}` and `{total}` take the number formatter);
+/// otherwise the themed [BeuiAgentStrings] value is used, so a theme works.
+String _text(
+  BeuiTranslator t,
+  String key,
+  String themed, [
+  Map<String, Object>? values,
+]) {
+  final overridden =
+      (t.labels?.containsKey(key) ?? false) ||
+      (t.provided?.containsKey(key) ?? false);
+  return overridden ? t(key, values) : themed;
+}
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -160,14 +204,42 @@ typedef BeuiApprovalCardAnswers = Map<String, BeuiApprovalCardAnswer>;
 // Status helpers / palette
 // ---------------------------------------------------------------------------
 
-String _statusLabel(BeuiApprovalCardStatus status, BeuiAgentStrings strings) {
+String _statusLabel(
+  BeuiApprovalCardStatus status,
+  BeuiTranslator t,
+  BeuiAgentStrings strings,
+) {
   return switch (status) {
-    BeuiApprovalCardStatus.submitting => strings.statusSubmitting,
-    BeuiApprovalCardStatus.approved => strings.statusApproved,
-    BeuiApprovalCardStatus.rejected => strings.statusRejected,
-    BeuiApprovalCardStatus.changesRequested => strings.statusChangesRequested,
-    BeuiApprovalCardStatus.answered => strings.statusResponseSubmitted,
-    BeuiApprovalCardStatus.pending => strings.statusInputRequired,
+    BeuiApprovalCardStatus.submitting => _text(
+      t,
+      'submitting',
+      strings.statusSubmitting,
+    ),
+    BeuiApprovalCardStatus.approved => _text(
+      t,
+      'approved',
+      strings.statusApproved,
+    ),
+    BeuiApprovalCardStatus.rejected => _text(
+      t,
+      'rejected',
+      strings.statusRejected,
+    ),
+    BeuiApprovalCardStatus.changesRequested => _text(
+      t,
+      'changesRequested',
+      strings.statusChangesRequested,
+    ),
+    BeuiApprovalCardStatus.answered => _text(
+      t,
+      'answered',
+      strings.statusResponseSubmitted,
+    ),
+    BeuiApprovalCardStatus.pending => _text(
+      t,
+      'inputRequired',
+      strings.statusInputRequired,
+    ),
   };
 }
 
@@ -190,7 +262,10 @@ BeuiAgentStatus _statusRole(BeuiApprovalCardStatus status) => switch (status) {
 // Motion tokens
 // ---------------------------------------------------------------------------
 
-const _stepDuration = Duration(milliseconds: 200);
+// A step's question enters over 0.2s and the old one leaves over 0.12s, so the
+// next question is never kept waiting (source QUESTION_VARIANTS).
+const _stepEnterDuration = Duration(milliseconds: 200);
+const _stepExitDuration = Duration(milliseconds: 120);
 const _autoAdvanceDelay = Duration(milliseconds: 240);
 const _spinPeriod = Duration(milliseconds: 900);
 
@@ -255,6 +330,7 @@ class BeuiApprovalCard extends StatefulWidget {
     this.compactChild,
     this.expandedChild,
     this.showExpandToggle = true,
+    this.labels,
     super.key,
   }) : assert(
          expandedChild == null || compactChild != null || child != null,
@@ -389,6 +465,11 @@ class BeuiApprovalCard extends StatefulWidget {
   /// compact-to-expanded composition and behaves as it did before this API.
   final Widget? expandedChild;
 
+  /// Per-instance strings, keyed as [beuiApprovalCardMessages]. They win over
+  /// the app's provider and the themed [BeuiAgentStrings]. The dedicated
+  /// parameters above (such as [approveLabel]) still win over this map.
+  final Map<String, String>? labels;
+
   @override
   State<BeuiApprovalCard> createState() => _BeuiApprovalCardState();
 }
@@ -400,6 +481,15 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
   late bool _internalExpanded;
   Timer? _autoAdvanceTimer;
   late final AnimationController _spin;
+
+  // The step the card last showed, and which way it went to get there: 1 is
+  // forward, -1 back. The question that enters slides from that side.
+  late int _lastStep;
+  int _direction = 1;
+
+  // Answers set since the last build. A second answer in the same frame is
+  // merged into these, so it cannot drop the first.
+  BeuiApprovalCardAnswers? _pendingAnswers;
 
   bool get _controlledAnswers => widget.answers != null;
   bool get _controlledStep => widget.step != null;
@@ -442,6 +532,7 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
       widget.defaultAnswers,
     );
     _internalStep = widget.defaultStep;
+    _lastStep = _currentStep;
     _internalExpanded = widget.defaultExpanded;
     _spin = AnimationController(vsync: this, duration: _spinPeriod);
   }
@@ -458,6 +549,11 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
   void didUpdateWidget(BeuiApprovalCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.status != widget.status) _syncSpin();
+    // A controlled step that moved on the parent's side slides like any other.
+    if (_currentStep != _lastStep) {
+      _direction = _currentStep < _lastStep ? -1 : 1;
+      _lastStep = _currentStep;
+    }
   }
 
   @override
@@ -490,6 +586,8 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
 
   void _setStep(int next) {
     _clearAutoAdvance();
+    _direction = next < _currentStep ? -1 : 1;
+    _lastStep = next;
     if (!_controlledStep) setState(() => _internalStep = next);
     widget.onStepChange?.call(next);
   }
@@ -500,10 +598,21 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
     widget.onExpandedChanged?.call(next);
   }
 
+  /// The newest answer to the current question, including any set earlier in
+  /// this frame. Read at the moment a change happens.
+  BeuiApprovalCardAnswer _latestAnswer() {
+    final q = _question;
+    if (q == null) return BeuiApprovalCardAnswer.empty;
+    return (_pendingAnswers ?? _currentAnswers)[q.id] ??
+        BeuiApprovalCardAnswer.empty;
+  }
+
   void _updateCurrentAnswer(BeuiApprovalCardAnswer next) {
     final q = _question;
     if (q == null) return;
-    _setAnswers({..._currentAnswers, q.id: next});
+    final merged = {...(_pendingAnswers ?? _currentAnswers), q.id: next};
+    _pendingAnswers = merged;
+    _setAnswers(merged);
   }
 
   void _continueQuestion() {
@@ -524,8 +633,14 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
       return;
     }
     _clearAutoAdvance();
+    final queuedFor = q.id;
     _autoAdvanceTimer = Timer(_autoAdvanceDelay, () {
-      if (!mounted) return;
+      _autoAdvanceTimer = null;
+      // Read the card as it is now, not as it was when the answer was given:
+      // the question may have changed, or the card may no longer be waiting
+      // for an answer. Either way this does nothing.
+      if (!mounted || !_pending || _question?.id != queuedFor) return;
+      if (_currentStep >= widget.questions.length - 1) return;
       _setStep(_currentStep + 1);
     });
   }
@@ -536,6 +651,14 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
     final colors = BeuiColors.resolve(context);
     final agent = BeuiAgentTheme.of(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(
+      context,
+      'approvalCard',
+      beuiApprovalCardMessages,
+      widget.labels,
+    );
+    // Every answer set before this build is in the map it reads now.
+    _pendingAnswers = null;
 
     final strings = agent.strings;
     final statusColors = agent.statusColorsFor(theme.brightness);
@@ -544,9 +667,11 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
     // `approvalCardTitle` shipped in the strings role and nothing read it,
     // because the widget default beat it to the fallback slot.
     final displayTitle =
-        question?.title ?? widget.title ?? strings.approvalCardTitle;
+        question?.title ??
+        widget.title ??
+        _text(t, 'title', strings.approvalCardTitle);
     final titleKey = question?.id ?? widget.status.name;
-    final statusLabel = _statusLabel(widget.status, strings);
+    final statusLabel = _statusLabel(widget.status, t, strings);
     final answer = _currentAnswer;
 
     final iconColor = _resolveIconColor(colors, statusColors);
@@ -570,14 +695,29 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
       // transition instead; the label below carries the outcome.
       liveRegion: !_pending,
       expanded: _expandable ? _expanded : null,
-      child: agent.decorateCard(
+      child: _CardShell(
         colors: colors,
         child: Padding(
           padding: agent.layout.cardPadding,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 20, height: 20, child: Center(child: statusIcon)),
+              SizedBox(
+                width: 20,
+                height: 20,
+                child: Center(
+                  // Keyed as upstream: the spinner, the ask and the settled
+                  // mark each swap in rather than cut.
+                  child: BeuiIconSwap(
+                    id: _busy
+                        ? 'busy'
+                        : _interactive
+                        ? 'ask'
+                        : widget.status.name,
+                    child: statusIcon,
+                  ),
+                ),
+              ),
               SizedBox(width: agent.layout.rowGap + 4), // gap-3
               Expanded(
                 child: Column(
@@ -596,6 +736,7 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
                       statusLabel: statusLabel,
                       statusColors: statusColors,
                       strings: strings,
+                      translator: t,
                       onDismiss: widget.onDismiss,
                       headerAction: widget.headerAction,
                       expanded: _expanded,
@@ -605,80 +746,80 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
                           ? () => _setExpanded(!_expanded)
                           : null,
                     ),
-                    BeuiAgentDisclosureInternal(
-                      open: _interactive,
-                      reduce: reduce,
-                      // The double-fire fix. The disclosure gates hit
-                      // testing on its *animated* value, so for the ~140ms the
-                      // body spends collapsing after a decision it was still
-                      // tappable: a fast double-tap on Approve fired
-                      // `onApprove` twice, the second time after the card had
-                      // already left `pending`. This gate is driven by the
-                      // state itself, so the row goes inert on the very frame
-                      // the decision lands.
-                      child: IgnorePointer(
-                        ignoring: !_interactive,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_questionMode && question != null)
-                              _QuestionBody(
-                                question: question,
-                                answer: answer,
-                                busy: _busy,
-                                reduce: reduce,
-                                colors: colors,
-                                onChange: _updateCurrentAnswer,
-                                onSingleSelect: _queueAutoAdvance,
-                              )
-                            else
-                              _SimpleBody(
-                                description: widget.description,
-                                colors: colors,
-                                child: simpleBodyChild,
-                              ),
-                            SizedBox(height: agent.layout.sectionSpacing),
-                            if (_questionMode)
-                              _QuestionNav(
-                                currentStep: _currentStep,
-                                questionCount: widget.questions.length,
-                                questionIds: widget.questions
-                                    .map((q) => q.id)
-                                    .toList(),
-                                busy: _busy,
-                                answered: answer.isAnswered,
-                                reduce: reduce,
-                                colors: colors,
-                                submitLabel:
-                                    widget.submitLabel ??
-                                    strings.submitResponse,
-                                onPrev: () => _setStep(_currentStep - 1),
-                                onContinue: _continueQuestion,
-                                spin: _spin,
-                              )
-                            else
-                              _SimpleActions(
-                                busy: _busy,
-                                colors: colors,
-                                statusColors: statusColors,
-                                approveLabel:
-                                    widget.approveLabel ?? strings.approve,
-                                requestChangesLabel:
-                                    widget.requestChangesLabel ??
+                    _FormPresence(
+                      interactive: _interactive,
+                      // The double-fire fix. The form leaves the tree on the
+                      // very frame the decision lands, so a fast second tap
+                      // on Approve finds nothing to press. Only its fade-out
+                      // is still painted, and that is inert.
+                      form: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_questionMode && question != null)
+                            _QuestionBody(
+                              question: question,
+                              answer: answer,
+                              busy: _busy,
+                              reduce: reduce,
+                              colors: colors,
+                              direction: _direction,
+                              translator: t,
+                              latestAnswer: _latestAnswer,
+                              onChange: _updateCurrentAnswer,
+                              onSingleSelect: _queueAutoAdvance,
+                            )
+                          else
+                            _SimpleBody(
+                              description: widget.description,
+                              colors: colors,
+                              child: simpleBodyChild,
+                            ),
+                          SizedBox(height: agent.layout.sectionSpacing),
+                          if (_questionMode)
+                            _QuestionNav(
+                              currentStep: _currentStep,
+                              questionCount: widget.questions.length,
+                              questionIds: widget.questions
+                                  .map((q) => q.id)
+                                  .toList(),
+                              busy: _busy,
+                              answered: answer.isAnswered,
+                              reduce: reduce,
+                              colors: colors,
+                              submitLabel:
+                                  widget.submitLabel ??
+                                  _text(t, 'submit', strings.submitResponse),
+                              translator: t,
+                              onPrev: () => _setStep(_currentStep - 1),
+                              onContinue: _continueQuestion,
+                              spin: _spin,
+                            )
+                          else
+                            _SimpleActions(
+                              busy: _busy,
+                              colors: colors,
+                              statusColors: statusColors,
+                              approveLabel:
+                                  widget.approveLabel ??
+                                  _text(t, 'approve', strings.approve),
+                              requestChangesLabel:
+                                  widget.requestChangesLabel ??
+                                  _text(
+                                    t,
+                                    'requestChanges',
                                     strings.requestChanges,
-                                rejectLabel:
-                                    widget.rejectLabel ?? strings.reject,
-                                onApprove: widget.onApprove,
-                                onRequestChanges: widget.onRequestChanges,
-                                onReject: widget.onReject,
-                              ),
-                          ],
-                        ),
+                                  ),
+                              rejectLabel:
+                                  widget.rejectLabel ??
+                                  _text(t, 'reject', strings.reject),
+                              onApprove: widget.onApprove,
+                              onRequestChanges: widget.onRequestChanges,
+                              onReject: widget.onReject,
+                            ),
+                        ],
                       ),
-                    ),
-                    if (!_interactive)
-                      Padding(
+                      result: Padding(
                         padding: const EdgeInsets.only(top: 4), // mt-1
                         child: DefaultTextStyle.merge(
                           style: agent.typography.description.copyWith(
@@ -687,6 +828,7 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
                           child: widget.result ?? Text(statusLabel),
                         ),
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -740,6 +882,7 @@ class _HeaderRow extends StatelessWidget {
     required this.statusLabel,
     required this.statusColors,
     required this.strings,
+    required this.translator,
     required this.onDismiss,
     this.headerAction,
     this.expanded = false,
@@ -757,6 +900,7 @@ class _HeaderRow extends StatelessWidget {
   final String statusLabel;
   final BeuiAgentStatusColors statusColors;
   final BeuiAgentStrings strings;
+  final BeuiTranslator translator;
   final VoidCallback? onDismiss;
   final Widget? headerAction;
   final bool expanded;
@@ -769,6 +913,7 @@ class _HeaderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final agent = BeuiAgentTheme.of(context);
     final isTrigger = onToggleExpanded != null;
+    final dismissLabel = _text(translator, 'dismiss', strings.dismiss);
 
     // The trigger spans title + status + chevron. `headerAction` and the
     // dismiss button sit *outside* it: they are their own controls with their
@@ -791,18 +936,28 @@ class _HeaderRow extends StatelessWidget {
           ),
         ),
         SizedBox(width: agent.layout.rowGap + 4),
-        if (questionMode && interactive)
-          Text(
-            strings.stepCounter(currentStep + 1, questionCount),
-            style: agent.typography.status.copyWith(
-              height: 16 / 12,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: colors.mutedForeground.withValues(alpha: 0.65),
+        // A question flow shows its step counter, and only when there is more
+        // than one step (source: `multipleQuestions ? counter : null`); the
+        // status badge is for the simple path.
+        if (questionMode && interactive) ...[
+          if (questionCount > 1)
+            Text(
+              _text(
+                translator,
+                'stepCount',
+                strings.stepCounter(currentStep + 1, questionCount),
+                {'current': currentStep + 1, 'total': questionCount},
+              ),
+              style: agent.typography.status.copyWith(
+                height: 16 / 12,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: colors.mutedForeground.withValues(alpha: 0.65),
+              ),
             ),
-          )
-        else
+        ] else
           _StatusBadge(
             label: statusLabel,
+            status: status,
             palette: statusColors.palette(_statusRole(status)),
           ),
         if (isTrigger) ...[
@@ -835,7 +990,15 @@ class _HeaderRow extends StatelessWidget {
         ],
         if (onDismiss != null) ...[
           SizedBox(width: agent.layout.rowGap + 4),
-          _DismissButton(onDismiss: onDismiss!, colors: colors),
+          BeuiTooltip(
+            content: ExcludeSemantics(child: Text(dismissLabel)),
+            semanticLabel: dismissLabel,
+            child: _DismissButton(
+              onDismiss: onDismiss!,
+              colors: colors,
+              label: dismissLabel,
+            ),
+          ),
         ],
       ],
     );
@@ -920,9 +1083,14 @@ class _HeaderTriggerState extends State<_HeaderTrigger> {
 }
 
 class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.label, required this.palette});
+  const _StatusBadge({
+    required this.label,
+    required this.status,
+    required this.palette,
+  });
 
   final String label;
+  final BeuiApprovalCardStatus status;
   final BeuiAgentStatusPalette palette;
 
   @override
@@ -939,8 +1107,11 @@ class _StatusBadge extends StatelessWidget {
           width: agent.structure.borderWidth,
         ),
       ),
-      child: Text(
-        label,
+      // The label rolls as the status moves on (source ActionSwapRollText).
+      child: BeuiActionSwapText(
+        value: status.name,
+        text: label,
+        variant: BeuiActionSwapVariant.roll,
         style: agent.typography.metadata.copyWith(
           height: 20 / 14,
           fontWeight: FontWeight.w500,
@@ -952,10 +1123,17 @@ class _StatusBadge extends StatelessWidget {
 }
 
 class _DismissButton extends StatefulWidget {
-  const _DismissButton({required this.onDismiss, required this.colors});
+  const _DismissButton({
+    required this.onDismiss,
+    required this.colors,
+    required this.label,
+  });
 
   final VoidCallback onDismiss;
   final BeuiColors colors;
+
+  /// The accessible name and the tooltip text.
+  final String label;
 
   @override
   State<_DismissButton> createState() => _DismissButtonState();
@@ -971,7 +1149,7 @@ class _DismissButtonState extends State<_DismissButton> {
         : widget.colors.mutedForeground;
     return Semantics(
       button: true,
-      label: BeuiAgentTheme.of(context).strings.dismiss,
+      label: widget.label,
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowHoverHighlight: (v) => setState(() => _hovered = v),
@@ -1054,6 +1232,9 @@ class _QuestionBody extends StatefulWidget {
     required this.busy,
     required this.reduce,
     required this.colors,
+    required this.direction,
+    required this.translator,
+    required this.latestAnswer,
     required this.onChange,
     required this.onSingleSelect,
   });
@@ -1063,6 +1244,14 @@ class _QuestionBody extends StatefulWidget {
   final bool busy;
   final bool reduce;
   final BeuiColors colors;
+
+  /// 1 when the step moved forward, -1 when it moved back. The question that
+  /// enters slides in from that side.
+  final int direction;
+  final BeuiTranslator translator;
+
+  /// The newest answer to the shown question; see [_QuestionOptions].
+  final BeuiApprovalCardAnswer Function() latestAnswer;
   final ValueChanged<BeuiApprovalCardAnswer> onChange;
   final VoidCallback onSingleSelect;
 
@@ -1074,22 +1263,31 @@ enum _QuestionPhase { settled, exiting, entering }
 
 class _QuestionBodyState extends State<_QuestionBody>
     with SingleTickerProviderStateMixin {
-  late _QuestionBody _shown = widget;
+  late _QuestionBody _shown;
   _QuestionPhase _phase = _QuestionPhase.settled;
-  late final _transition = AnimationController(
-    vsync: this,
-    duration: _stepDuration,
-    value: 1,
-  )..addStatusListener(_onTransition);
+  late final AnimationController _transition;
+
+  @override
+  void initState() {
+    super.initState();
+    _shown = widget;
+    _transition = AnimationController(
+      vsync: this,
+      duration: _stepEnterDuration,
+      value: 1,
+    )..addStatusListener(_onTransition);
+  }
 
   void _onTransition(AnimationStatus status) {
-    if (status != AnimationStatus.completed) return;
+    if (status != AnimationStatus.completed || !mounted) return;
     if (_phase == _QuestionPhase.exiting) {
       setState(() {
         _shown = widget;
         _phase = _QuestionPhase.entering;
       });
-      _transition.forward(from: 0);
+      _transition
+        ..duration = _stepEnterDuration
+        ..forward(from: 0);
     } else if (_phase == _QuestionPhase.entering) {
       setState(() => _phase = _QuestionPhase.settled);
     }
@@ -1106,7 +1304,9 @@ class _QuestionBodyState extends State<_QuestionBody>
       _shown = widget;
     } else if (_phase != _QuestionPhase.exiting) {
       _phase = _QuestionPhase.exiting;
-      _transition.forward(from: 0);
+      _transition
+        ..duration = _stepExitDuration
+        ..forward(from: 0);
     }
   }
 
@@ -1120,46 +1320,55 @@ class _QuestionBodyState extends State<_QuestionBody>
   Widget build(BuildContext context) {
     final shown = _shown;
     final question = shown.question;
+    final content = KeyedSubtree(
+      key: ValueKey<String>(question.id),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (question.description != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                question.description!,
+                style: BeuiAgentTheme.of(context).typography.description
+                    .copyWith(color: shown.colors.mutedForeground),
+              ),
+            ),
+          _QuestionOptions(
+            question: question,
+            answer: shown.answer,
+            disabled: shown.busy,
+            colors: shown.colors,
+            translator: widget.translator,
+            latestAnswer: widget.latestAnswer,
+            onChange: shown.onChange,
+            onSingleSelect: shown.onSingleSelect,
+          ),
+        ],
+      ),
+    );
+    // The same subtree in every phase, so the options keep their state (a
+    // half-typed answer, focus) when the step settles.
     return AnimatedBuilder(
       animation: _transition,
+      child: content,
       builder: (context, child) {
+        if (_phase == _QuestionPhase.settled) return child!;
         final t = beuiEaseOut.transform(_transition.value);
+        // Source QUESTION_VARIANTS: the entering question moves 10px from its
+        // side, the leaving one 8px to the other, on 0.2s and 0.12s.
+        final dir = widget.direction;
         final (opacity, x) = switch (_phase) {
           _QuestionPhase.settled => (1.0, 0.0),
-          _QuestionPhase.exiting => (1 - t, -6 * t),
-          _QuestionPhase.entering => (t, 8 * (1 - t)),
+          _QuestionPhase.exiting => (1 - t, -8 * dir * t),
+          _QuestionPhase.entering => (t, 10 * dir * (1 - t)),
         };
         return Opacity(
-          opacity: opacity,
+          opacity: opacity.clamp(0.0, 1.0),
           child: Transform.translate(offset: Offset(x, 0), child: child),
         );
       },
-      child: KeyedSubtree(
-        key: ValueKey<String>(question.id),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (question.description != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  question.description!,
-                  style: BeuiAgentTheme.of(context).typography.description
-                      .copyWith(color: shown.colors.mutedForeground),
-                ),
-              ),
-            _QuestionOptions(
-              question: question,
-              answer: shown.answer,
-              disabled: shown.busy,
-              colors: shown.colors,
-              onChange: shown.onChange,
-              onSingleSelect: shown.onSingleSelect,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1170,6 +1379,8 @@ class _QuestionOptions extends StatelessWidget {
     required this.answer,
     required this.disabled,
     required this.colors,
+    required this.translator,
+    required this.latestAnswer,
     required this.onChange,
     required this.onSingleSelect,
   });
@@ -1178,6 +1389,10 @@ class _QuestionOptions extends StatelessWidget {
   final BeuiApprovalCardAnswer answer;
   final bool disabled;
   final BeuiColors colors;
+  final BeuiTranslator translator;
+
+  /// The newest answer to this question, read when a change happens.
+  final BeuiApprovalCardAnswer Function() latestAnswer;
   final ValueChanged<BeuiApprovalCardAnswer> onChange;
   final VoidCallback onSingleSelect;
 
@@ -1208,7 +1423,11 @@ class _QuestionOptions extends StatelessWidget {
                             label: options[i].label,
                             description: options[i].description,
                             onChanged: (checked) {
-                              final next = List<String>.from(answer.selected);
+                              // Read the newest answer, not the one this frame
+                              // was built with: a second tick in the same frame
+                              // must keep the first.
+                              final base = latestAnswer();
+                              final next = List<String>.from(base.selected);
                               if (checked) {
                                 if (!next.contains(options[i].value)) {
                                   next.add(options[i].value);
@@ -1216,7 +1435,7 @@ class _QuestionOptions extends StatelessWidget {
                               } else {
                                 next.remove(options[i].value);
                               }
-                              onChange(answer.copyWith(selected: next));
+                              onChange(base.copyWith(selected: next));
                             },
                           ),
                         ),
@@ -1289,30 +1508,41 @@ class _QuestionOptions extends StatelessWidget {
                 enabled: !disabled,
                 placeholder:
                     question.customPlaceholder ??
-                    BeuiAgentTheme.of(context).strings.customAnswerPlaceholder,
+                    _text(
+                      translator,
+                      'customPlaceholder',
+                      BeuiAgentTheme.of(
+                        context,
+                      ).strings.customAnswerPlaceholder,
+                    ),
                 onChanged: (value) {
                   onChange(
                     BeuiApprovalCardAnswer(
-                      selected: question.multiple ? answer.selected : const [],
+                      selected: question.multiple
+                          ? latestAnswer().selected
+                          : const [],
                       custom: value,
                     ),
                   );
                 },
+                // Upstream's round field (`h-10 rounded-full border
+                // border-border bg-transparent`): a full border, no fill, and
+                // no change of fill on focus.
                 style: BeuiInputStyle(
                   height: 40, // h-10
-                  borderRadius: 12, // rounded-xl
-                  borderWidth: 0, // border-0
+                  borderRadius: 999, // rounded-full
+                  borderWidth: 1, // border
                   textStyle: const TextStyle(fontSize: 14, height: 20 / 14),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                  ), // px-4
                   placeholderColor: colors.mutedForeground.withValues(
                     alpha: colors.mutedForeground.a * 0.6,
                   ),
-                  backgroundColor: colors.background.withValues(
-                    alpha: colors.background.a * 0.7,
-                  ),
-                  focusedBackgroundColor: colors.background,
-                  borderColor: Colors.transparent,
-                  focusedBorderColor: Colors.transparent,
+                  backgroundColor: Colors.transparent,
+                  focusedBackgroundColor: Colors.transparent,
+                  borderColor: colors.border,
+                  focusedBorderColor: colors.border,
                 ),
               ),
             ),
@@ -1482,6 +1712,7 @@ class _QuestionNav extends StatelessWidget {
     required this.onPrev,
     required this.onContinue,
     required this.spin,
+    required this.translator,
   });
 
   final int currentStep;
@@ -1495,62 +1726,90 @@ class _QuestionNav extends StatelessWidget {
   final VoidCallback onPrev;
   final VoidCallback onContinue;
   final AnimationController spin;
+  final BeuiTranslator translator;
 
   @override
   Widget build(BuildContext context) {
     final isLast = currentStep == questionCount - 1;
     final strings = BeuiAgentTheme.of(context).strings;
+    final previousLabel = _text(
+      translator,
+      'previousQuestion',
+      strings.previousQuestion,
+    );
+    final nextLabel = _text(translator, 'nextQuestion', strings.nextQuestion);
+    final progressLabel = _text(
+      translator,
+      'questionProgress',
+      strings.questionProgress(currentStep + 1, questionCount),
+      {'current': currentStep + 1, 'total': questionCount},
+    );
+
+    // The icon-only buttons take their accessible name here. A button with its
+    // own text (Submit) is not wrapped, so its name is announced once.
+    final previous = Semantics(
+      label: previousLabel,
+      child: BeuiTooltip(
+        content: ExcludeSemantics(child: Text(previousLabel)),
+        semanticLabel: previousLabel,
+        child: BeuiButton(
+          variant: BeuiButtonVariant.ghost,
+          size: BeuiButtonSize.icon,
+          // Source: `className="rounded-full"` on the nav buttons, overriding
+          // the icon size's default `rounded-lg`.
+          borderRadius: BeuiAgentTheme.of(context).shapes.pill,
+          onPressed: busy || currentStep == 0 ? null : onPrev,
+          child: const Icon(LucideIcons.arrow_left, size: 16),
+        ),
+      ),
+    );
+
+    final continueButton = BeuiButton(
+      size: isLast ? BeuiButtonSize.sm : BeuiButtonSize.icon,
+      borderRadius: BeuiAgentTheme.of(context).shapes.pill, // rounded-full
+      onPressed: busy || !answered ? null : onContinue,
+      child: busy
+          ? _SpinIcon(
+              controller: spin,
+              color: colors.primaryForeground,
+              reduce: reduce,
+            )
+          : isLast
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(submitLabel),
+                const SizedBox(width: 6),
+                const Icon(LucideIcons.arrow_right, size: 14),
+              ],
+            )
+          : const Icon(LucideIcons.arrow_right, size: 16),
+    );
+
     return Row(
       children: [
-        Tooltip(
-          message: strings.previousQuestion,
-          child: BeuiButton(
-            variant: BeuiButtonVariant.ghost,
-            size: BeuiButtonSize.icon,
-            // Source: `className="rounded-full"` on the nav buttons, overriding
-            // the icon size's default `rounded-lg`.
-            borderRadius: BeuiAgentTheme.of(context).shapes.pill,
-            onPressed: busy || currentStep == 0 ? null : onPrev,
-            child: const Icon(LucideIcons.arrow_left, size: 16),
-          ),
-        ),
+        previous,
         const SizedBox(width: 12),
         _ProgressDots(
           current: currentStep,
           ids: questionIds,
           colors: colors,
           reduce: reduce,
+          label: progressLabel,
         ),
         const Spacer(),
-        Tooltip(
-          // On the last step the tooltip echoes the button's own (already
-          // theme-resolved) label rather than a second literal that could
-          // drift away from it.
-          message: isLast ? submitLabel : strings.nextQuestion,
-          child: BeuiButton(
-            size: isLast ? BeuiButtonSize.sm : BeuiButtonSize.icon,
-            borderRadius: BeuiAgentTheme.of(
-              context,
-            ).shapes.pill, // rounded-full
-            onPressed: busy || !answered ? null : onContinue,
-            child: busy
-                ? _SpinIcon(
-                    controller: spin,
-                    color: colors.primaryForeground,
-                    reduce: reduce,
-                  )
-                : isLast
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(submitLabel),
-                      const SizedBox(width: 6),
-                      const Icon(LucideIcons.arrow_right, size: 14),
-                    ],
-                  )
-                : const Icon(LucideIcons.arrow_right, size: 16),
-          ),
-        ),
+        // Every step names its button explicitly (upstream's aria-label). The
+        // last step has no tooltip: its own text already says what it does.
+        isLast
+            ? Semantics(button: true, label: submitLabel, child: continueButton)
+            : Semantics(
+                label: nextLabel,
+                child: BeuiTooltip(
+                  content: ExcludeSemantics(child: Text(nextLabel)),
+                  semanticLabel: nextLabel,
+                  child: continueButton,
+                ),
+              ),
       ],
     );
   }
@@ -1675,6 +1934,7 @@ class _ProgressDots extends StatelessWidget {
     required this.ids,
     required this.colors,
     required this.reduce,
+    required this.label,
   });
 
   final int current;
@@ -1682,11 +1942,16 @@ class _ProgressDots extends StatelessWidget {
   final BeuiColors colors;
   final bool reduce;
 
+  /// "Question 2 of 5", already translated.
+  final String label;
+
   @override
   Widget build(BuildContext context) {
-    final strings = BeuiAgentTheme.of(context).strings;
     return Semantics(
-      label: strings.questionProgress(current + 1, ids.length),
+      // A container, so the step is a node of its own: without it the dots'
+      // label had no node and a screen reader never announced the step.
+      container: true,
+      label: label,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1731,11 +1996,10 @@ class _ProgressDot extends StatelessWidget {
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
 
+    // Reduced motion drops the scale (`scale: reduce || active ? 1 : 0.75`)
+    // and keeps the opacity, which is not movement.
     if (reduce) {
-      return Opacity(
-        opacity: opacity,
-        child: Transform.scale(scale: scale, child: dot),
-      );
+      return Opacity(opacity: opacity, child: dot);
     }
 
     // Scale (dx) + opacity (dy) on independent SPRING_SWAP channels via one
@@ -2018,6 +2282,152 @@ class _MeasureSize extends StatelessWidget {
       if (box != null && box.hasSize) onChange(box.size);
     });
     return child;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Card shell and form presence
+// ---------------------------------------------------------------------------
+
+/// The card's shell: a clip-resize frame, so its bottom edge glides when the
+/// content grows or shrinks (source `ClipResizeFrame`). Glass brings its own
+/// fill and blur; otherwise the frame's surface is the page background.
+class _CardShell extends StatelessWidget {
+  const _CardShell({required this.colors, required this.child});
+
+  final BeuiColors colors;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final agent = BeuiAgentTheme.of(context);
+    final glass = agent.structure.useGlassSurfaces;
+    return BeuiClipResizeFrame(
+      radius: agent.shapes.cardRadius,
+      borderWidth: agent.structure.borderWidth,
+      // A solid surface behind glass would hide its fill and blur.
+      surface: glass ? const Color(0x00000000) : null,
+      child: glass ? agent.decorateCard(colors: colors, child: child) : child,
+    );
+  }
+}
+
+/// The form under the card's status line, and what replaces it once the card
+/// settles.
+///
+/// On a decision the form leaves the layout at once and fades out over 0.14s,
+/// while the result fades in after a 60ms beat over 0.2s (source
+/// `AnimatePresence mode="popLayout"`). The card's own glide covers the height
+/// change. Both fades are opacity, so reduced motion keeps them.
+class _FormPresence extends StatefulWidget {
+  const _FormPresence({
+    required this.interactive,
+    required this.form,
+    required this.result,
+  });
+
+  final bool interactive;
+  final Widget form;
+  final Widget result;
+
+  @override
+  State<_FormPresence> createState() => _FormPresenceState();
+}
+
+class _FormPresenceState extends State<_FormPresence>
+    with TickerProviderStateMixin {
+  static const _formExit = Duration(milliseconds: 140);
+
+  // The result's fade runs on one clock: a 60ms beat, then 200ms of fade.
+  static const _resultSpan = Duration(milliseconds: 260);
+  static const _resultBeat = 60 / 260;
+
+  // 0 → 1 while the old form fades out; 1 when there is nothing to fade.
+  late final AnimationController _exit;
+  // 0 → 1 across the beat and the fade-in of the result.
+  late final AnimationController _result;
+
+  // The form that is leaving, painted over the layout until its fade ends.
+  Widget? _ghost;
+
+  @override
+  void initState() {
+    super.initState();
+    _exit = AnimationController(vsync: this, duration: _formExit, value: 1)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted && _ghost != null) {
+          setState(() => _ghost = null);
+        }
+      });
+    _result = AnimationController(vsync: this, duration: _resultSpan, value: 1);
+  }
+
+  @override
+  void didUpdateWidget(_FormPresence oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.interactive && !widget.interactive) {
+      _ghost = oldWidget.form;
+      _exit.forward(from: 0);
+      _result.forward(from: 0);
+    } else if (!oldWidget.interactive && widget.interactive) {
+      _ghost = null;
+      _exit.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _exit.dispose();
+    _result.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final children = <Widget>[
+      if (widget.interactive)
+        widget.form
+      else
+        AnimatedBuilder(
+          animation: _result,
+          child: widget.result,
+          builder: (context, child) {
+            final fade = ((_result.value - _resultBeat) / (1 - _resultBeat))
+                .clamp(0.0, 1.0);
+            if (fade >= 1) return child!;
+            return Opacity(opacity: beuiEaseOut.transform(fade), child: child);
+          },
+        ),
+    ];
+
+    final ghost = _ghost;
+    if (ghost != null) {
+      children.add(
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: AnimatedBuilder(
+                animation: _exit,
+                child: ghost,
+                builder: (context, child) => Opacity(
+                  opacity: (1 - _exit.value).clamp(0.0, 1.0),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Stack(
+      alignment: AlignmentDirectional.topStart,
+      clipBehavior: Clip.none,
+      children: children,
+    );
   }
 }
 

@@ -168,10 +168,15 @@ void main() {
       );
       expect(allow.onPressed, isNull);
 
-      final deny = tester.widget<BeuiButton>(
-        find.ancestor(of: find.text('Deny'), matching: find.byType(BeuiButton)),
+      // Deny is upstream's pill (not a BeuiButton), so its focus detector is
+      // the control to check. Live: enabled, with a handler.
+      final deny = tester.widget<FocusableActionDetector>(
+        find.ancestor(
+          of: find.text('Deny'),
+          matching: find.byType(FocusableActionDetector),
+        ),
       );
-      expect(deny.onPressed, isNotNull);
+      expect(deny.enabled, isTrue);
     });
 
     testWidgets('a pending card with no handlers at all asserts in debug', (
@@ -444,8 +449,12 @@ void main() {
       await tester.pumpWidget(_host(onApprove: () {}, onDeny: () => denied++));
       await tester.pumpAndSettle();
 
+      // The painted pill is the focus detector's box; Deny is not a BeuiButton.
       final visual = tester.getRect(
-        find.ancestor(of: find.text('Deny'), matching: find.byType(BeuiButton)),
+        find.ancestor(
+          of: find.text('Deny'),
+          matching: find.byType(FocusableActionDetector),
+        ),
       );
       expect(
         visual.height,

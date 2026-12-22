@@ -71,9 +71,12 @@ void main() {
       await tester.pumpAndSettle();
       final field = tester.getRect(_box());
       final sample = Offset(field.center.dx, field.top + 3);
-      final idle = dark ? 23 : 250;
+      // Upstream's field is `bg-transparent` with no focus fill, so at rest,
+      // on focus and disabled the pixel is the card's own surface (the
+      // background): it no longer carries the old 70% fill.
+      final idle = dark ? 21 : 252;
       final focused = dark ? 21 : 252;
-      final disabled = dark ? 25 : 248;
+      final disabled = dark ? 21 : 252;
       expect(await _pixel(tester, sample), [idle, idle, idle, 255]);
       expect(
         tester
@@ -200,16 +203,16 @@ void main() {
     expect(hint.text.style!.color!.toARGB32(), 0x99868686);
   });
 
-  testWidgets('approval paints idle and focused fills inside the input', (
+  testWidgets('approval field stays transparent at rest and on focus', (
     tester,
   ) async {
     await tester.pumpWidget(_approval());
     await tester.pumpAndSettle();
-    expect(_decoration(tester).color?.toARGB32(), 0xB3151515);
+    expect(_decoration(tester).color?.toARGB32(), 0x00000000);
     await tester.tap(find.byType(TextField));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
-    expect(_decoration(tester).color?.toARGB32(), 0xFF151515);
+    expect(_decoration(tester).color?.toARGB32(), 0x00000000);
     expect(
       tester
           .renderObject<RenderParagraph>(find.text(_placeholder))

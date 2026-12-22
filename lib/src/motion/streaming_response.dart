@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_status_colors.dart';
 import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
@@ -14,8 +15,84 @@ import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
+import '_icon_swap.dart';
+import '_svg_path.dart';
 import '_transcript.dart';
 import 'citations.dart';
+import 'micro/_micro_button.dart' show MicroGlyph;
+import 'tooltip.dart';
+
+/// English strings for [BeuiStreamingResponse]. Override per instance with
+/// `labels`.
+///
+/// Namespace `streamingResponse`, the same keys as the source's
+/// `streamingResponseMessages`. `{count}` fills `source` (one) and `sources`
+/// (many). Order: per-instance `labels`, the app's provider, the themed
+/// [BeuiAgentStrings], then these English defaults.
+const Map<String, String> beuiStreamingResponseMessages = {
+  'copy': 'Copy response',
+  'copied': 'Copied',
+  'retry': 'Retry response',
+  'helpful': 'Helpful',
+  'notHelpful': 'Not helpful',
+  'source': '{count} source',
+  'sources': '{count} sources',
+};
+
+/// A translated string. A key the caller or the app overrides wins; otherwise
+/// the themed [BeuiAgentStrings] value is used, so a theme keeps working.
+String _resolved(BeuiTranslator t, String key, String themed) {
+  final overridden =
+      (t.labels?.containsKey(key) ?? false) ||
+      (t.provided?.containsKey(key) ?? false);
+  return overridden ? t(key) : themed;
+}
+
+/// The sources toggle's count, through the translator's number formatting when
+/// the app or the caller overrides it, else the themed count.
+String _sourcesCount(BeuiTranslator t, BeuiAgentStrings strings, int count) {
+  final key = count == 1 ? 'source' : 'sources';
+  final overridden =
+      (t.labels?.containsKey(key) ?? false) ||
+      (t.provided?.containsKey(key) ?? false);
+  return overridden ? t(key, {'count': count}) : strings.showSources(count);
+}
+
+/// A thumb in [color]. A chosen one draws filled, as upstream's `fill-current`
+/// does, from the same Lucide paths. A themed icon that is not Lucide's own
+/// cannot be filled, so it is drawn as given.
+Widget _ratingGlyph({
+  required IconData icon,
+  required IconData lucide,
+  required List<Path> paths,
+  required bool filled,
+  required Color color,
+}) {
+  if (filled && icon == lucide) {
+    return MicroGlyph(
+      paths: paths,
+      fillColor: color,
+      strokeColor: color,
+      size: 14,
+    );
+  }
+  return Icon(icon, size: 14, color: color);
+}
+
+// Lucide `thumbs-up` and `thumbs-down` (lucide-react 1.16), exact. A chosen
+// rating draws these filled: the body closes, the stem is a stroke.
+final _thumbsUpPaths = [
+  beuiSvgPath(
+    'M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z',
+  ),
+  beuiSvgPath('M7 10v12'),
+];
+final _thumbsDownPaths = [
+  beuiSvgPath(
+    'M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z',
+  ),
+  beuiSvgPath('M17 14V2'),
+];
 
 // ---------------------------------------------------------------------------
 // Types
@@ -139,6 +216,7 @@ class BeuiStreamingResponse extends StatefulWidget {
     this.continueLabel,
     this.placeholder,
     this.hasContent,
+    this.labels,
     super.key,
   });
 
@@ -276,6 +354,11 @@ class BeuiStreamingResponse extends StatefulWidget {
   /// is.
   final bool? hasContent;
 
+  /// Per-instance strings, keyed as [beuiStreamingResponseMessages]. They win
+  /// over the app's provider and the themed [BeuiAgentStrings]. The dedicated
+  /// parameters above (such as [retryLabel]) still win over this map.
+  final Map<String, String>? labels;
+
   @override
   State<BeuiStreamingResponse> createState() => _BeuiStreamingResponseState();
 }
@@ -405,12 +488,21 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
     super.dispose();
   }
 
+  /// Runs the copy and shows the confirmation only once it has worked. A
+  /// refused write or a throwing [BeuiStreamingResponse.onCopy] leaves the
+  /// button as it was, rather than claiming a copy that never happened.
   Future<void> _handleCopy() async {
-    final custom = widget.onCopy;
-    if (custom != null) {
-      await custom();
-    } else if (widget.copyText != null) {
-      await Clipboard.setData(ClipboardData(text: widget.copyText!));
+    try {
+      final custom = widget.onCopy;
+      if (custom != null) {
+        await custom();
+      } else if (widget.copyText != null) {
+        await Clipboard.setData(ClipboardData(text: widget.copyText!));
+      } else {
+        return;
+      }
+    } catch (_) {
+      return;
     }
     if (!mounted) return;
     setState(() => _copied = true);
@@ -446,7 +538,17 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
     final colors = BeuiColors.resolve(context);
     final agent = BeuiAgentTheme.of(context);
     final strings = agent.strings;
+    final t = BeuiTranslator.of(
+      context,
+      'streamingResponse',
+      beuiStreamingResponseMessages,
+      widget.labels,
+    );
     final reduce = MediaQuery.disableAnimationsOf(context);
+    // Snapshot for the icon closures below. An icon that is leaving its swap
+    // keeps the closure it was built with, so it must not read live state.
+    final copiedNow = _copied;
+    final feedbackNow = _currentFeedback;
     final contentColor = colors.foreground.withValues(alpha: 0.9);
 
     // Source: aria-busy while streaming; aria-live polite when announce.
@@ -592,13 +694,18 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                       children: [
                         if (_canCopy)
                           _ResponseAction(
-                            label: _copied ? strings.copied : strings.copy,
+                            label: _copied
+                                ? _resolved(t, 'copied', strings.copied)
+                                : _resolved(t, 'copy', strings.copy),
                             // "Copied" used to swap a label on a node that
                             // was not live, so the confirmation was visual-only.
                             announce: _copied,
-                            icon: _copied
-                                ? agent.icons.copied
-                                : agent.icons.copy,
+                            swapId: _copied ? 'copied' : 'copy',
+                            glyph: (color) => Icon(
+                              copiedNow ? agent.icons.copied : agent.icons.copy,
+                              size: 14,
+                              color: color,
+                            ),
                             active: false,
                             reduce: reduce,
                             colors: colors,
@@ -606,8 +713,9 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                           ),
                         if (widget.onRetry != null && !_error)
                           _ResponseAction(
-                            label: strings.retry,
-                            icon: agent.icons.retry,
+                            label: _resolved(t, 'retry', strings.retry),
+                            glyph: (color) =>
+                                Icon(agent.icons.retry, size: 14, color: color),
                             active: false,
                             reduce: reduce,
                             colors: colors,
@@ -615,8 +723,21 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                           ),
                         if (_complete) ...[
                           _ResponseAction(
-                            label: strings.helpful,
-                            icon: agent.icons.thumbsUp,
+                            label: _resolved(t, 'helpful', strings.helpful),
+                            swapId:
+                                _currentFeedback ==
+                                    BeuiStreamingResponseFeedback.up
+                                ? 'up-on'
+                                : 'up',
+                            glyph: (color) => _ratingGlyph(
+                              icon: agent.icons.thumbsUp,
+                              lucide: LucideIcons.thumbs_up,
+                              paths: _thumbsUpPaths,
+                              filled:
+                                  feedbackNow ==
+                                  BeuiStreamingResponseFeedback.up,
+                              color: color,
+                            ),
                             active:
                                 _currentFeedback ==
                                 BeuiStreamingResponseFeedback.up,
@@ -627,8 +748,25 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                                 _setFeedback(BeuiStreamingResponseFeedback.up),
                           ),
                           _ResponseAction(
-                            label: strings.notHelpful,
-                            icon: agent.icons.thumbsDown,
+                            label: _resolved(
+                              t,
+                              'notHelpful',
+                              strings.notHelpful,
+                            ),
+                            swapId:
+                                _currentFeedback ==
+                                    BeuiStreamingResponseFeedback.down
+                                ? 'down-on'
+                                : 'down',
+                            glyph: (color) => _ratingGlyph(
+                              icon: agent.icons.thumbsDown,
+                              lucide: LucideIcons.thumbs_down,
+                              paths: _thumbsDownPaths,
+                              filled:
+                                  feedbackNow ==
+                                  BeuiStreamingResponseFeedback.down,
+                              color: color,
+                            ),
                             active:
                                 _currentFeedback ==
                                 BeuiStreamingResponseFeedback.down,
@@ -641,20 +779,31 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                           ),
                         ],
                         if (_hasSources)
-                          Padding(
-                            // Ml-1 is a *logical* start margin.
-                            padding: const EdgeInsetsDirectional.only(start: 4),
-                            child: _SourcesToggle(
-                              open: _currentSourcesOpen,
-                              count: widget.sources.length,
-                              sources: widget.sources,
-                              hovered: _sourcesHovered,
-                              reduce: reduce,
-                              colors: colors,
-                              onHover: (h) =>
-                                  setState(() => _sourcesHovered = h),
-                              onTap: () =>
-                                  _setSourcesOpen(!_currentSourcesOpen),
+                          // Flexible, so a long count wraps or shrinks at large
+                          // text rather than pushing the row past its edge.
+                          Flexible(
+                            child: Padding(
+                              // Ml-1 is a *logical* start margin.
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 4,
+                              ),
+                              child: _SourcesToggle(
+                                open: _currentSourcesOpen,
+                                label: _sourcesCount(
+                                  t,
+                                  strings,
+                                  widget.sources.length,
+                                ),
+                                count: widget.sources.length,
+                                sources: widget.sources,
+                                hovered: _sourcesHovered,
+                                reduce: reduce,
+                                colors: colors,
+                                onHover: (h) =>
+                                    setState(() => _sourcesHovered = h),
+                                onTap: () =>
+                                    _setSourcesOpen(!_currentSourcesOpen),
+                              ),
                             ),
                           ),
                       ],
@@ -670,11 +819,14 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                       child: Padding(
                         padding: const EdgeInsets.only(top: 8), // mt-2
                         child: DecoratedBox(
+                          // Upstream's `rounded-2xl border border-border`: an
+                          // outlined list, not a muted fill.
                           decoration: BoxDecoration(
-                            color: colors.muted, // bg-muted
-                            borderRadius: BorderRadius.circular(
-                              12,
-                            ), // rounded-xl
+                            borderRadius: agent.shapes.card, // rounded-2xl
+                            border: Border.all(
+                              color: colors.border,
+                              width: agent.structure.borderWidth,
+                            ),
                           ),
                           child: Padding(
                             padding: const EdgeInsets.all(8), // p-2
@@ -893,17 +1045,25 @@ class _NoticeActionState extends State<_NoticeAction> {
 class _ResponseAction extends StatefulWidget {
   const _ResponseAction({
     required this.label,
-    required this.icon,
+    required this.glyph,
     required this.active,
     required this.reduce,
     required this.colors,
     required this.onTap,
+    this.swapId = 'glyph',
     this.toggleable = false,
     this.announce = false,
   });
 
   final String label;
-  final IconData icon;
+
+  /// Builds the icon in the given colour. The icon swap keys on [swapId].
+  final Widget Function(Color color) glyph;
+
+  /// Changes whenever the icon should change, so it swaps (copy → copied,
+  /// thumb → filled thumb).
+  final String swapId;
+
   final bool active;
   final bool toggleable;
   final bool reduce;
@@ -927,11 +1087,14 @@ class _ResponseActionState extends State<_ResponseAction> {
 
   @override
   Widget build(BuildContext context) {
-    // The source's whileTap is 0.9; on one screen the library ranged
-    // 0.9–0.99. 0.97 is this port's single press scale.
-    final pressTarget = (_pressed && !widget.reduce) ? 0.97 : 1.0;
+    // Upstream's whileTap is 0.95 for these actions.
+    final pressTarget = (_pressed && !widget.reduce) ? 0.95 : 1.0;
     final lit = widget.active || _hovered;
-    final bg = lit ? widget.colors.muted : Colors.transparent;
+    // A foreground tint, not `muted`: muted is the bubble colour, so a muted
+    // hover would vanish inside a soft bubble.
+    final bg = lit
+        ? widget.colors.foreground.withValues(alpha: 0.06)
+        : Colors.transparent;
     final iconColor = lit
         ? widget.colors.foreground
         : widget.colors.mutedForeground;
@@ -948,11 +1111,14 @@ class _ResponseActionState extends State<_ResponseAction> {
         label: widget.label,
         liveRegion: widget.announce,
         toggled: widget.toggleable ? widget.active : null,
-        child: Tooltip(
-          message: widget.label,
-          // The Semantics label above is the accessible name; a Tooltip
-          // that also contributes semantics makes a reader say it twice.
-          excludeFromSemantics: true,
+        // The Semantics label above is the accessible name; the tooltip only
+        // shows the same words to a pointer.
+        child: BeuiTooltip(
+          // The button above is already named; the tooltip's text would be a
+          // second node with the same words.
+          content: ExcludeSemantics(child: Text(widget.label)),
+          // Names the trigger for assistive technology; the overlay copy is excluded.
+          semanticLabel: widget.label,
           child: FocusableActionDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -996,9 +1162,13 @@ class _ResponseActionState extends State<_ResponseAction> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: bg,
-                        borderRadius: BorderRadius.circular(6), // rounded-md
+                        // rounded-full: a round chip, not a rounded square.
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                      child: Icon(widget.icon, size: 14, color: iconColor),
+                      child: BeuiIconSwap(
+                        id: widget.swapId,
+                        child: widget.glyph(iconColor),
+                      ),
                     ),
                   ),
                 ),
@@ -1018,6 +1188,7 @@ class _ResponseActionState extends State<_ResponseAction> {
 class _SourcesToggle extends StatefulWidget {
   const _SourcesToggle({
     required this.open,
+    required this.label,
     required this.count,
     required this.sources,
     required this.hovered,
@@ -1028,6 +1199,9 @@ class _SourcesToggle extends StatefulWidget {
   });
 
   final bool open;
+
+  /// "1 source" / "3 sources", already translated.
+  final String label;
   final int count;
   final List<BeuiCitationItem> sources;
   final bool hovered;
@@ -1048,7 +1222,7 @@ class _SourcesToggleState extends State<_SourcesToggle> {
     final colors = widget.colors;
     final agent = BeuiAgentTheme.of(context);
     final fg = widget.hovered ? colors.foreground : colors.mutedForeground;
-    final label = agent.strings.showSources(widget.count);
+    final label = widget.label;
 
     // Outermost, so the slop is reachable — see _ResponseAction.
     return BeuiMinHitTarget(
@@ -1098,13 +1272,15 @@ class _SourcesToggleState extends State<_SourcesToggle> {
                     children: [
                       BeuiCitationStack(citations: widget.sources),
                       const SizedBox(width: 8), // gap-2
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 12, // text-xs
-                          letterSpacing: 0, // tracking-normal
-                          color: fg,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                      Flexible(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12, // text-xs
+                            letterSpacing: 0, // tracking-normal
+                            color: fg,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),

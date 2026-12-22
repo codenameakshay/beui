@@ -116,7 +116,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.text('Approved')).style!.height, 20 / 14);
     expect(tester.getSize(find.text('Approved')).height, 16);
-    expect(tester.getSize(find.byType(BeuiApprovalCard)).height, 78);
+    // 80, not 78: the card is now upstream's ClipResizeFrame, whose `p-px`
+    // border adds 1px at the top and at the bottom.
+    expect(tester.getSize(find.byType(BeuiApprovalCard)).height, 80);
   });
 
   testWidgets('approval counter uses source line height and muted alpha', (

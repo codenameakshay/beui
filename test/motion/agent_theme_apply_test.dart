@@ -1,5 +1,6 @@
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
@@ -86,13 +87,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final boxes = tester.widgetList<DecoratedBox>(find.byType(DecoratedBox));
+    // The card now sits on the background (upstream's ClipResizeFrame
+    // surface), so the custom colour that reaches it is the foreground that
+    // paints its title.
     expect(
-      boxes.any((b) {
-        final d = b.decoration;
-        return d is BoxDecoration && d.color == const Color(0xFFCCFFCC);
-      }),
-      isTrue,
+      tester
+          .renderObject<RenderParagraph>(find.text('Approve transfer?'))
+          .text
+          .style
+          ?.color,
+      const Color(0xFF113311),
     );
   });
 

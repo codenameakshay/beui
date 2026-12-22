@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_status_colors.dart';
 import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
@@ -9,10 +11,41 @@ import '../tokens/motion.dart';
 import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
 import '_hit_target.dart';
+import '_icon_swap.dart';
 import 'button/base.dart';
 import 'code_block.dart' show BeuiCodeLanguage;
 import 'tool_result.dart' show BeuiToolResultOutput;
+
+/// English strings for [BeuiToolApproval]. Override per instance with `labels`.
+///
+/// Namespace `toolApproval`, the same keys as the source's
+/// `toolApprovalMessages`. Order: per-instance `labels`, the app's provider,
+/// the themed [BeuiAgentStrings], then these English defaults.
+const Map<String, String> beuiToolApprovalMessages = {
+  'title': 'Allow this tool to run?',
+  'viewDetails': 'View details',
+  'allowOnce': 'Allow once',
+  'alwaysAllow': 'Always allow',
+  'deny': 'Deny',
+  'pending': 'Approval required',
+  'approving': 'Approving',
+  'approved': 'Approved',
+  'denied': 'Denied',
+  'running': 'Running',
+  'complete': 'Completed',
+  'error': 'Failed',
+};
+
+/// A translated string. A key the caller or the app overrides wins; otherwise
+/// the themed [BeuiAgentStrings] value is used, so a theme keeps working.
+String _resolved(BeuiTranslator t, String key, String themed) {
+  final overridden =
+      (t.labels?.containsKey(key) ?? false) ||
+      (t.provided?.containsKey(key) ?? false);
+  return overridden ? t(key) : themed;
+}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -319,6 +352,7 @@ class BeuiToolApproval extends StatefulWidget {
     this.alwaysAllowedLabel,
     this.expiredLabel,
     this.timedOutLabel,
+    this.labels,
     super.key,
   }) : assert(
          tool == null || toolWidget == null,
@@ -451,6 +485,11 @@ class BeuiToolApproval extends StatefulWidget {
   /// [BeuiAgentStrings.statusTimedOut] for this card.
   final String? timedOutLabel;
 
+  /// Per-instance strings, keyed as [beuiToolApprovalMessages]. They win over
+  /// the app's provider and the themed [BeuiAgentStrings]. A dedicated
+  /// parameter above (for example [allowOnceLabel]) still wins over this map.
+  final Map<String, String>? labels;
+
   @override
   State<BeuiToolApproval> createState() => _BeuiToolApprovalState();
 }
@@ -460,8 +499,6 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
   late bool _internalOpen;
   late BeuiToolApprovalStatus _previousStatus;
   late final AnimationController _spin;
-
-  bool _detailsHovered = false;
 
   bool get _busy =>
       widget.status == BeuiToolApprovalStatus.approving ||
@@ -489,11 +526,20 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
   void didUpdateWidget(covariant BeuiToolApproval oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Leaving pending collapses details (source useEffect on status).
+    // Leaving pending folds the details: the decision is made, so the
+    // evidence goes away (source `useStatusOpen`). The fold happens in this
+    // render; telling the consumer waits for the commit, and only when the
+    // panel really was open.
     if (widget.status != _previousStatus) {
       if (_previousStatus == BeuiToolApprovalStatus.pending &&
           widget.status != BeuiToolApprovalStatus.pending) {
-        _setOpen(false);
+        final wasOpen = oldWidget.open ?? _internalOpen;
+        if (widget.open == null) _internalOpen = false;
+        if (wasOpen) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onOpenChange?.call(false);
+          });
+        }
       }
       _previousStatus = widget.status;
     }
@@ -527,10 +573,13 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
 
   void _toggleDetails() => _setOpen(!_currentOpen);
 
-  String _statusCopy(BeuiAgentStrings strings) {
+  /// The badge copy for the current status. The status keys come from the
+  /// messages map; the grant-, expiry- and timeout-specific copy stays on its
+  /// own parameters and [BeuiAgentStrings].
+  String _statusCopy(BeuiTranslator t, BeuiAgentStrings strings) {
     switch (widget.status) {
       case BeuiToolApprovalStatus.approving:
-        return strings.statusApproving;
+        return _resolved(t, 'approving', strings.statusApproving);
       case BeuiToolApprovalStatus.approved:
       case BeuiToolApprovalStatus.complete:
         // Say *which* grant was used, so a standing permission is never
@@ -539,20 +588,20 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
           return widget.alwaysAllowedLabel ?? strings.statusAlwaysAllowed;
         }
         return widget.status == BeuiToolApprovalStatus.approved
-            ? strings.statusApproved
-            : strings.statusCompleted;
+            ? _resolved(t, 'approved', strings.statusApproved)
+            : _resolved(t, 'complete', strings.statusCompleted);
       case BeuiToolApprovalStatus.denied:
-        return strings.statusDenied;
+        return _resolved(t, 'denied', strings.statusDenied);
       case BeuiToolApprovalStatus.running:
-        return strings.statusRunning;
+        return _resolved(t, 'running', strings.statusRunning);
       case BeuiToolApprovalStatus.error:
-        return strings.statusFailed;
+        return _resolved(t, 'error', strings.statusFailed);
       case BeuiToolApprovalStatus.expired:
         return widget.expiredLabel ?? strings.statusExpired;
       case BeuiToolApprovalStatus.timedOut:
         return widget.timedOutLabel ?? strings.statusTimedOut;
       case BeuiToolApprovalStatus.pending:
-        return strings.statusApprovalRequired;
+        return _resolved(t, 'pending', strings.statusApprovalRequired);
     }
   }
 
@@ -564,6 +613,13 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
     final strings = agent.strings;
     final statusColors = agent.statusColorsFor(theme.brightness);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(
+      context,
+      'toolApproval',
+      beuiToolApprovalMessages,
+      widget.labels,
+    );
+    final statusCopy = _statusCopy(t, strings);
 
     final destructive = widget.severity == BeuiToolApprovalSeverity.destructive;
     final elevated = widget.severity == BeuiToolApprovalSeverity.elevated;
@@ -592,7 +648,8 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
         : null;
 
     final titleWidget =
-        widget.titleWidget ?? Text(widget.title ?? strings.toolApprovalTitle);
+        widget.titleWidget ??
+        Text(widget.title ?? _resolved(t, 'title', strings.toolApprovalTitle));
     final toolWidget = widget.toolWidget;
     final descriptionWidget = widget.descriptionWidget;
 
@@ -602,7 +659,8 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
         style: agent.typography.assistantBody,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.muted.withValues(alpha: 0.20),
+            // Background, not a muted fill: the card sits on the page.
+            color: colors.background,
             borderRadius: agent.shapes.card, // rounded-2xl
             border: Border.all(
               color:
@@ -638,60 +696,74 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      // The tool identity leads. It is
-                                      // the answer to "what am I allowing?",
-                                      // so it is the first and most legible
-                                      // line, not muted metadata underneath.
-                                      DefaultTextStyle.merge(
-                                        style: agent.typography.mono.copyWith(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500,
-                                          color: colors.foreground,
+                            // The line's width is what the badge is capped by.
+                            LayoutBuilder(
+                              builder: (context, lineBox) => Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        // The tool identity leads. It is
+                                        // the answer to "what am I allowing?",
+                                        // so it is the first and most legible
+                                        // line, not muted metadata underneath.
+                                        DefaultTextStyle.merge(
+                                          style: agent.typography.mono.copyWith(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500,
+                                            color: colors.foreground,
+                                          ),
+                                          child:
+                                              toolWidget ??
+                                              Text(
+                                                widget.tool ?? '',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
                                         ),
-                                        child:
-                                            toolWidget ??
-                                            Text(
-                                              widget.tool ?? '',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      DefaultTextStyle.merge(
-                                        style: agent.typography.title.copyWith(
-                                          color: colors.mutedForeground,
+                                        const SizedBox(height: 2),
+                                        DefaultTextStyle.merge(
+                                          style: agent.typography.title
+                                              .copyWith(
+                                                color: colors.mutedForeground,
+                                              ),
+                                          child: titleWidget,
                                         ),
-                                        child: titleWidget,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                SizedBox(width: agent.layout.rowGap + 4),
-                                // The badge is the live region, and it is
-                                // live for every non-pending state — the old
-                                // code gated it on `busy`, i.e. switched it off
-                                // exactly when "Denied" / "Failed" arrived.
-                                Semantics(
-                                  container: true,
-                                  liveRegion: !_pending,
-                                  label: _statusCopy(strings),
-                                  child: ExcludeSemantics(
-                                    child: _StatusBadge(
-                                      label: _statusCopy(strings),
-                                      palette: badge,
-                                      agent: agent,
+                                      ],
                                     ),
                                   ),
-                                ),
-                              ],
+                                  SizedBox(width: agent.layout.rowGap + 4),
+                                  // The badge is the live region, and it is
+                                  // live for every non-pending state — the old
+                                  // code gated it on `busy`, i.e. switched it off
+                                  // exactly when "Denied" / "Failed" arrived.
+                                  // Capped at half the line, so at large text the
+                                  // label wraps inside the badge rather than
+                                  // pushing the row past its edge.
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: lineBox.maxWidth * 0.5,
+                                    ),
+                                    child: Semantics(
+                                      container: true,
+                                      liveRegion: !_pending,
+                                      label: statusCopy,
+                                      child: ExcludeSemantics(
+                                        child: _StatusBadge(
+                                          label: statusCopy,
+                                          status: widget.status,
+                                          reduce: reduce,
+                                          palette: badge,
+                                          agent: agent,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             if (widget.description != null ||
                                 descriptionWidget != null) ...[
@@ -710,15 +782,16 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
                               // A real control, not a caption-styled row.
                               _DetailsToggle(
                                 open: _currentOpen,
-                                hovered: _detailsHovered,
                                 reduce: reduce,
                                 colors: colors,
                                 agent: agent,
                                 label:
                                     widget.viewDetailsLabel ??
-                                    strings.viewDetails,
-                                onHover: (h) =>
-                                    setState(() => _detailsHovered = h),
+                                    _resolved(
+                                      t,
+                                      'viewDetails',
+                                      strings.viewDetails,
+                                    ),
                                 onTap: _toggleDetails,
                               ),
                             ],
@@ -803,6 +876,8 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
                           colors: colors,
                           agent: agent,
                           strings: strings,
+                          translator: t,
+                          reduce: reduce,
                           statusColors: statusColors,
                           destructive: destructive,
                         ),
@@ -830,10 +905,27 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
     required BeuiColors colors,
     required BeuiAgentTheme agent,
     required BeuiAgentStrings strings,
+    required BeuiTranslator translator,
+    required bool reduce,
     required BeuiAgentStatusColors statusColors,
     required bool destructive,
   }) {
-    final radius = agent.shapes.control;
+    final pill = agent.shapes.pill;
+
+    // A 44px touch target over the 32px pill.
+    //
+    // The `SizedBox` is load-bearing, not decoration. `BeuiMinHitTarget`
+    // widens hit testing by accepting out-of-bounds points, but a parent
+    // only ever dispatches points inside *its own* box — so in a `Wrap`
+    // sized exactly to its 32px children the slop was unreachable and the
+    // wrapper did nothing at all. Giving the row real height is what makes
+    // the extra 12px actually touchable; the pill still paints at 32.
+    Widget frame(Widget action) => SizedBox(
+      height: 44,
+      // `widthFactor: 1` shrink-wraps horizontally. Without it the Center
+      // expands to the Wrap's full width and the row reads as centred.
+      child: Center(widthFactor: 1, child: BeuiMinHitTarget(child: action)),
+    );
 
     Widget button({
       required String label,
@@ -841,61 +933,87 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
       required VoidCallback? onPressed,
       Color? textColor,
     }) {
-      // A 44px touch target over the 32px pill.
-      //
-      // The `SizedBox` is load-bearing, not decoration. `BeuiMinHitTarget`
-      // widens hit testing by accepting out-of-bounds points, but a parent
-      // only ever dispatches points inside *its own* box — so in a `Wrap`
-      // sized exactly to its 32px children the slop was unreachable and the
-      // wrapper did nothing at all. Giving the row real height is what makes
-      // the extra 12px actually touchable; the pill still paints at 32.
-      return SizedBox(
-        height: 44,
-        // `widthFactor: 1` shrink-wraps horizontally. Without it the Center
-        // expands to the Wrap's full width and the row reads as centred.
-        child: Center(
-          widthFactor: 1,
-          child: BeuiMinHitTarget(
-            child: BeuiButton(
-              variant: variant,
-              size: BeuiButtonSize.sm,
-              pressScale: beuiAgentPressScale,
-              borderRadius: radius,
-              // Belt-and-braces: a null handler is a disabled button, which
-              // BeuiButton renders dimmed and refuses to activate.
-              onPressed: onPressed,
-              child: Text(
-                label,
-                style: textColor == null ? null : TextStyle(color: textColor),
-              ),
-            ),
+      return frame(
+        BeuiButton(
+          variant: variant,
+          size: BeuiButtonSize.sm,
+          pressScale: beuiAgentPressScale,
+          borderRadius: pill,
+          // Belt-and-braces: a null handler is a disabled button, which
+          // BeuiButton renders dimmed and refuses to activate.
+          onPressed: onPressed,
+          child: Text(
+            label,
+            style: textColor == null ? null : TextStyle(color: textColor),
           ),
         ),
       );
     }
 
+    // The non-destructive actions are upstream's pills, drawn exactly: an
+    // outlined "Always allow" and a muted "Deny" that tints on hover.
+    Widget pillAction({
+      required String label,
+      required VoidCallback? onPressed,
+      required Color background,
+      required Color foreground,
+      required Color hoverBackground,
+      Color? border,
+      Color? hoverForeground,
+    }) {
+      return frame(
+        _PillAction(
+          label: label,
+          onPressed: onPressed,
+          background: background,
+          foreground: foreground,
+          hoverBackground: hoverBackground,
+          hoverForeground: hoverForeground,
+          border: border,
+          reduce: reduce,
+        ),
+      );
+    }
+
     final allowOnce = button(
-      label: widget.allowOnceLabel ?? strings.allowOnce,
+      label:
+          widget.allowOnceLabel ??
+          _resolved(translator, 'allowOnce', strings.allowOnce),
       variant: destructive
           ? BeuiButtonVariant.outline
           : BeuiButtonVariant.primary,
       onPressed: widget.onApprove,
     );
 
-    final deny = button(
-      label: widget.denyLabel ?? strings.deny,
-      // Never ghost. On the destructive tier the safe exit is the solid lead.
-      variant: destructive
-          ? BeuiButtonVariant.primary
-          : BeuiButtonVariant.outline,
-      onPressed: widget.onDeny,
-    );
+    final deny = destructive
+        // On the destructive tier the safe exit is the solid lead.
+        ? button(
+            label:
+                widget.denyLabel ?? _resolved(translator, 'deny', strings.deny),
+            variant: BeuiButtonVariant.primary,
+            onPressed: widget.onDeny,
+          )
+        : pillAction(
+            label:
+                widget.denyLabel ?? _resolved(translator, 'deny', strings.deny),
+            onPressed: widget.onDeny,
+            background: Colors.transparent,
+            foreground: colors.mutedForeground,
+            // bg-foreground/[0.06] and text-foreground on hover.
+            hoverBackground: colors.foreground.withValues(alpha: 0.06),
+            hoverForeground: colors.foreground,
+          );
 
     final alwaysAllow = _showAlwaysAllow
-        ? button(
-            label: widget.alwaysAllowLabel ?? strings.alwaysAllow,
-            variant: BeuiButtonVariant.outline,
+        ? pillAction(
+            label:
+                widget.alwaysAllowLabel ??
+                _resolved(translator, 'alwaysAllow', strings.alwaysAllow),
             onPressed: widget.onAlwaysAllow,
+            background: colors.background,
+            foreground: colors.foreground,
+            hoverBackground: colors.foreground.withValues(alpha: 0.06),
+            border: colors.border.withValues(alpha: colors.border.a * 0.60),
           )
         : null;
 
@@ -970,31 +1088,47 @@ class _LeadingGlyph extends StatelessWidget {
         ? RotationTransition(turns: spin, child: icon)
         : icon;
 
+    // The icon tells the story of the request, so each change morphs: shield,
+    // then spinner, then check or cross. Keyed as upstream keys it.
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: colors.background,
-          borderRadius: agent.shapes.nested, // rounded-xl
+          // A round tile (rounded-full), not a rounded square.
+          borderRadius: agent.shapes.pill,
           border: Border.all(
             color: colors.border.withValues(alpha: colors.border.a * 0.60),
             width: agent.structure.borderWidth,
           ),
         ),
-        child: SizedBox(width: 32, height: 32, child: Center(child: glyph)),
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: Center(
+            child: BeuiIconSwap(id: busy ? 'busy' : status.name, child: glyph),
+          ),
+        ),
       ),
     );
   }
 }
 
+/// The status badge. Its label rolls as the status moves on: the old label
+/// lifts out and the new one settles in (source `AnimatePresence` on the
+/// status key, 0.18s ease-out, 6px travel; reduced motion keeps the fade).
 class _StatusBadge extends StatelessWidget {
   const _StatusBadge({
     required this.label,
+    required this.status,
+    required this.reduce,
     required this.palette,
     required this.agent,
   });
 
   final String label;
+  final BeuiToolApprovalStatus status;
+  final bool reduce;
   final BeuiAgentStatusPalette palette;
   final BeuiAgentTheme agent;
 
@@ -1011,10 +1145,126 @@ class _StatusBadge extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: Text(
-          label,
+        child: _RollLabel(
+          value: status,
+          text: label,
+          reduce: reduce,
           style: agent.typography.status.copyWith(color: palette.foreground),
         ),
+      ),
+    );
+  }
+}
+
+/// Text that rolls to a new value: the old text lifts and fades out while the
+/// new text rises in from below, both at once.
+class _RollLabel extends StatefulWidget {
+  const _RollLabel({
+    required this.value,
+    required this.text,
+    required this.reduce,
+    required this.style,
+  });
+
+  /// Identity of the shown text; a change rolls.
+  final BeuiToolApprovalStatus value;
+  final String text;
+  final bool reduce;
+  final TextStyle style;
+
+  @override
+  State<_RollLabel> createState() => _RollLabelState();
+}
+
+class _RollLabelState extends State<_RollLabel>
+    with SingleTickerProviderStateMixin {
+  static const _travel = 6.0;
+  static const _rollDuration = Duration(milliseconds: 180);
+  static const _rollReduced = Duration(milliseconds: 120);
+
+  late final AnimationController _roll;
+  late BeuiToolApprovalStatus _shownValue;
+  late String _shownText;
+
+  // The label that is leaving, painted over the new one until the roll ends.
+  String? _leavingText;
+
+  @override
+  void initState() {
+    super.initState();
+    _shownValue = widget.value;
+    _shownText = widget.text;
+    _roll = AnimationController(vsync: this, duration: _rollDuration, value: 1)
+      ..addStatusListener(_onDone);
+  }
+
+  void _onDone(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted) {
+      setState(() => _leavingText = null);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_RollLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value == _shownValue && widget.text == _shownText) return;
+    final changed = widget.value != _shownValue;
+    // Only a change of status rolls; new text under the same status just
+    // replaces the old text.
+    _leavingText = changed ? _shownText : null;
+    _shownValue = widget.value;
+    _shownText = widget.text;
+    if (!changed) return;
+    _roll
+      ..duration = widget.reduce ? _rollReduced : _rollDuration
+      ..forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _roll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _roll,
+        builder: (context, _) {
+          final entering = beuiEaseOut.transform(_roll.value);
+          final leaving = _leavingText;
+          // Once the roll has settled there is nothing to fade or move, so no
+          // Opacity layer is left in the tree.
+          if (leaving == null && entering >= 1) {
+            return Text(_shownText, style: widget.style);
+          }
+          final rise = widget.reduce ? 0.0 : _travel * (1 - entering);
+          final fall = widget.reduce ? 0.0 : -_travel * entering;
+          return Stack(
+            children: [
+              if (leaving != null)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: Opacity(
+                    opacity: (1 - entering).clamp(0.0, 1.0),
+                    child: Transform.translate(
+                      offset: Offset(0, fall),
+                      child: Text(leaving, style: widget.style),
+                    ),
+                  ),
+                ),
+              Opacity(
+                opacity: entering.clamp(0.0, 1.0),
+                child: Transform.translate(
+                  offset: Offset(0, rise),
+                  child: Text(_shownText, style: widget.style),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1030,49 +1280,190 @@ class _StatusBadge extends StatelessWidget {
 class _DetailsToggle extends StatelessWidget {
   const _DetailsToggle({
     required this.open,
-    required this.hovered,
     required this.reduce,
     required this.colors,
     required this.agent,
     required this.label,
-    required this.onHover,
     required this.onTap,
   });
 
   final bool open;
-  final bool hovered;
   final bool reduce;
   final BeuiColors colors;
   final BeuiAgentTheme agent;
   final String label;
-  final ValueChanged<bool> onHover;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final rotated = BeuiDisclosureChevron(
       open: open,
-      color: colors.foreground,
+      color: colors.mutedForeground,
       reduce: reduce,
     );
 
+    // Upstream's "View details" is a muted text control, not a boxed button:
+    // no fill and no border at rest, foreground on hover, and no press scale.
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: Semantics(
         expanded: open,
-        child: MouseRegion(
-          onEnter: (_) => onHover(true),
-          onExit: (_) => onHover(false),
-          child: BeuiMinHitTarget(
-            child: BeuiButton(
-              variant: BeuiButtonVariant.outline,
-              size: BeuiButtonSize.sm,
-              pressScale: beuiAgentPressScale,
-              borderRadius: agent.shapes.control,
-              onPressed: onTap,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [Text(label), const SizedBox(width: 4), rotated],
+        child: _PillAction(
+          label: label,
+          onPressed: onTap,
+          background: Colors.transparent,
+          foreground: colors.mutedForeground,
+          hoverBackground: Colors.transparent,
+          hoverForeground: colors.foreground,
+          pressScale: null,
+          reduce: reduce,
+          padding: EdgeInsets.zero,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Flexible, so a long label at large text wraps rather than
+              // pushing the chevron past the row.
+              Flexible(child: Text(label)),
+              const SizedBox(width: 4),
+              rotated,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A rounded-full text control that follows upstream's classes: a fill that
+/// can change on hover, an optional border, a foreground that changes on hover,
+/// a 0.97 press scale (or none), and a ring on keyboard focus.
+///
+/// Enter and Space activate it. Its semantics name the button by [label] and
+/// describe it as disabled when [onPressed] is null, which also dims it
+/// without an [Opacity] layer.
+class _PillAction extends StatefulWidget {
+  const _PillAction({
+    required this.label,
+    required this.onPressed,
+    required this.background,
+    required this.foreground,
+    required this.hoverBackground,
+    required this.reduce,
+    this.child,
+    this.border,
+    this.hoverForeground,
+    this.pressScale = beuiAgentPressScale,
+    this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+  });
+
+  /// The accessible name, and the text when [child] is null.
+  final String label;
+
+  /// Custom content in place of the label text.
+  final Widget? child;
+
+  final VoidCallback? onPressed;
+  final Color background;
+  final Color foreground;
+  final Color hoverBackground;
+  final Color? hoverForeground;
+  final Color? border;
+
+  /// Press scale, or null for none.
+  final double? pressScale;
+  final bool reduce;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  State<_PillAction> createState() => _PillActionState();
+}
+
+class _PillActionState extends State<_PillAction> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  void _press(bool value) {
+    if (_pressed != value && mounted) setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final agent = BeuiAgentTheme.of(context);
+    final enabled = widget.onPressed != null;
+    final lit = enabled && _hovered;
+    final pill = agent.shapes.pill;
+    // A disabled control keeps its colours at half strength, so there is no
+    // Opacity layer to hold after the state changes.
+    Color dimmed(Color c) => enabled ? c : c.withValues(alpha: c.a * 0.5);
+    final fill = lit ? widget.hoverBackground : widget.background;
+    final ink = lit && widget.hoverForeground != null
+        ? widget.hoverForeground!
+        : widget.foreground;
+    final scale =
+        (widget.pressScale != null && _pressed && enabled && !widget.reduce)
+        ? widget.pressScale!
+        : 1.0;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.label,
+      onTap: widget.onPressed,
+      excludeSemantics: true,
+      child: FocusableActionDetector(
+        enabled: enabled,
+        mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        onShowHoverHighlight: (v) => setState(() => _hovered = v),
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed?.call();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _press(true),
+          onTapUp: (_) => _press(false),
+          onTapCancel: () => _press(false),
+          onTap: widget.onPressed,
+          child: BeuiFocusRing(
+            focused: _focused,
+            borderRadius: pill,
+            child: SingleMotionBuilder(
+              value: scale,
+              motion: motionFor(context, beuiSpringPress, isMovement: true),
+              builder: (context, s, child) =>
+                  Transform.scale(scale: s, child: child),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: dimmed(fill),
+                  borderRadius: pill,
+                  border: widget.border == null
+                      ? null
+                      : Border.all(
+                          color: dimmed(widget.border!),
+                          width: agent.structure.borderWidth,
+                        ),
+                ),
+                child: Padding(
+                  padding: widget.padding,
+                  child: DefaultTextStyle.merge(
+                    style: agent.typography.status.copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: dimmed(ink),
+                    ),
+                    child: widget.child ?? Text(widget.label),
+                  ),
+                ),
               ),
             ),
           ),

@@ -336,6 +336,9 @@ void main() {
       expect(find.byIcon(LucideIcons.check), findsOneWidget);
 
       await tester.pump(const Duration(milliseconds: 1700));
+      // The outgoing check is removed on the frame after its exit ends, so let
+      // the swap settle before counting the copy icon.
+      await tester.pumpAndSettle();
       expect(find.byIcon(LucideIcons.copy), findsOneWidget);
 
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

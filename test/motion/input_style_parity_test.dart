@@ -138,8 +138,10 @@ void main() {
     expect(editable.text!.style!.fontSize, 14);
     expect(editable.preferredLineHeight, 20);
     expect(field.height, 40);
-    expect(text.left - field.left, 12);
-    expect(field.right - text.right, 12);
+    // Upstream's field is `rounded-full border` with an `input: px-4`, so the
+    // text sits 16px in from the inside of the 1px border: 17px from the edge.
+    expect(text.left - field.left, 17);
+    expect(field.right - text.right, 17);
     expect(text.center.dy, field.center.dy);
 
     final hint = tester.renderObject<RenderParagraph>(
@@ -177,7 +179,9 @@ void main() {
 
         final next = find.descendant(
           of: find.byWidgetPredicate(
-            (widget) => widget is Tooltip && widget.message == 'Next question',
+            (widget) =>
+                widget is BeuiTooltip &&
+                widget.semanticLabel == 'Next question',
           ),
           matching: find.byType(DecoratedBox),
         );
