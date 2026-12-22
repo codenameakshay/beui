@@ -17,6 +17,9 @@ const _likeMessages = <String, String>{'like': 'Like'};
 /// Tailwind v4 `rose-500` (oklch 64.5% 0.246 16.439) as sRGB.
 const _rose500 = Color(0xFFF43F5E);
 
+/// The burst ring: rose-500 at 70%, as the source's `border-rose-500/70`.
+const _roseRing = Color(0xB3F43F5E);
+
 const _bloomMotion = CurvedMotion(Duration(milliseconds: 320), beuiEaseOut);
 const _drainMotion = CurvedMotion(Duration(milliseconds: 180), beuiEaseOut);
 
@@ -143,7 +146,7 @@ class _BeuiLikeButtonState extends State<BeuiLikeButton> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.fromBorderSide(
-                    BorderSide(color: Color(0xB3F43F5E), width: 2),
+                    BorderSide(color: _roseRing, width: 2),
                   ),
                 ),
               ),
