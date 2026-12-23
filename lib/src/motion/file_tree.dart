@@ -7,7 +7,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
-import '_engine.dart' show NoMotion, SingleMotionBuilder;
+import '_engine.dart' show CurvedMotion, NoMotion, SingleMotionBuilder;
 import '_input_modality.dart';
 import 'shared_layout_bg.dart';
 
@@ -480,17 +480,34 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                 )
               : null,
           child: Stack(
+            alignment: AlignmentDirectional.centerStart,
+            clipBehavior: Clip.none,
             children: [
               if (row.depth > 0)
                 Positioned(
-                  left: 20 + (row.depth - 1) * widget.indent,
+                  // `20 + (depth - 1) * indent` from the row's edge, less the
+                  // row's own padding, which this stack sits inside.
+                  left: 8 - widget.indent,
                   top: 0,
                   bottom: 0,
-                  child: ColoredBox(
-                    color: colors.border.withValues(
-                      alpha: colors.border.a * 0.7,
+                  // Drawn from the top as the row arrives (`BRANCH_DRAW`).
+                  child: SingleMotionBuilder(
+                    value: 1,
+                    from: motion is NoMotion ? 1 : 0,
+                    motion: const CurvedMotion(
+                      Duration(milliseconds: 300),
+                      beuiEaseOut,
                     ),
-                    child: const SizedBox(width: 1),
+                    builder: (context, p, child) => Transform.scale(
+                      scaleY: p,
+                      alignment: Alignment.topCenter,
+                      child: ColoredBox(
+                        color: colors.border.withValues(
+                          alpha: colors.border.a * 0.7 * p.clamp(0.0, 1.0),
+                        ),
+                        child: const SizedBox(width: 1),
+                      ),
+                    ),
                   ),
                 ),
               Row(
@@ -531,19 +548,23 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                   SizedBox(
                     width: 16,
                     height: 16,
-                    child:
-                        row.icon ??
-                        Icon(
-                          row.isFolder
-                              ? (isOpen
-                                    ? LucideIcons.folder_open
-                                    : LucideIcons.folder)
-                              : LucideIcons.file,
-                          size: 16,
-                          color: emphasized || isOpen
-                              ? colors.foreground
-                              : colors.mutedForeground,
-                        ),
+                    child: IconTheme.merge(
+                      data: IconThemeData(
+                        size: 16,
+                        color: emphasized || isOpen
+                            ? colors.foreground
+                            : colors.mutedForeground,
+                      ),
+                      child:
+                          row.icon ??
+                          Icon(
+                            row.isFolder
+                                ? (isOpen
+                                      ? LucideIcons.folder_open
+                                      : LucideIcons.folder)
+                                : LucideIcons.file,
+                          ),
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(

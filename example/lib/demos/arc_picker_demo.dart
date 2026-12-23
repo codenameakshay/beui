@@ -41,42 +41,79 @@ class _ArcPickerDemoState extends State<_ArcPickerDemo> {
   BeuiArcPickerSide _side = BeuiArcPickerSide.right;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 4,
-        children: [
-          for (final side in BeuiArcPickerSide.values)
-            ChoiceChip(
-              label: Text(side.name),
-              selected: _side == side,
-              onSelected: (_) => setState(() => _side = side),
-            ),
-        ],
-      ),
-      const SizedBox(height: 24),
-      SizedBox(
-        width: double.infinity,
-        height: 420,
-        child: BeuiArcPicker(
-          options: _times,
-          value: _value,
-          onChanged: (value) => setState(() => _value = value),
-          semanticLabel: 'Time of day',
-          side: _side,
-          radius: 260,
-          visibleCount: 9,
-          itemHeight: 48,
+  Widget build(BuildContext context) {
+    final colors = BeuiColors.resolve(context);
+    final horizontal =
+        _side == BeuiArcPickerSide.top || _side == BeuiArcPickerSide.bottom;
+    return Center(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 576),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                container: true,
+                explicitChildNodes: true,
+                label: 'Curve side',
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final side in BeuiArcPickerSide.values)
+                      Semantics(
+                        toggled: _side == side,
+                        child: BeuiButton(
+                          size: BeuiButtonSize.sm,
+                          variant: _side == side
+                              ? BeuiButtonVariant.secondary
+                              : BeuiButtonVariant.ghost,
+                          onPressed: () => setState(() => _side = side),
+                          child: Text(
+                            side.name[0].toUpperCase() + side.name.substring(1),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 40),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 432),
+                child: Center(
+                  heightFactor: 1,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Center(
+                      heightFactor: 1,
+                      child: BeuiArcPicker(
+                        options: _times,
+                        value: _value,
+                        onChanged: (value) => setState(() => _value = value),
+                        semanticLabel: 'Time of day',
+                        side: _side,
+                        radius: 260,
+                        visibleCount: 9,
+                        itemHeight: 48,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 40),
+              Text(
+                'Drag ${horizontal ? 'horizontally' : 'vertically'}, scroll or use the arrow keys.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: colors.mutedForeground),
+              ),
+            ],
+          ),
         ),
       ),
-      const SizedBox(height: 12),
-      Text(
-        'Drag ${_side == BeuiArcPickerSide.top || _side == BeuiArcPickerSide.bottom ? 'horizontally' : 'vertically'}, scroll, or use arrow keys.',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: BeuiColors.resolve(context).mutedForeground),
-      ),
-    ],
-  );
+    );
+  }
 }

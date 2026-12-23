@@ -137,11 +137,13 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(SingleMotionBuilder), findsOneWidget);
+      final chevron = find.ancestor(
+        of: find.byIcon(LucideIcons.chevron_right),
+        matching: find.byType(SingleMotionBuilder),
+      );
+      expect(chevron, findsOneWidget);
       expect(
-        tester
-            .widget<SingleMotionBuilder>(find.byType(SingleMotionBuilder))
-            .motion,
+        tester.widget<SingleMotionBuilder>(chevron).motion,
         isA<SpringMotion>(),
       );
 
@@ -149,7 +151,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('child.txt'), findsOneWidget);
-      expect(find.byType(SingleMotionBuilder), findsOneWidget);
+      expect(chevron, findsOneWidget);
     });
 
     testWidgets('reduced motion snaps the folder chevron to expanded', (

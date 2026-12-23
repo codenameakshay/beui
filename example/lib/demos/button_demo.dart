@@ -90,7 +90,7 @@ class _ButtonDemoState extends State<_ButtonDemo> {
         // Section 2 — Button (base.tsx).
         if (widget.example == null || widget.example == 'base') ...[
           if (widget.example == null)
-            caption('Button — press scale, hover lift, variants and sizes'),
+            caption('Button — press scale, variants and sizes'),
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 12,

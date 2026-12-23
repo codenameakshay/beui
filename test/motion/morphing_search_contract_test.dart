@@ -1,5 +1,6 @@
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
@@ -54,7 +55,9 @@ void main() {
         _search(labels: const {'empty': 'Sin resultados.'}),
       );
       await _settle(tester);
-      await tester.tap(find.byType(OutlinedButton));
+      await tester.tap(
+        find.byKey(const ValueKey('beui-morphing-search-trigger')),
+      );
       await _settle(tester);
 
       await tester.enterText(find.byType(TextField), 'zzz');
@@ -75,5 +78,64 @@ void main() {
       expect(find.bySemanticsLabel('Buscar'), findsNothing);
       handle.dispose();
     });
+  });
+
+  testWidgets('the trigger opens and closes by keyboard, and the panel keeps '
+      'its size while the query narrows it', (tester) async {
+    await tester.pumpWidget(_search());
+    await _settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _settle(tester);
+    final panel = find.byKey(const ValueKey('beui-morphing-search-panel'));
+    final size = tester.getSize(panel);
+    await tester.enterText(find.byType(TextField), 'pric');
+    await _settle(tester);
+    expect(find.text('Documentation'), findsNothing);
+    expect(tester.getSize(panel), size);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(panel, findsNothing);
+    expect(
+      Focus.of(
+        tester.element(
+          find.byKey(const ValueKey('beui-morphing-search-trigger')),
+        ),
+      ).hasFocus,
+      isTrue,
+    );
+  });
+
+  testWidgets('Enter belongs to the input method while it composes', (
+    tester,
+  ) async {
+    final chosen = <String>[];
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiMorphingSearch(
+          items: _items,
+          defaultOpen: true,
+          onSelect: (item) => chosen.add(item.id),
+        ),
+      ),
+    );
+    await _settle(tester);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    field.controller!.value = const TextEditingValue(
+      text: 'pri',
+      selection: TextSelection.collapsed(offset: 3),
+      composing: TextRange(start: 0, end: 3),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _settle(tester);
+    expect(chosen, isEmpty);
+    field.controller!.value = const TextEditingValue(
+      text: 'pri',
+      selection: TextSelection.collapsed(offset: 3),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _settle(tester);
+    expect(chosen, ['pricing']);
   });
 }

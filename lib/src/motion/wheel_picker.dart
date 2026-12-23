@@ -230,7 +230,7 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
   }
 
   void _onModality() {
-    if (_focusVisible && mounted) setState(() {});
+    if (_focused && mounted) setState(() {});
   }
 
   @override

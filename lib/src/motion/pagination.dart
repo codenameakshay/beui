@@ -7,8 +7,9 @@ import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
-import '_focus_ring.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_input_modality.dart';
 
 /// English defaults for [BeuiPagination]. Every key is used.
 ///
@@ -429,13 +430,27 @@ class _PaginationControl extends StatefulWidget {
 
 class _PaginationControlState extends State<_PaginationControl> {
   final FocusNode _focusNode = FocusNode();
-  bool _focusVisible = false;
   bool _focused = false;
   bool _pressed = false;
   bool _hovered = false;
 
+  bool get _focusVisible => _focused && BeuiInputModality.keyboard.value;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _focusNode.dispose();
     super.dispose();
   }
@@ -465,9 +480,6 @@ class _PaginationControlState extends State<_PaginationControl> {
           focusNode: _focusNode,
           onFocusChange: (focused) => setState(() {
             _focused = focused;
-          }),
-          onShowFocusHighlight: (visible) => setState(() {
-            _focusVisible = visible;
           }),
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
@@ -527,18 +539,24 @@ class _PaginationControlState extends State<_PaginationControl> {
                         child: AnimatedDefaultTextStyle(
                           duration: const Duration(milliseconds: 150),
                           curve: Curves.easeOut,
-                          style: TextStyle(
-                            color: widget.disabled
-                                ? colors.mutedForeground.withValues(alpha: 0.4)
-                                : _hovered && !widget.selected
-                                ? colors.foreground
-                                : widget.foreground,
-                            fontSize: 14,
-                            height: 1,
-                            fontWeight: widget.selected
-                                ? FontWeight.w500
-                                : null,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                          style: DefaultTextStyle.of(context).style.merge(
+                            TextStyle(
+                              color: widget.disabled
+                                  ? colors.mutedForeground.withValues(
+                                      alpha: 0.4,
+                                    )
+                                  : _hovered && !widget.selected
+                                  ? colors.foreground
+                                  : widget.foreground,
+                              fontSize: 14,
+                              height: 1,
+                              fontWeight: widget.selected
+                                  ? FontWeight.w500
+                                  : FontWeight.w400,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                           child: IconTheme.merge(
                             data: IconThemeData(

@@ -134,12 +134,12 @@ void main() {
       );
       double bracketLeft() =>
           tester.getTopLeft(bracket).dx - tester.getTopLeft(stack).dx;
-      expect(tester.getSize(bracket).width, closeTo(152, 0.01));
-      expect(bracketLeft(), closeTo(23.2, 0.001));
+      expect(tester.getSize(bracket).width, closeTo(176, 0.01));
+      expect(bracketLeft(), closeTo(148, 0.001));
 
       await tester.pumpWidget(app('three'));
-      expect(tester.getSize(bracket).width, closeTo(248, 0.01));
-      expect(bracketLeft(), closeTo(-72.8, 0.001));
+      expect(tester.getSize(bracket).width, closeTo(272, 0.01));
+      expect(bracketLeft(), closeTo(52, 0.001));
       expect(find.text('Daybreak'), findsOneWidget);
       expect(
         find.ancestor(
@@ -153,11 +153,11 @@ void main() {
       );
 
       await tester.pumpWidget(app('three'));
-      expect(tester.getSize(bracket).width, closeTo(248, 0.01));
-      expect(bracketLeft(), closeTo(-72.8, 0.001));
+      expect(tester.getSize(bracket).width, closeTo(272, 0.01));
+      expect(bracketLeft(), closeTo(52, 0.001));
       await tester.pumpWidget(app('two'));
-      expect(tester.getSize(bracket).width, closeTo(152, 0.01));
-      expect(bracketLeft(), closeTo(23.2, 0.001));
+      expect(tester.getSize(bracket).width, closeTo(176, 0.01));
+      expect(bracketLeft(), closeTo(148, 0.001));
     });
 
     testWidgets('empty options render the empty state under reduced motion', (
@@ -270,13 +270,28 @@ void main() {
         _app(defaultValue: 'one', side: BeuiArcPickerSide.top),
       );
       final handle = tester.ensureSemantics();
-      expect(
-        tester.getSemantics(find.byType(BeuiArcPicker)),
-        isSemantics(label: 'Time of day', isEnabled: true),
-      );
+      expect(find.semantics.byLabel('Time of day'), findsOne);
       expect(_options.length, 5);
       handle.dispose();
     });
+  });
+
+  testWidgets('both brackets and the chosen label fit', (tester) async {
+    for (final side in [BeuiArcPickerSide.left, BeuiArcPickerSide.right]) {
+      await tester.pumpWidget(_app(defaultValue: 'three', side: side));
+      await tester.pumpAndSettle();
+      final picker = tester.getRect(find.byType(BeuiArcPicker));
+      for (final text in ['[', ']', _options[2].label]) {
+        final box = tester.getRect(find.text(text));
+        expect(
+          box.left,
+          greaterThanOrEqualTo(picker.left - 4),
+          reason: '$side',
+        );
+        // The test font's bracket is a full em wide, 4px more than its room.
+        expect(box.right, lessThanOrEqualTo(picker.right + 4), reason: '$side');
+      }
+    }
   });
 
   testWidgets('rest-state golden', (tester) async {

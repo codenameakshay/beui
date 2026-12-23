@@ -91,6 +91,9 @@ class BeuiFocusRing extends StatelessWidget {
 
     return Stack(
       clipBehavior: Clip.none,
+      // The child gets the constraints it would have without the ring: one that
+      // fills its parent still does.
+      fit: StackFit.passthrough,
       children: [
         child,
         Positioned.fill(

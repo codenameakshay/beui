@@ -63,6 +63,7 @@ class WalletActions extends StatelessWidget {
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8, // gap-2
       children: [
         for (final a in actions)
           Expanded(child: _WalletActionButton(action: a)),
