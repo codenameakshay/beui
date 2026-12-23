@@ -238,9 +238,7 @@ void main() {
     final handle = tester.ensureSemantics();
     var sent = 0;
     await tester.pumpWidget(
-      _app(
-        BeuiPromptInput(defaultValue: 'hello', onSubmit: (_, _) => sent++),
-      ),
+      _app(BeuiPromptInput(defaultValue: 'hello', onSubmit: (_, _) => sent++)),
     );
     await tester.pumpAndSettle();
     final node = tester.getSemantics(find.bySemanticsLabel('Send prompt'));

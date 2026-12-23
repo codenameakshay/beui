@@ -1949,9 +1949,7 @@ class _ResourceRowState extends State<_ResourceRow> {
               ? null
               : (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
-          onTap: item.disabled || widget.renaming
-              ? null
-              : _onTap,
+          onTap: item.disabled || widget.renaming ? null : _onTap,
           // Touch's answer to right-click. Double-tap is the desktop rename
           // gesture, and Shift+F10 is not a thing on a phone.
           onLongPress: item.disabled || widget.renaming

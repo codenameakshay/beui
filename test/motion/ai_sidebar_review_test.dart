@@ -11,8 +11,6 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support.dart';
-
 BeuiSidebarResource _file(String id, String label) => BeuiSidebarResource(
   id: id,
   label: label,
@@ -265,12 +263,10 @@ void main() {
     await tester.pumpAndSettle();
     move.completeError('no');
     await tester.pumpAndSettle();
-    expect([for (final item in shown) item.label], [
-      'Atlas',
-      'Bravo',
-      'Charlie',
-      'Echo',
-    ]);
+    expect(
+      [for (final item in shown) item.label],
+      ['Atlas', 'Bravo', 'Charlie', 'Echo'],
+    );
   });
 
   testWidgets('a drag whose row is removed leaves no drop zone behind', (
