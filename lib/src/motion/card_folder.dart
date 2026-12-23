@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
@@ -13,6 +14,22 @@ import 'tooltip.dart';
 
 const _purseMorph = CurvedMotion(Duration(milliseconds: 280), beuiEaseInOut);
 const _pressScale = 0.96;
+
+/// English strings for [BeuiCardFolder]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `cardFolder`, the same keys as the source's `cardFolderMessages`.
+/// `open` and `close` take `{title}`, `{lastFour}` and `{expiry}`; `actions`
+/// takes `{title}`.
+const Map<String, String> beuiCardFolderMessages = {
+  'open': 'Open {title}, card ending in {lastFour}, expires {expiry}',
+  'close': 'Close {title}, card ending in {lastFour}, expires {expiry}',
+  'showDetails': 'Show card details',
+  'hideDetails': 'Hide card details',
+  'expiry': 'Expiry',
+  'cvv': 'CVV',
+  'actions': 'Open actions for {title}',
+};
 
 /// A payment card tucked into an animated purse pocket.
 class BeuiCardFolder extends StatefulWidget {
@@ -33,6 +50,7 @@ class BeuiCardFolder extends StatefulWidget {
     this.semanticLabel,
     this.actionLabel,
     this.disabled = false,
+    this.labels,
     super.key,
   });
 
@@ -53,6 +71,10 @@ class BeuiCardFolder extends StatefulWidget {
   final String? actionLabel;
   final bool disabled;
 
+  /// Overrides any built-in string (see [beuiCardFolderMessages]). A direct
+  /// [semanticLabel] or [actionLabel] still wins.
+  final BeuiMessages? labels;
+
   @override
   State<BeuiCardFolder> createState() => _BeuiCardFolderState();
 }
@@ -66,6 +88,13 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
 
   bool get isOpen => widget.open ?? _open;
   bool get detailsVisible => widget.detailsVisible ?? _detailsVisible;
+
+  BeuiTranslator get _t => BeuiTranslator.of(
+    context,
+    'cardFolder',
+    beuiCardFolderMessages,
+    widget.labels,
+  );
 
   @override
   void dispose() {
@@ -97,9 +126,14 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
     final expandedNumber = digits.isEmpty
         ? lastFour
         : RegExp('.{1,4}').allMatches(digits).map((m) => m[0]!).join(' ');
+    final t = _t;
     final accessibleLabel =
         widget.semanticLabel ??
-        '${isOpen ? 'Close' : 'Open'} ${widget.title}, card ending in $lastFour, expires ${widget.expiry}';
+        t(isOpen ? 'close' : 'open', {
+          'title': widget.title,
+          'lastFour': lastFour,
+          'expiry': widget.expiry,
+        });
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -168,6 +202,7 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                           detailsVisible: detailsVisible,
                           disabled: widget.disabled,
                           onToggle: _toggleDetails,
+                          t: t,
                           colors: colors,
                         ),
                       ),
@@ -210,6 +245,7 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                           detailsVisible: detailsVisible,
                           disabled: widget.disabled,
                           onToggle: _toggleDetails,
+                          t: t,
                           colors: colors,
                         ),
                       ),
@@ -343,11 +379,14 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                           right: 0,
                           top: height / 2,
                           bottom: 0,
-                          child: ExcludeSemantics(
+                          child: ExcludeFocus(
                             excluding: isOpen,
-                            child: IgnorePointer(
-                              ignoring: isOpen,
-                              child: purseFront,
+                            child: ExcludeSemantics(
+                              excluding: isOpen,
+                              child: IgnorePointer(
+                                ignoring: isOpen,
+                                child: purseFront,
+                              ),
                             ),
                           ),
                         ),
@@ -371,7 +410,7 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                               child: _FolderControl(
                                 label:
                                     widget.actionLabel ??
-                                    'Open actions for ${widget.title}',
+                                    t('actions', {'title': widget.title}),
                                 onPressed: widget.disabled
                                     ? null
                                     : widget.onAction,
@@ -534,6 +573,7 @@ class _FolderControl extends StatefulWidget {
     this.toggled,
     this.tooltip = false,
     this.action = false,
+    this.dimension = 40,
   });
 
   final String label;
@@ -542,6 +582,7 @@ class _FolderControl extends StatefulWidget {
   final Widget child;
   final bool? toggled;
   final bool tooltip, action;
+  final double dimension;
 
   @override
   State<_FolderControl> createState() => _FolderControlState();
@@ -610,7 +651,7 @@ class _FolderControlState extends State<_FolderControl> {
           child: Opacity(
             opacity: enabled ? 1 : 0.5,
             child: SizedBox.square(
-              dimension: 40,
+              dimension: widget.dimension,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
@@ -749,18 +790,20 @@ class _PocketDetails extends StatelessWidget {
     required this.disabled,
     required this.onToggle,
     required this.colors,
+    required this.t,
   });
   final String title, expiry, cvv, cardNumber;
   final bool detailsVisible, disabled;
   final VoidCallback onToggle;
   final BeuiColors colors;
+  final BeuiTranslator t;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => Padding(
       padding: EdgeInsets.symmetric(
         horizontal: constraints.maxWidth * 0.05,
-        vertical: 16,
+        vertical: 12, // py-3
       ),
       child: Column(
         children: [
@@ -769,29 +812,28 @@ class _PocketDetails extends StatelessWidget {
             children: [
               _FolderControl(
                 colors: colors,
-                label: detailsVisible
-                    ? 'Hide card details'
-                    : 'Show card details',
+                label: detailsVisible ? t('hideDetails') : t('showDetails'),
                 toggled: detailsVisible,
                 onPressed: disabled ? null : onToggle,
                 tooltip: true,
+                dimension: 36, // size-9
                 child: _PrivacyIcon(visible: detailsVisible),
               ),
               const Spacer(),
               IgnorePointer(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 8, right: 8),
+                  padding: const EdgeInsets.only(top: 4, right: 8), // pt-1 pr-2
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       _MiniField(
-                        label: 'Expiry',
+                        label: t('expiry'),
                         value: expiry,
                         colors: colors,
                       ),
                       const SizedBox(width: 14),
                       _MiniField(
-                        label: 'CVV',
+                        label: t('cvv'),
                         value: cvv,
                         colors: colors,
                         animate: true,
@@ -873,10 +915,11 @@ class _MiniField extends StatelessWidget {
       Text(
         label.toUpperCase(),
         style: TextStyle(
-          fontSize: 9,
-          height: 1.5,
+          fontSize: 11, // text-[11px]
+          height: 1, // leading-none
           fontWeight: FontWeight.w500,
-          letterSpacing: 1.08,
+          letterSpacing: 1.32, // tracking-[0.12em] at 11px
+
           color: colors.mutedForeground.withValues(alpha: 0.65),
         ),
       ),
