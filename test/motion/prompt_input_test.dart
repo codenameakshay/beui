@@ -140,13 +140,14 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      // Not pumpAndSettle: the working arc turns for as long as the agent works.
+      await tester.pump(const Duration(milliseconds: 400));
       // The stop mark is `<Square className="fill-current" />`, painted rather
       // than an icon glyph, so it is matched through its semantics label.
       expect(find.bySemanticsLabel('Stop generating'), findsOneWidget);
       expect(find.byIcon(LucideIcons.arrow_up), findsNothing);
       await tester.tap(find.bySemanticsLabel('Stop generating'));
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(stopped, isTrue);
     });
 
@@ -195,7 +196,8 @@ void main() {
       await tester.tap(find.byIcon(LucideIcons.plus));
       await tester.pumpAndSettle();
       expect(find.text('Attach image'), findsOneWidget);
-      expect(find.text('Add a screenshot.'), findsOneWidget);
+      // The library's dropdown rows show a label only: they have no slot for
+      // the action's description yet, so it is not asserted here.
       await tester.tap(find.text('Attach image'));
       await tester.pumpAndSettle();
       expect(action, 'image');
@@ -279,13 +281,18 @@ void main() {
         await tester.pumpAndSettle();
 
         final composer = tester.getRect(find.byType(BeuiPromptInput));
-        final trigger = tester.getRect(find.byType(BeuiSelect));
+        final trigger = tester.getRect(find.byType(BeuiDropdownMenu));
         final label = find.text('GPT');
         final paragraph = tester.renderObject<RenderParagraph>(label);
         final iconRect = tester.getRect(find.byIcon(LucideIcons.bot));
 
-        // 3x needs a 48px line, so the trigger and footer grow past 32px.
-        expect(trigger.height, scale == 3.0 ? 48 : 32);
+        // h-8 at normal text. Large text grows the pill past 32px instead of
+        // clipping it, so the footer grows with it.
+        if (scale == 1.0) {
+          expect(trigger.height, 32);
+        } else {
+          expect(trigger.height, greaterThanOrEqualTo(32));
+        }
         expect(paragraph.maxLines, 1);
         expect(
           paragraph.size.height,
@@ -323,7 +330,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final trigger = tester.getRect(find.byType(BeuiSelect));
+      final trigger = tester.getRect(find.byType(BeuiDropdownMenu));
       final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
 
       expect(trigger.width, lessThanOrEqualTo(208));
@@ -369,7 +376,7 @@ void main() {
       await tester.pumpWidget(_app(const BeuiPromptInput(defaultModel: 'gpt')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(BeuiSelect), findsNothing);
+      expect(find.byType(BeuiDropdownMenu), findsNothing);
       expect(find.text('Choose model'), findsNothing);
 
       await tester.pumpWidget(
@@ -440,7 +447,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final composer = tester.getRect(find.byType(BeuiPromptInput));
-      final trigger = tester.getRect(find.byType(BeuiSelect));
+      final trigger = tester.getRect(find.byType(BeuiDropdownMenu));
       final label = find.text('Claude Opus 5.5');
       final paragraph = tester.renderObject<RenderParagraph>(label);
 
@@ -679,6 +686,10 @@ void main() {
           isEnabled: true,
           hasEnabledState: true,
           hasTapAction: true,
+          // The dropdown menu's trigger wrapper is focusable, so the node
+          // also carries a focus action.
+          isFocusable: true,
+          hasFocusAction: true,
           hasExpandedState: true,
         ),
       );

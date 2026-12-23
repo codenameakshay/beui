@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:beui/beui.dart';
+// BeuiPromptCommand is not in the barrel's show-list yet. Import it from the
+// barrel and drop this line once it is exported.
+// ignore: implementation_imports
+import 'package:beui/src/motion/prompt_input.dart' show BeuiPromptCommand;
 import 'package:flutter/material.dart';
 
 import 'provider_favicon.dart'
@@ -55,6 +59,34 @@ const _actions = <BeuiPromptAction>[
     value: 'context',
     label: 'Add context',
     description: 'Include a file with supporting details.',
+    icon: Icon(LucideIcons.file_text),
+  ),
+];
+
+// Type "/" in the input to list these.
+const _commands = <BeuiPromptCommand>[
+  BeuiPromptCommand(
+    value: 'review',
+    label: 'Review',
+    description: 'Check the open changes',
+    icon: Icon(LucideIcons.scan_search),
+  ),
+  BeuiPromptCommand(
+    value: 'fix',
+    label: 'Fix',
+    description: 'Repair a failing test',
+    icon: Icon(LucideIcons.bug),
+  ),
+  BeuiPromptCommand(
+    value: 'plan',
+    label: 'Plan',
+    description: 'Break the task into steps',
+    icon: Icon(LucideIcons.list_checks),
+  ),
+  BeuiPromptCommand(
+    value: 'summarize',
+    label: 'Summarize',
+    description: 'Shorten the thread',
     icon: Icon(LucideIcons.file_text),
   ),
 ];
@@ -129,6 +161,9 @@ class _PromptInputDemoState extends State<_PromptInputDemo> {
                 loading: _loading,
                 onSubmit: _submit,
                 onStop: _stop,
+                commands: _commands,
+                onCommand: (command) =>
+                    setState(() => _notice = 'Command /$command added.'),
                 onAction: (action) {
                   BeuiPromptAction? selected;
                   for (final a in _actions) {
