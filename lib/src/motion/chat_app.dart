@@ -149,7 +149,9 @@ class BeuiChatApp extends StatelessWidget {
         : 0.0;
 
     Widget composer(Widget child) {
-      if (keyboardInset <= 0) return child;
+      // Wrapped even without a keyboard. A composer that moved in the tree as
+      // the keyboard opened would lose its text and focus, and close it again.
+      if (!avoidKeyboardInset) return child;
       // Consume the inset here and strip it below, so a nested consumer (a
       // `BeuiPromptInput` in a `Scaffold`, say) cannot double-apply it.
       return MediaQuery.removeViewInsets(
@@ -200,26 +202,30 @@ class BeuiChatApp extends StatelessWidget {
         final collapsed =
             rail != null && width.isFinite && width < sidebarBreakpoint;
 
-        if (rail == null) return mainColumn;
-
-        if (!collapsed) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(width: sidebarWidth, child: rail),
-              Expanded(child: mainColumn),
-            ],
-          );
-        }
-
-        // Collapsed: the conversation gets the whole shell, and the rail
-        // becomes an overlay drawer over it when asked for.
+        // The conversation is always the first child, so it keeps its scroll
+        // position and draft as the window crosses the breakpoint. Collapsed,
+        // it gets the whole shell, and the rail becomes an overlay drawer over
+        // it when asked for.
+        final docked = rail != null && !collapsed;
         final open = sidebarOpen ?? false;
         return Stack(
           fit: StackFit.expand,
           children: [
-            mainColumn,
-            if (sidebarOpen != null)
+            PositionedDirectional(
+              start: docked ? sidebarWidth : 0,
+              end: 0,
+              top: 0,
+              bottom: 0,
+              child: mainColumn,
+            ),
+            if (docked)
+              PositionedDirectional(
+                start: 0,
+                top: 0,
+                bottom: 0,
+                child: SizedBox(width: sidebarWidth, child: rail),
+              )
+            else if (rail != null && sidebarOpen != null)
               _SidebarDrawer(
                 open: open,
                 width: sidebarWidth > width ? width * 0.86 : sidebarWidth,
@@ -261,7 +267,7 @@ class BeuiChatApp extends StatelessWidget {
 /// Deliberately *not* routed through the root overlay: the shell is a bordered,
 /// clipped surface that is frequently embedded inside a page, and a drawer that
 /// escaped it would cover unrelated UI.
-class _SidebarDrawer extends StatelessWidget {
+class _SidebarDrawer extends StatefulWidget {
   const _SidebarDrawer({
     required this.open,
     required this.width,
@@ -277,7 +283,64 @@ class _SidebarDrawer extends StatelessWidget {
   final Widget child;
 
   @override
+  State<_SidebarDrawer> createState() => _SidebarDrawerState();
+}
+
+class _SidebarDrawerState extends State<_SidebarDrawer> {
+  // Holds focus while the drawer covers the conversation.
+  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'BeuiChatApp rail');
+  FocusNode? _opener;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.open) _takeFocus();
+  }
+
+  @override
+  void didUpdateWidget(_SidebarDrawer old) {
+    super.didUpdateWidget(old);
+    if (widget.open == old.open) return;
+    if (widget.open) {
+      _takeFocus();
+    } else {
+      final opener = _opener;
+      _opener = null;
+      if (!_scope.hasFocus) return;
+      if (opener?.context != null) {
+        opener!.requestFocus();
+      } else {
+        _scope.unfocus();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    super.dispose();
+  }
+
+  void _takeFocus() {
+    final primary = FocusManager.instance.primaryFocus;
+    _opener = primary is FocusScopeNode ? null : primary;
+    // The panel is built a frame into its entrance.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _claim(3));
+  }
+
+  void _claim(int tries) {
+    if (!mounted || !widget.open || _scope.hasFocus) return;
+    if (_scope.context != null) {
+      _scope.requestFocus();
+    } else if (tries > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _claim(tries - 1));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _SidebarDrawer(:open, :width, :scrimColor, :onDismiss, :child) =
+        widget;
     final reduce = MediaQuery.disableAnimationsOf(context);
     // Scrim opacity always transitions (`motionFor` never drops a
     // non-movement channel) — that makes it the single safe source for both
@@ -301,23 +364,18 @@ class _SidebarDrawer extends StatelessWidget {
     );
 
     final panel = FocusScope(
-      child: Shortcuts(
-        shortcuts: <ShortcutActivator, Intent>{
-          const SingleActivator(LogicalKeyboardKey.escape):
-              const DismissIntent(),
-        },
-        child: Actions(
-          actions: <Type, Action<Intent>>{
-            DismissIntent: CallbackAction<DismissIntent>(
-              onInvoke: (_) {
-                onDismiss?.call();
-                return null;
-              },
-            ),
-          },
-          child: child,
-        ),
-      ),
+      node: _scope,
+      includeSemantics: false,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent ||
+            event.logicalKey != LogicalKeyboardKey.escape ||
+            onDismiss == null) {
+          return KeyEventResult.ignored;
+        }
+        onDismiss();
+        return KeyEventResult.handled;
+      },
+      child: child,
     );
 
     return SingleMotionBuilder(
