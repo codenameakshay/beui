@@ -8,11 +8,30 @@ import 'package:flutter/services.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
-import '_engine.dart' show SingleMotionBuilder, SpringMotion;
-import '_focus_ring.dart';
-import '_hit_target.dart';
+import '_engine.dart' show SingleMotionBuilder;
+import '../locale/beui_locale.dart';
+import '_press_target.dart';
 import 'button/base.dart';
 import 'button/stateful.dart';
+
+/// English strings for [BeuiFeedbackWidget]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `feedbackWidget`, the same keys as the source's
+/// `feedbackWidgetMessages`.
+const Map<String, String> beuiFeedbackWidgetMessages = {
+  'title': 'Help us improve',
+  'placeholder': 'Share an idea or report a bug',
+  'close': 'Close',
+  'cancel': 'Cancel',
+  'submit': 'Submit',
+  'sending': 'Sending',
+  'sentTitle': 'Thanks!',
+  'sentDescription': 'Your feedback helps us build something better.',
+  'errorTitle': 'Something went wrong',
+  'errorDescription': "We couldn't send your feedback. Please try again.",
+  'retry': 'Try again',
+};
 
 /// An optional one-tap rating alongside the written message.
 ///
@@ -196,9 +215,10 @@ class BeuiFeedbackWidget extends StatefulWidget {
     this.onSubmit,
     this.onSubmitError,
     this.position = BeuiFeedbackPosition.bottomRight,
-    this.title = 'Help us improve',
-    this.placeholder = 'Share an idea or report a bug',
+    this.title,
+    this.placeholder,
     this.icon,
+    this.labels,
     this.style,
     this.showSentiment = false,
     this.sentimentLabel = 'How was your experience?',
@@ -222,11 +242,16 @@ class BeuiFeedbackWidget extends StatefulWidget {
   /// Which bottom corner to anchor to. Defaults to [BeuiFeedbackPosition.bottomRight].
   final BeuiFeedbackPosition position;
 
-  /// Panel heading. Defaults to `Help us improve`.
-  final String title;
+  /// Panel heading. Defaults to the `title` string (`Help us improve`).
+  final String? title;
 
-  /// Textarea placeholder. Defaults to `Share an idea or report a bug`.
-  final String placeholder;
+  /// Textarea placeholder. Defaults to the `placeholder` string
+  /// (`Share an idea or report a bug`).
+  final String? placeholder;
+
+  /// Overrides any built-in string (see [beuiFeedbackWidgetMessages]). A
+  /// [title] or [placeholder] passed directly wins over these.
+  final BeuiMessages? labels;
 
   /// Trigger glyph. Defaults to [LucideIcons.message_square].
   final IconData? icon;
@@ -272,6 +297,7 @@ class BeuiFeedbackWidget extends StatefulWidget {
 class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
   final TextEditingController _text = TextEditingController();
   final FocusNode _fieldFocus = FocusNode();
+  final FocusNode _triggerFocus = FocusNode(debugLabel: 'feedback trigger');
 
   _Status _status = _Status.idle;
   Timer? _closeTimer;
@@ -287,6 +313,7 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
     _focusTimer?.cancel();
     _text.dispose();
     _fieldFocus.dispose();
+    _triggerFocus.dispose();
     super.dispose();
   }
 
@@ -315,7 +342,10 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
     );
   }
 
-  void _close() {
+  /// Closes the panel. A closed panel gives focus back to its trigger, as a
+  /// keyboard user expects; an outside tap passes [returnFocus] false, so it
+  /// does not pull focus to the trigger from wherever the tap went.
+  void _close({bool returnFocus = true}) {
     if (_busy) return;
     _clearCloseTimer();
     _focusTimer?.cancel();
@@ -324,6 +354,10 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
       _status = _Status.idle;
       _text.clear();
       _sentiment = null;
+    });
+    if (!returnFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_open) _triggerFocus.requestFocus();
     });
   }
 
@@ -336,7 +370,7 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
   void _scheduleSuccessClose() {
     _clearCloseTimer();
     if (MediaQuery.accessibleNavigationOf(context)) return;
-    _closeTimer = Timer(_successDuration, _close);
+    _closeTimer = Timer(_successDuration, () => _close());
   }
 
   Future<void> _submit() async {
@@ -372,6 +406,12 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final style = widget.style;
+    final t = BeuiTranslator.of(
+      context,
+      'feedbackWidget',
+      beuiFeedbackWidgetMessages,
+      widget.labels,
+    );
 
     final triggerSize = style?.triggerSize ?? 48.0;
     final openRadius = style?.openRadius ?? 20.0;
@@ -427,6 +467,7 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
                   child: Padding(
                     padding: const EdgeInsets.all(8),
                     child: _panel(
+                      t: t,
                       colors: colors,
                       card: card,
                       success: success,
@@ -439,7 +480,7 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
                   key: const ValueKey('trigger'),
                   width: triggerSize,
                   height: triggerSize,
-                  child: _trigger(colors),
+                  child: _trigger(colors, t),
                 ),
         );
 
@@ -484,7 +525,7 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
         // Escape + outside-tap dismissal, only while open and not mid-send.
         if (_open) {
           shell = TapRegion(
-            onTapOutside: _busy ? null : (_) => _close(),
+            onTapOutside: _busy ? null : (_) => _close(returnFocus: false),
             child: CallbackShortcuts(
               bindings: {
                 const SingleActivator(LogicalKeyboardKey.escape): () {
@@ -504,10 +545,11 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
     );
   }
 
-  Widget _trigger(BeuiColors colors) {
+  Widget _trigger(BeuiColors colors, BeuiTranslator t) {
     return _IconAction(
       colors: colors,
-      label: widget.title,
+      label: widget.title ?? t('title'),
+      focusNode: _triggerFocus,
       onPressed: _openPanel,
       // The trigger fills the 48px capsule it lives in, so it needs no extra
       // slop — only the tab stop and the activation keys it was missing.
@@ -524,6 +566,7 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
   }
 
   Widget _panel({
+    required BeuiTranslator t,
     required BeuiColors colors,
     required Color card,
     required Color success,
@@ -542,6 +585,7 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
       child: switch (_status) {
         _Status.sent => _SentView(
           key: const ValueKey('sent'),
+          t: t,
           colors: colors,
           card: card,
           success: success,
@@ -549,17 +593,19 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
         ),
         _Status.error => _ErrorView(
           key: const ValueKey('error'),
+          t: t,
           colors: colors,
           card: card,
           onRetry: _submit,
         ),
-        _ => _formView(colors: colors, card: card, innerW: innerW),
+        _ => _formView(colors: colors, card: card, innerW: innerW, t: t),
       },
     );
   }
 
   Widget _formView({
     required BeuiColors colors,
+    required BeuiTranslator t,
     required Color card,
     required double innerW,
   }) {
@@ -584,16 +630,20 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
                 children: [
                   Expanded(
                     child: Text(
-                      widget.title,
+                      widget.title ?? t('title'),
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         color: colors.foreground,
                       ),
                     ),
                   ),
                   const SizedBox(width: 12),
-                  _CloseButton(colors: colors, onTap: _close),
+                  _CloseButton(
+                    colors: colors,
+                    label: t('close'),
+                    onTap: () => _close(),
+                  ),
                 ],
               ),
               if (widget.showSentiment) ...[
@@ -622,7 +672,7 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
                 decoration: InputDecoration(
                   isCollapsed: true,
                   border: InputBorder.none,
-                  hintText: widget.placeholder,
+                  hintText: widget.placeholder ?? t('placeholder'),
                   hintStyle: TextStyle(
                     fontSize: 14,
                     // Full-strength `mutedForeground` (5.9:1); the 0.6
@@ -636,30 +686,84 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: BeuiButton(
-                  variant: BeuiButtonVariant.secondary,
-                  onPressed: _busy ? null : _close,
-                  child: const Text('Cancel'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: BeuiStatefulButton(
-                  label: 'Submit',
-                  loadingText: 'Sending',
-                  state: _busy ? BeuiButtonState.loading : BeuiButtonState.idle,
-                  onPressed: _busy || _text.text.trim().isEmpty
-                      ? null
-                      : _submit,
-                ),
-              ),
-            ],
+          child: _actions(
+            t: t,
+            busy: _busy,
+            cancel: BeuiButton(
+              variant: BeuiButtonVariant.secondary,
+              onPressed: _busy ? null : () => _close(),
+              child: Text(t('cancel')),
+            ),
+            submit: BeuiStatefulButton(
+              label: t('submit'),
+              loadingText: t('sending'),
+              state: _busy ? BeuiButtonState.loading : BeuiButtonState.idle,
+              onPressed: _busy || _text.text.trim().isEmpty ? null : _submit,
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  /// The Cancel and Submit pair. Side by side it matches the source's flex
+  /// row, until the text scale would cut a label short; then the two stack at
+  /// full width, so neither label is clipped.
+  ///
+  /// A medium button needs its label plus 20px of padding on each side. Idle,
+  /// the two halves are equal, so the wider label must fit in half the row.
+  /// Sending, Submit takes three fifths of the row (Cancel is off then) so the
+  /// loading label and its spinner fit without the pair stacking mid-send.
+  Widget _actions({
+    required BeuiTranslator t,
+    required bool busy,
+    required Widget cancel,
+    required Widget submit,
+  }) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        double need(String text, {double extra = 0}) {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: text,
+              style: DefaultTextStyle.of(context).style.merge(
+                const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              ),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final width = painter.width + 40 + extra;
+          painter.dispose();
+          return width;
+        }
+
+        final width = box.maxWidth;
+        final fits = !width.isFinite
+            ? true
+            : busy
+            ? width >=
+                  math.max(
+                        need(t('cancel')) / 0.4,
+                        need(t('sending'), extra: 24) / 0.6,
+                      ) +
+                      8
+            : width >= 2 * math.max(need(t('cancel')), need(t('submit'))) + 8;
+        if (!fits) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [cancel, const SizedBox(height: 8), submit],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(flex: busy ? 2 : 1, child: cancel),
+            const SizedBox(width: 8),
+            Expanded(flex: busy ? 3 : 1, child: submit),
+          ],
+        );
+      },
     );
   }
 }
@@ -779,16 +883,21 @@ class _ViewSlot extends StatelessWidget {
 /// fidelity port) but the hit area is now 44px and it is reachable, focusable
 /// and activatable from a keyboard.
 class _CloseButton extends StatelessWidget {
-  const _CloseButton({required this.colors, required this.onTap});
+  const _CloseButton({
+    required this.colors,
+    required this.label,
+    required this.onTap,
+  });
 
   final BeuiColors colors;
+  final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return _IconAction(
       colors: colors,
-      label: 'Close',
+      label: label,
       onPressed: onTap,
       size: 20,
       radius: 10,
@@ -806,9 +915,10 @@ class _CloseButton extends StatelessWidget {
 }
 
 /// An icon control with the full interactive contract: button semantics,
-/// Enter/Space activation, a hover cursor, a non-shifting focus ring, and at
-/// least 44px of hit area over whatever it paints.
-class _IconAction extends StatefulWidget {
+/// Enter/Space activation, a hover cursor, a focus ring that shows for the
+/// keyboard only, and at least 44px of hit area over whatever it paints. It is
+/// a [BeuiPressTarget], which owns all of that.
+class _IconAction extends StatelessWidget {
   const _IconAction({
     required this.colors,
     required this.label,
@@ -816,6 +926,7 @@ class _IconAction extends StatefulWidget {
     required this.size,
     required this.radius,
     required this.child,
+    this.focusNode,
   });
 
   final BeuiColors colors;
@@ -827,62 +938,19 @@ class _IconAction extends StatefulWidget {
   final double radius;
   final Widget child;
 
-  @override
-  State<_IconAction> createState() => _IconActionState();
-}
-
-class _IconActionState extends State<_IconAction> {
-  bool _focusVisible = false;
+  /// Focus node, for a caller that returns focus here.
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
-    final Widget body = BeuiFocusRing(
-      focused: _focusVisible,
-      borderRadius: BorderRadius.circular(widget.radius),
-      child: widget.size == null
-          ? widget.child
-          : SizedBox(
-              width: widget.size,
-              height: widget.size,
-              child: widget.child,
-            ),
-    );
-
-    // The slop must be the OUTERMOST wrapper. Every widget between it and the
-    // pointer is a RenderProxyBox, and RenderProxyBox.hitTest rejects anything
-    // outside its own size before descending — so a Semantics or a gesture
-    // detector above it would swallow the very pointers the slop exists to
-    // catch, and the extra area would be dead.
-    Widget wrap(Widget child) =>
-        widget.size == null ? child : BeuiMinHitTarget(child: child);
-
-    return wrap(
-      Semantics(
-        button: true,
-        label: widget.label,
-        onTap: widget.onPressed,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onPressed();
-                return null;
-              },
-            ),
-          },
-          onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onPressed,
-            child: body,
-          ),
-        ),
-      ),
+    return BeuiPressTarget(
+      label: label,
+      focusNode: focusNode,
+      ringRadius: radius,
+      onActivate: (_) => onPressed(),
+      builder: (context, state) => size == null
+          ? child
+          : SizedBox(width: size, height: size, child: child),
     );
   }
 }
@@ -948,7 +1016,7 @@ class _SentimentRow extends StatelessWidget {
   }
 }
 
-class _SentimentChip extends StatefulWidget {
+class _SentimentChip extends StatelessWidget {
   const _SentimentChip({
     required this.colors,
     required this.icon,
@@ -966,85 +1034,45 @@ class _SentimentChip extends StatefulWidget {
   final VoidCallback onPressed;
 
   @override
-  State<_SentimentChip> createState() => _SentimentChipState();
-}
-
-class _SentimentChipState extends State<_SentimentChip> {
-  bool _hovered = false;
-  bool _focusVisible = false;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = widget.colors;
-    final on = widget.selected;
+    final on = selected;
     final fg = on ? colors.foreground : colors.mutedForeground;
-    return BeuiMinHitTarget(
-      child: Semantics(
-        button: true,
-        // Reported as a toggle, so its state is audible as well as visible.
-        toggled: on,
-        enabled: widget.enabled,
-        label: widget.label,
-        onTap: widget.enabled ? widget.onPressed : null,
-        child: FocusableActionDetector(
-          enabled: widget.enabled,
-          mouseCursor: widget.enabled
-              ? SystemMouseCursors.click
-              : SystemMouseCursors.basic,
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onPressed();
-                return null;
-              },
-            ),
-          },
-          onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
-          onShowHoverHighlight: (v) => setState(() => _hovered = v),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.enabled ? widget.onPressed : null,
-            child: BeuiFocusRing(
-              focused: _focusVisible,
-              borderRadius: BorderRadius.circular(10),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                curve: Curves.ease,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: on
-                      ? colors.foreground.withValues(alpha: 0.08)
-                      : (_hovered ? colors.muted : Colors.transparent),
-                  border: Border.all(
-                    color: on ? colors.foreground : colors.border,
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(widget.icon, size: 14, color: fg),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        widget.label,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: on ? FontWeight.w600 : FontWeight.w400,
-                          color: fg,
-                        ),
-                      ),
-                    ),
-                  ],
+    // Reported as a toggle, so its state is audible as well as visible. A
+    // chip that cannot be chosen right now keeps its look and ignores input.
+    return BeuiPressTarget(
+      label: label,
+      available: enabled,
+      toggled: on,
+      ringRadius: 10,
+      onActivate: (_) => onPressed(),
+      builder: (context, state) => AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.ease,
+        height: 32,
+        decoration: BoxDecoration(
+          color: on
+              ? colors.foreground.withValues(alpha: 0.08)
+              : (state.hovered ? colors.muted : Colors.transparent),
+          border: Border.all(color: on ? colors.foreground : colors.border),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                  color: fg,
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -1054,7 +1082,9 @@ class _SentimentChipState extends State<_SentimentChip> {
 /// The success celebration view: a sprinkle burst + a popping success badge with
 /// a self-drawing check, and the "Thanks!" copy.
 class _SentView extends StatelessWidget {
+  final BeuiTranslator t;
   const _SentView({
+    required this.t,
     required this.colors,
     required this.card,
     required this.success,
@@ -1075,7 +1105,7 @@ class _SentView extends StatelessWidget {
       // burst and a check, a screen-reader user got 1.6s of silence and then
       // the panel vanishing. Announce it.
       liveRegion: true,
-      label: 'Thanks! Your feedback helps us build something better.',
+      label: '${t('sentTitle')} ${t('sentDescription')}',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         decoration: BoxDecoration(
@@ -1098,16 +1128,16 @@ class _SentView extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Thanks!',
+                    t('sentTitle'),
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: colors.foreground,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Your feedback helps us build something better.',
+                    t('sentDescription'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
@@ -1143,9 +1173,6 @@ class _SuccessBadgeState extends State<_SuccessBadge>
     with TickerProviderStateMixin {
   // Bespoke pop spring — source `{ type: "spring", stiffness: 500, damping: 22 }`
   // (Framer default mass 1). Drives the disc scale 0→1.
-  static const SpringMotion _pop = SpringMotion(
-    SpringDescription(mass: 1, stiffness: 500, damping: 22),
-  );
 
   late final AnimationController _check = AnimationController(
     vsync: this,
@@ -1187,7 +1214,7 @@ class _SuccessBadgeState extends State<_SuccessBadge>
 
     final disc = SingleMotionBuilder(
       value: _popped ? 1.0 : 0.0,
-      motion: _pop,
+      motion: beuiSpringPress,
       builder: (context, scale, child) =>
           Transform.scale(scale: scale, child: child),
       child: DecoratedBox(
@@ -1276,7 +1303,7 @@ class _SprinkleState extends State<_Sprinkle>
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) {
-        final t = Curves.easeOut.transform(_c.value);
+        final t = beuiEaseOut.transform(_c.value);
         final dist = 26 * t;
         final x = math.cos(widget.angle) * dist;
         final y = math.sin(widget.angle) * dist;
@@ -1341,6 +1368,7 @@ class _CheckPainter extends CustomPainter {
 /// The submission-failed view: a destructive badge, copy, and a retry button.
 class _ErrorView extends StatelessWidget {
   const _ErrorView({
+    required this.t,
     required this.colors,
     required this.card,
     required this.onRetry,
@@ -1350,6 +1378,7 @@ class _ErrorView extends StatelessWidget {
   final BeuiColors colors;
   final Color card;
   final VoidCallback onRetry;
+  final BeuiTranslator t;
 
   @override
   Widget build(BuildContext context) {
@@ -1382,16 +1411,16 @@ class _ErrorView extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Something went wrong',
+              t('errorTitle'),
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: colors.foreground,
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              "We couldn't send your feedback. Please try again.",
+              t('errorDescription'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
@@ -1403,7 +1432,7 @@ class _ErrorView extends StatelessWidget {
             BeuiButton(
               size: BeuiButtonSize.sm,
               onPressed: onRetry,
-              child: const Text('Try again'),
+              child: Text(t('retry')),
             ),
           ],
         ),

@@ -307,6 +307,9 @@ void main() {
         matchesSemantics(
           isButton: true,
           hasTapAction: true,
+          // Reports its enabled state, as every press-target button does.
+          hasEnabledState: true,
+          isEnabled: true,
           label: 'Help us improve',
         ),
       );
@@ -316,7 +319,13 @@ void main() {
       expect(find.bySemanticsLabel('Close'), findsOneWidget);
       expect(
         tester.getSemantics(find.bySemanticsLabel('Close')),
-        matchesSemantics(isButton: true, hasTapAction: true, label: 'Close'),
+        matchesSemantics(
+          isButton: true,
+          hasTapAction: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          label: 'Close',
+        ),
       );
       semantics.dispose();
     });
