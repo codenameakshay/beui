@@ -343,7 +343,7 @@ class _Detail extends StatelessWidget {
                     Text(
                       'WORKSPACE',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w500,
                         letterSpacing: 1.4, // tracking-[0.14em]
                         color: colors.mutedForeground,
@@ -376,7 +376,7 @@ class _Detail extends StatelessWidget {
                 child: Text(
                   'Draft',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w500,
                     letterSpacing: 0,
                     color: colors.mutedForeground,
@@ -411,7 +411,7 @@ class _Detail extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 24, // sm:text-2xl
                         height: 32 / 24,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         letterSpacing: -0.6, // tracking-tight
                         color: colors.foreground,
                       ),

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../locale/beui_locale.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/beui_colors.dart';
@@ -227,9 +229,13 @@ class BeuiAnimatedSidebarScope extends InheritedWidget {
     required this.setExpanded,
     required this.setOpenMobile,
     this.isExpandedControlled = false,
+    this.labels,
     required super.child,
     super.key,
   });
+
+  /// Overrides for [beuiAnimatedSidebarMessages], from the provider.
+  final Map<String, String>? labels;
 
   /// Desktop expanded (labels visible). Always true when collapsible is none.
   final bool expanded;
@@ -276,6 +282,7 @@ class BeuiAnimatedSidebarScope extends InheritedWidget {
         openMobile != old.openMobile ||
         isMobile != old.isMobile ||
         isExpandedControlled != old.isExpandedControlled ||
+        !identical(labels, old.labels) ||
         toggle != old.toggle ||
         setExpanded != old.setExpanded ||
         setOpenMobile != old.setOpenMobile;
@@ -299,11 +306,17 @@ class BeuiAnimatedSidebarProvider extends StatefulWidget {
     this.onOpenMobileChange,
     this.mobileBreakpoint = kBeuiAnimatedSidebarMobileBreakpoint,
     this.enableKeyboardShortcut = true,
+    this.labels,
     super.key,
   });
 
   /// Descendant composition that consumes the sidebar scope.
   final Widget child;
+
+  /// Overrides for any string in [beuiAnimatedSidebarMessages] (`label`,
+  /// `toggle`, `close`). Applies to every sidebar and trigger under this
+  /// provider.
+  final Map<String, String>? labels;
 
   /// Controlled desktop expansion; null leaves it uncontrolled.
   final bool? expanded;
@@ -395,6 +408,7 @@ class _BeuiAnimatedSidebarProviderState
       toggle: _model.toggle,
       setExpanded: _model.setExpanded,
       setOpenMobile: _model.setOpenMobile,
+      labels: widget.labels,
       child: child,
     );
     return Focus(
@@ -538,21 +552,26 @@ class _SidebarOwnerScope extends InheritedWidget {
 // Trigger (source `AnimatedSidebarTrigger`)
 // ---------------------------------------------------------------------------
 
+/// English strings for the animated sidebar. Override with `labels` on
+/// [BeuiAnimatedSidebarProvider] or [BeuiAnimatedSidebar].
+const Map<String, String> beuiAnimatedSidebarMessages = {
+  'label': 'Sidebar',
+  'toggle': 'Toggle sidebar',
+  'close': 'Close sidebar',
+};
+
 /// Icon button that toggles the nearest sidebar scope (desktop expand or
 /// mobile sheet). It can be used with a provider even without a panel.
 class BeuiAnimatedSidebarTrigger extends StatefulWidget {
   /// Creates a trigger. Defaults to a [LucideIcons.panel_left] glyph.
-  const BeuiAnimatedSidebarTrigger({
-    this.icon,
-    this.tooltip = 'Toggle sidebar',
-    super.key,
-  });
+  const BeuiAnimatedSidebarTrigger({this.icon, this.tooltip, super.key});
 
   /// Glyph override. Defaults to [LucideIcons.panel_left].
   final IconData? icon;
 
-  /// Tooltip / semantics label.
-  final String tooltip;
+  /// Tooltip / semantics label. Null uses the `toggle` string, which the
+  /// provider's `labels` can override.
+  final String? tooltip;
 
   @override
   State<BeuiAnimatedSidebarTrigger> createState() =>
@@ -593,24 +612,31 @@ class _BeuiAnimatedSidebarTriggerState
         ? true
         : (scope.isMobile ? scope.openMobile : scope.expanded);
 
+    final t = BeuiTranslator.of(
+      context,
+      'animatedSidebar',
+      beuiAnimatedSidebarMessages,
+      scope?.labels,
+    );
+    final tooltip = widget.tooltip ?? t('toggle');
+
     return Tooltip(
-      message: widget.tooltip,
+      message: tooltip,
       child: IconButton(
         focusNode: _focusNode,
-        tooltip: widget.tooltip,
+        tooltip: tooltip,
         onPressed: scope?.toggle,
         icon: Icon(
           widget.icon ?? LucideIcons.panel_left,
           size: 16,
           color: colors.mutedForeground,
         ),
+        // Source `size-10 rounded-full`: a 40 circle.
         style: IconButton.styleFrom(
           minimumSize: const Size(40, 40),
           maximumSize: const Size(40, 40),
           padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+          shape: const CircleBorder(),
         ),
         isSelected: open,
       ),
@@ -680,7 +706,8 @@ class BeuiAnimatedSidebar extends StatefulWidget {
     this.iconWidth = kBeuiAnimatedSidebarIconWidth,
     this.mobileWidth = kBeuiAnimatedSidebarMobileWidth,
     this.mobileBreakpoint = kBeuiAnimatedSidebarMobileBreakpoint,
-    this.semanticLabel = 'Sidebar',
+    this.semanticLabel,
+    this.labels,
     this.enableKeyboardShortcut = true,
     super.key,
   });
@@ -758,8 +785,13 @@ class BeuiAnimatedSidebar extends StatefulWidget {
   /// Layout width below which mobile sheet mode activates.
   final double mobileBreakpoint;
 
-  /// Accessibility label for the nav region / mobile dialog.
-  final String semanticLabel;
+  /// Overrides for any string in [beuiAnimatedSidebarMessages]. Wins over the
+  /// provider's `labels`.
+  final Map<String, String>? labels;
+
+  /// Accessibility label for the nav region / mobile dialog. Wins over the
+  /// `label` string; null uses it (source `ariaLabel`, default "Sidebar").
+  final String? semanticLabel;
 
   /// Whether ⌘/Ctrl+B toggles the sidebar (source default).
   final bool enableKeyboardShortcut;
@@ -869,6 +901,15 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
     _mobileFocusScope.dispose();
     super.dispose();
   }
+
+  /// The sidebar's strings: its own `labels`, then the provider's, then the
+  /// English defaults.
+  BeuiTranslator _translator(BuildContext context) => BeuiTranslator.of(
+    context,
+    'animatedSidebar',
+    beuiAnimatedSidebarMessages,
+    widget.labels ?? BeuiAnimatedSidebarScope.maybeOf(context)?.labels,
+  );
 
   void _requestMobileFocus() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1073,6 +1114,7 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
       openMobile: _openMobile,
       isMobile: isMobile,
       isExpandedControlled: _model.isExpandedControlled,
+      labels: widget.labels,
       toggle: _toggle,
       setExpanded: _model.setExpanded,
       setOpenMobile: _setOpenMobile,
@@ -1104,8 +1146,12 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
     required bool expanded,
     required bool reduce,
   }) {
+    final t = _translator(context);
+    final resolvedLabel = widget.semanticLabel ?? t('label');
     final panel = _SidebarPanel(
       key: beuiAnimatedSidebarPanelKey,
+      closeLabel: t('close'),
+      onContentSizeChanged: _scheduleActiveMeasure,
       stackKey: _panelStackKey,
       itemKeys: _itemKeys,
       groups: widget.groups,
@@ -1118,7 +1164,7 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
       header: widget.header,
       footer: widget.footer,
       panelContent: widget.panelContent,
-      semanticLabel: widget.semanticLabel,
+      semanticLabel: resolvedLabel,
       onSelect: (id) => _select(id, isMobile: isMobile),
       onCloseMobile: isMobile ? () => _setOpenMobile(false) : null,
     );
@@ -1131,11 +1177,12 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
           _MobileSheet(
             open: _openMobile,
             focusScopeNode: _mobileFocusScope,
+            closeLabel: t('close'),
             side: widget.side,
             width: widget.mobileWidth,
             colors: colors,
             reduce: reduce,
-            semanticLabel: widget.semanticLabel,
+            semanticLabel: resolvedLabel,
             onDismiss: () => _setOpenMobile(false),
             child: panel,
           ),
@@ -1408,6 +1455,7 @@ class _MobileSheet extends StatelessWidget {
     required this.colors,
     required this.reduce,
     required this.semanticLabel,
+    required this.closeLabel,
     required this.onDismiss,
     required this.child,
   });
@@ -1419,6 +1467,9 @@ class _MobileSheet extends StatelessWidget {
   final BeuiColors colors;
   final bool reduce;
   final String semanticLabel;
+
+  /// What a screen reader calls the scrim: a button that closes the sheet.
+  final String closeLabel;
   final VoidCallback onDismiss;
   final Widget child;
 
@@ -1476,11 +1527,18 @@ class _MobileSheet extends StatelessWidget {
               motion: slideMotion,
               builder: (context, t, _) {
                 if (t <= 0.001) return const SizedBox.shrink();
-                return GestureDetector(
+                // Source `bg-black/40`: black at 40%, fading in with the slide.
+                return Semantics(
+                  button: true,
+                  label: closeLabel,
                   onTap: onDismiss,
-                  behavior: HitTestBehavior.opaque,
-                  child: ColoredBox(
-                    color: const Color(0x66000000).withValues(alpha: 0.4 * t),
+                  child: GestureDetector(
+                    onTap: onDismiss,
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    child: ColoredBox(
+                      color: const Color(0xFF000000).withValues(alpha: 0.4 * t),
+                    ),
                   ),
                 );
               },
@@ -1568,6 +1626,8 @@ class _MobileSheet extends StatelessWidget {
 
 class _SidebarPanel extends StatelessWidget {
   const _SidebarPanel({
+    required this.closeLabel,
+    this.onContentSizeChanged,
     required this.stackKey,
     required this.itemKeys,
     required this.groups,
@@ -1596,6 +1656,12 @@ class _SidebarPanel extends StatelessWidget {
   final BeuiColors colors;
   final bool reduce;
   final String semanticLabel;
+
+  /// The header's close button label (source `close`).
+  final String closeLabel;
+
+  /// Called when the nav content changes size, such as a submenu opening.
+  final VoidCallback? onContentSizeChanged;
   final ValueChanged<String> onSelect;
   final Widget? header;
   final Widget? footer;
@@ -1618,7 +1684,7 @@ class _SidebarPanel extends StatelessWidget {
                   if (header != null) Expanded(child: header!),
                   if (onCloseMobile != null)
                     IconButton(
-                      tooltip: 'Close sidebar',
+                      tooltip: closeLabel,
                       onPressed: onCloseMobile,
                       icon: Icon(
                         LucideIcons.x,
@@ -1641,70 +1707,76 @@ class _SidebarPanel extends StatelessWidget {
             fit: panelContent == null ? FlexFit.tight : FlexFit.loose,
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Stack(
-                key: stackKey,
-                children: [
-                  if (activeRect != null)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: _ActivePill(
-                          rect: activeRect!,
-                          colors: colors,
-                          reduce: reduce,
+              // A submenu opening moves the rows below it without a rebuild of
+              // this widget, so the active pill is re-measured on every size
+              // change of the stack while it animates.
+              child: _SizeWatch(
+                onChanged: onContentSizeChanged,
+                child: Stack(
+                  key: stackKey,
+                  children: [
+                    if (activeRect != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: _ActivePill(
+                            rect: activeRect!,
+                            colors: colors,
+                            reduce: reduce,
+                          ),
                         ),
                       ),
-                    ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var gi = 0; gi < groups.length; gi++) ...[
-                        // Source `AnimatedSidebarContent` is `gap-2` — 8
-                        // *between* groups, never trailing the last one.
-                        if (gi > 0) const SizedBox(height: 8),
-                        Padding(
-                          // Source `AnimatedSidebarGroup`: `px-1 py-1.5`.
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 6,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (groups[gi].label != null)
-                                _GroupLabel(
-                                  label: groups[gi].label!,
-                                  expanded: expanded,
-                                  colors: colors,
-                                  reduce: reduce,
-                                ),
-                              for (
-                                var ii = 0;
-                                ii < groups[gi].items.length;
-                                ii++
-                              ) ...[
-                                // Source `AnimatedSidebarMenu`: `gap-0.5` — 2.
-                                if (ii > 0) const SizedBox(height: 2),
-                                _MenuItem(
-                                  item: groups[gi].items[ii],
-                                  itemKeys: itemKeys,
-                                  expanded: expanded,
-                                  selectedId: selectedId,
-                                  open: openSections.contains(
-                                    groups[gi].items[ii].id,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var gi = 0; gi < groups.length; gi++) ...[
+                          // Source `AnimatedSidebarContent` is `gap-2` — 8
+                          // *between* groups, never trailing the last one.
+                          if (gi > 0) const SizedBox(height: 8),
+                          Padding(
+                            // Source `AnimatedSidebarGroup`: `px-1 py-1.5`.
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 6,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (groups[gi].label != null)
+                                  _GroupLabel(
+                                    label: groups[gi].label!,
+                                    expanded: expanded,
+                                    colors: colors,
+                                    reduce: reduce,
                                   ),
-                                  colors: colors,
-                                  reduce: reduce,
-                                  onSelect: onSelect,
-                                ),
+                                for (
+                                  var ii = 0;
+                                  ii < groups[gi].items.length;
+                                  ii++
+                                ) ...[
+                                  // Source `AnimatedSidebarMenu`: `gap-0.5` — 2.
+                                  if (ii > 0) const SizedBox(height: 2),
+                                  _MenuItem(
+                                    item: groups[gi].items[ii],
+                                    itemKeys: itemKeys,
+                                    expanded: expanded,
+                                    selectedId: selectedId,
+                                    open: openSections.contains(
+                                      groups[gi].items[ii].id,
+                                    ),
+                                    colors: colors,
+                                    reduce: reduce,
+                                    onSelect: onSelect,
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1724,6 +1796,26 @@ class _SidebarPanel extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Active pill (source layoutId shared-layout indicator)
 // ---------------------------------------------------------------------------
+
+/// Reports every size change of [child] through [onChanged], after the frame
+/// it happened in. Package-internal.
+class _SizeWatch extends StatelessWidget {
+  const _SizeWatch({required this.child, this.onChanged});
+
+  final Widget child;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (_) {
+        onChanged?.call();
+        return false;
+      },
+      child: SizeChangedLayoutNotifier(child: child),
+    );
+  }
+}
 
 class _ActivePill extends StatelessWidget {
   const _ActivePill({
@@ -1749,7 +1841,8 @@ class _ActivePill extends StatelessWidget {
       key: beuiAnimatedSidebarActiveKey,
       decoration: BoxDecoration(
         color: colors.muted,
-        borderRadius: BorderRadius.circular(12),
+        // Source: the active highlight inherits its button's `rounded-full`.
+        borderRadius: BorderRadius.circular(999),
       ),
     );
 
@@ -1814,7 +1907,7 @@ class _GroupLabel extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.clip,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w500,
                 letterSpacing: 1.4,
                 color: colors.mutedForeground,
@@ -2257,7 +2350,8 @@ class _SubButtonState extends State<_SubButton> {
     Widget body = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 32),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        // Source `min-h-8 rounded-full px-3`.
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(
           children: [
             // Dot / optional icon
@@ -2291,7 +2385,7 @@ class _SubButtonState extends State<_SubButton> {
       body = DecoratedBox(
         decoration: BoxDecoration(
           color: colors.muted.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(999),
         ),
         child: body,
       );

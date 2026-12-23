@@ -104,5 +104,47 @@ void main() {
       await tester.pump();
       expect(changed, isNull);
     });
+
+    testWidgets('names the nav from the messages map by default', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(BeuiBounceSidebar(items: _items, defaultValue: 'motion')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.semantics.byLabel('Sidebar navigation'), findsOneWidget);
+    });
+
+    testWidgets(
+      'labels overrides the nav name, and semanticLabel wins over it',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            BeuiBounceSidebar(
+              items: _items,
+              defaultValue: 'motion',
+              labels: const {'label': 'Site sections'},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.semantics.byLabel('Site sections'), findsOneWidget);
+
+        await tester.pumpWidget(
+          _wrap(
+            BeuiBounceSidebar(
+              items: _items,
+              defaultValue: 'motion',
+              labels: const {'label': 'Site sections'},
+              semanticLabel: 'Docs',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.semantics.byLabel('Docs'), findsOneWidget);
+        expect(find.semantics.byLabel('Site sections'), findsNothing);
+      },
+    );
   });
 }

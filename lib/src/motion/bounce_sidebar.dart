@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+
+/// English strings for [BeuiBounceSidebar]. Override with `labels`.
+const Map<String, String> beuiBounceSidebarMessages = {
+  'label': 'Sidebar navigation',
+};
 
 /// Dot diameter in logical pixels (source `DOT_SIZE` / `h-1.5 w-1.5`).
 const _dotSize = 6.0;
@@ -94,7 +100,8 @@ class BeuiBounceSidebar extends StatefulWidget {
     this.value,
     this.defaultValue,
     this.onChanged,
-    this.semanticLabel = 'Sidebar navigation',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -110,8 +117,12 @@ class BeuiBounceSidebar extends StatefulWidget {
   /// Called with the newly selected item id.
   final ValueChanged<String>? onChanged;
 
-  /// Accessible name for the navigation region (source `ariaLabel`).
-  final String semanticLabel;
+  /// Accessible name for the navigation region (source `ariaLabel`). Wins over
+  /// the English default and over [labels]. Null uses the `label` string.
+  final String? semanticLabel;
+
+  /// Overrides for any string in [beuiBounceSidebarMessages].
+  final Map<String, String>? labels;
 
   @override
   State<BeuiBounceSidebar> createState() => _BeuiBounceSidebarState();
@@ -393,9 +404,16 @@ class _BeuiBounceSidebarState extends State<BeuiBounceSidebar>
       ],
     );
 
+    final t = BeuiTranslator.of(
+      context,
+      'bounceSidebar',
+      beuiBounceSidebarMessages,
+      widget.labels,
+    );
+
     return Semantics(
       container: true,
-      label: widget.semanticLabel,
+      label: widget.semanticLabel ?? t('label'),
       explicitChildNodes: true,
       child: NotificationListener<SizeChangedLayoutNotification>(
         onNotification: (_) {

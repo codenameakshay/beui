@@ -169,15 +169,16 @@ class _Header extends StatelessWidget {
           Container(
             width: 28,
             height: 28,
+            // Source preview: `rounded-full bg-muted text-foreground`.
             decoration: BoxDecoration(
-              color: colors.foreground,
-              borderRadius: BorderRadius.circular(8),
+              color: colors.muted,
+              shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
             child: Icon(
               LucideIcons.command,
               size: 16,
-              color: colors.background,
+              color: colors.foreground,
             ),
           ),
           if (expanded) ...[
@@ -192,7 +193,7 @@ class _Header extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         color: colors.foreground,
                       ),
                     ),
@@ -226,9 +227,10 @@ class _Footer extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        // Source preview: `rounded-full`.
+        borderRadius: BorderRadius.circular(999),
         onTap: () {},
-        // Source preview: `flex min-h-11 items-center gap-3 rounded-xl p-1`.
+        // Source preview: `flex min-h-11 items-center gap-3 rounded-full p-1`.
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.all(4),
@@ -247,7 +249,7 @@ class _Footer extends StatelessWidget {
                   'AS',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: Color(0xFF172000),
                   ),
                 ),
@@ -356,7 +358,7 @@ class _Inset extends StatelessWidget {
                       'Good morning, Ava.',
                       style: TextStyle(
                         fontSize: 24, // sm:text-2xl
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         letterSpacing: -0.3,
                         color: colors.foreground,
                       ),
@@ -392,7 +394,7 @@ class _Inset extends StatelessWidget {
                           Text(
                             'ACTIVE VIEW',
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               letterSpacing: 1.6, // tracking-[0.16em]
                               color: colors.mutedForeground,
                             ),
