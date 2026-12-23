@@ -206,27 +206,35 @@ class _CardDealerDemoState extends State<_CardDealerDemo> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  FilledButton(
+                  BeuiButton(
+                    size: BeuiButtonSize.sm,
                     onPressed: deck.isEmpty || hand.length >= _handLimit
                         ? null
                         : () => _deal(1),
                     child: const Text('Deal'),
                   ),
-                  FilledButton(
+                  BeuiButton(
+                    size: BeuiButtonSize.sm,
                     onPressed: deck.isEmpty || hand.length >= _handLimit
                         ? null
                         : () => _deal(3),
                     child: const Text('Deal 3'),
                   ),
-                  OutlinedButton(
+                  BeuiButton(
+                    size: BeuiButtonSize.sm,
+                    variant: BeuiButtonVariant.secondary,
                     onPressed: hand.length < 2 ? null : _sort,
                     child: const Text('Sort'),
                   ),
-                  OutlinedButton(
+                  BeuiButton(
+                    size: BeuiButtonSize.sm,
+                    variant: BeuiButtonVariant.secondary,
                     onPressed: hand.length < 2 ? null : _shuffleHand,
                     child: const Text('Shuffle'),
                   ),
-                  OutlinedButton(
+                  BeuiButton(
+                    size: BeuiButtonSize.sm,
+                    variant: BeuiButtonVariant.secondary,
                     onPressed: deck.length == _cards.length ? null : _collect,
                     child: const Text('Collect'),
                   ),
@@ -262,45 +270,61 @@ class _CardFace extends StatelessWidget {
         color: Colors.white,
         border: Border.all(color: Colors.black.withValues(alpha: 0.1)),
         borderRadius: BorderRadius.circular(12),
+        // Source: shadow 0 6px 16px -6px rgb(0 0 0 / .35). CSS blur 16px is
+        // sigma 8; Flutter's blurRadius is (8 - 0.5) / 0.57735 = 13.
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.2),
-            blurRadius: 16,
+            color: Colors.black.withValues(alpha: 0.35),
+            blurRadius: 13,
+            spreadRadius: -6,
             offset: const Offset(0, 6),
           ),
         ],
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Align(
-            alignment: Alignment.topLeft,
+      // The face is one drawing: when the user's text size makes it taller
+      // than the card, the whole face scales down with it, never clips.
+      child: LayoutBuilder(
+        builder: (context, box) => FittedBox(
+          child: SizedBox(
+            width: box.maxWidth,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(rank, style: pip),
-                Text(suit.$2, style: pip.copyWith(fontSize: 12)),
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(rank, style: pip),
+                      Text(suit.$2, style: pip.copyWith(fontSize: 12)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  suit.$2,
+                  style: TextStyle(fontSize: 30, height: 1, color: color),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: Transform.rotate(
+                    angle: math.pi,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(rank, style: pip),
+                        Text(suit.$2, style: pip.copyWith(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          Text(
-            suit.$2,
-            style: TextStyle(fontSize: 30, height: 1, color: color),
-          ),
-          Align(
-            alignment: Alignment.bottomRight,
-            child: Transform.rotate(
-              angle: math.pi,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(rank, style: pip),
-                  Text(suit.$2, style: pip.copyWith(fontSize: 12)),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -322,6 +346,7 @@ class _CardBack extends StatelessWidget {
         border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
         borderRadius: BorderRadius.circular(8),
       ),
+      // Source: repeating-linear-gradient(45deg, white/12 0 5px, transparent 5px 10px).
       child: CustomPaint(
         painter: _DemoCardBackStripePainter(
           Colors.white.withValues(alpha: 0.12),
@@ -338,12 +363,23 @@ class _DemoCardBackStripePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // "\" stripes: constant x - y, which is sqrt(2) times the perpendicular
+    // distance. Band 5px of every 10px period, as in the source.
+    final p = 10 * math.sqrt2;
+    final w = 5 * math.sqrt2;
+    final h = size.height;
     final paint = Paint()..color = color;
-    for (var x = -size.height; x < size.width; x += 10) {
-      canvas.drawLine(
-        Offset(x, size.height),
-        Offset(x + size.height, 0),
-        paint..strokeWidth = 5,
+    final first = -((w + h) / p).ceil() - 1;
+    for (var k = first; k * p < size.width; k++) {
+      final u0 = k * p;
+      canvas.drawPath(
+        Path()
+          ..moveTo(u0, 0)
+          ..lineTo(u0 + w, 0)
+          ..lineTo(u0 + w + h, h)
+          ..lineTo(u0 + h, h)
+          ..close(),
+        paint,
       );
     }
   }

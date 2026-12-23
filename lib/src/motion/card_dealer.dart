@@ -4,9 +4,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '_engine.dart' show SingleMotionController, SpringMotion;
 import '_focus_ring.dart';
+import '_input_modality.dart';
+
+/// English defaults for [BeuiCardDealer]. Override one string per instance
+/// with `labels`, or app-wide with [BeuiLocaleProvider].
+const Map<String, String> beuiCardDealerMessages = {'label': 'Card table'};
 
 /// The table area that currently owns a card.
 enum BeuiCardDealerZone {
@@ -54,7 +60,8 @@ class BeuiCardDealer<T extends BeuiCardDealerCard> extends StatefulWidget {
     this.cardHeight = 120,
     this.spread = 46,
     this.angle = 5,
-    this.semanticLabel = 'Card table',
+    this.semanticLabel,
+    this.labels,
     super.key,
   }) : assert(cardWidth > 0),
        assert(cardHeight > 0),
@@ -85,8 +92,13 @@ class BeuiCardDealer<T extends BeuiCardDealerCard> extends StatefulWidget {
   /// Rotation in degrees between neighboring hand cards. Defaults to 5.
   final double angle;
 
-  /// Accessible name for the table. Defaults to "Card table".
-  final String semanticLabel;
+  /// Accessible name for the table. Null uses the translated `label`
+  /// (default "Card table"); a value passed here always wins.
+  final String? semanticLabel;
+
+  /// Per-instance overrides for [beuiCardDealerMessages]. They win over the
+  /// app-wide [BeuiLocaleProvider].
+  final BeuiMessages? labels;
 
   @override
   State<BeuiCardDealer<T>> createState() => _BeuiCardDealerState<T>();
@@ -119,7 +131,7 @@ final SpringMotion _flightSpring = _visualSpring(
 final SpringMotion _hopSpring = _visualSpring(_hopVisualDuration, _hopBounce);
 
 SpringMotion _visualSpring(double visualDuration, double bounce) {
-  final root = 2 * math.pi / (visualDuration * 1.2);
+  final root = _visualFrequency(visualDuration, bounce);
   final dampingRatio = (1 - bounce).clamp(0.05, 1.0).toDouble();
   return SpringMotion(
     SpringDescription(
@@ -128,6 +140,35 @@ SpringMotion _visualSpring(double visualDuration, double bounce) {
       damping: 2 * dampingRatio * root,
     ),
   );
+}
+
+/// The natural frequency (rad/s, unit mass) whose spring, with damping ratio
+/// `1 - bounce`, takes [visualDuration] seconds to settle like the source's
+/// `{ visualDuration, bounce }` spring. Solved by Newton's method, as the
+/// sync solver (`find(d, b)`) does; `2π / d` is not the same curve.
+double _visualFrequency(double visualDuration, double bounce) {
+  final z = math.min(1.0, math.max(0.05, 1 - bounce));
+  const s = 0.001;
+  final d = visualDuration;
+  double env(double w) => z < 1
+      ? s - (z / math.sqrt(1 - z * z)) * math.exp(-w * z * d)
+      : -s + math.exp(-w * d) * (w * d + 1);
+  double der(double w) {
+    if (z < 1) {
+      final e = z * z * w * w * d;
+      final f = math.exp(-w * z * d);
+      final g = w * w * math.sqrt(1 - z * z);
+      final sign = -env(w) + s > 0 ? -1.0 : 1.0;
+      return sign * (-e * f) / g;
+    }
+    return math.exp(-w * d) * (-w * d * d);
+  }
+
+  var w = 5 / d;
+  for (var i = 0; i < 11; i++) {
+    w -= env(w) / der(w);
+  }
+  return w;
 }
 
 class _CardPosition {
@@ -182,10 +223,16 @@ class _BeuiCardDealerState<T extends BeuiCardDealerCard>
       'BeuiCardDealer card IDs must be unique.',
     );
 
+    final t = BeuiTranslator.of(
+      context,
+      'cardDealer',
+      beuiCardDealerMessages,
+      widget.labels,
+    );
     return SelectionContainer.disabled(
       child: Semantics(
         container: true,
-        label: widget.semanticLabel,
+        label: widget.semanticLabel ?? t('label'),
         explicitChildNodes: true,
         child: SizedBox(
           height: _stageHeight,
@@ -407,6 +454,7 @@ class _BeuiCardDealerItemState<T extends BeuiCardDealerCard>
   late final SingleMotionController _flight;
   late final SingleMotionController _hop;
   late final SingleMotionController _face;
+  late final FocusNode _focusNode;
   Timer? _pendingStart;
   int _motionGeneration = 0;
   int _faceGeneration = 0;
@@ -452,6 +500,17 @@ class _BeuiCardDealerItemState<T extends BeuiCardDealerCard>
       vsync: this,
       initialValue: 1,
     );
+    _focusNode = FocusNode(debugLabel: 'Card dealer card');
+    _focusNode.addListener(_refreshFocusVisible);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_refreshFocusVisible);
+  }
+
+  // Focus-visible: a focused card shows its ring only after keyboard input.
+  void _refreshFocusVisible() {
+    if (!mounted) return;
+    final next = _focusNode.hasFocus && BeuiInputModality.keyboard.value;
+    if (next != _focusVisible) setState(() => _focusVisible = next);
   }
 
   @override
@@ -545,6 +604,10 @@ class _BeuiCardDealerItemState<T extends BeuiCardDealerCard>
     _flight.dispose();
     _hop.dispose();
     _face.dispose();
+    BeuiInputModality.keyboard.removeListener(_refreshFocusVisible);
+    BeuiInputModality.detach();
+    _focusNode.removeListener(_refreshFocusVisible);
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -635,8 +698,8 @@ class _BeuiCardDealerItemState<T extends BeuiCardDealerCard>
       order: NumericFocusOrder(widget.tabOrder.toDouble()),
       child: FocusableActionDetector(
         enabled: widget.focusable,
+        focusNode: _focusNode,
         mouseCursor: SystemMouseCursors.click,
-        onShowFocusHighlight: (show) => setState(() => _focusVisible = show),
         onFocusChange: widget.onHoverChanged,
         shortcuts: const {
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -737,42 +800,72 @@ class _DefaultCardBack extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: colors.muted,
+      color: colors.background,
       border: Border.all(color: colors.border),
       borderRadius: BorderRadius.circular(_cardRadius),
     ),
+    // Source: repeating-linear-gradient(45deg, muted 0 6px, background 6px 12px).
     child: CustomPaint(
-      painter: _CardBackStripePainter(colors.background.withValues(alpha: 0.8)),
+      painter: _DiagonalStripePainter(
+        color: colors.muted,
+        period: 12,
+        band: 6,
+        radius: _cardRadius,
+      ),
     ),
   );
 }
 
-class _CardBackStripePainter extends CustomPainter {
-  const _CardBackStripePainter(this.color);
+/// Paints 45-degree stripes ("\") like a CSS `repeating-linear-gradient(45deg)`.
+/// [period] and [band] are perpendicular widths in logical pixels; the band
+/// starts at each period's origin.
+class _DiagonalStripePainter extends CustomPainter {
+  const _DiagonalStripePainter({
+    required this.color,
+    required this.period,
+    required this.band,
+    required this.radius,
+  });
 
   final Color color;
+  final double period;
+  final double band;
+  final double radius;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final clip = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(_cardRadius),
-    );
+    // Along x - y the stripes are constant, and x - y is sqrt(2) times the
+    // perpendicular distance.
+    final p = period * math.sqrt2;
+    final w = band * math.sqrt2;
+    final h = size.height;
     canvas
       ..save()
-      ..clipRRect(clip);
+      ..clipRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
+      );
     final paint = Paint()..color = color;
-    for (var x = -size.height; x < size.width; x += 12) {
-      canvas.drawLine(
-        Offset(x, size.height),
-        Offset(x + size.height, 0),
-        paint..strokeWidth = 6,
+    final first = -((w + h) / p).ceil() - 1;
+    for (var k = first; k * p < size.width; k++) {
+      final u0 = k * p;
+      final u1 = u0 + w;
+      canvas.drawPath(
+        Path()
+          ..moveTo(u0, 0)
+          ..lineTo(u1, 0)
+          ..lineTo(u1 + h, h)
+          ..lineTo(u0 + h, h)
+          ..close(),
+        paint,
       );
     }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _CardBackStripePainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(covariant _DiagonalStripePainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.period != period ||
+      oldDelegate.band != band ||
+      oldDelegate.radius != radius;
 }
