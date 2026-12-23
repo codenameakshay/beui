@@ -12,6 +12,7 @@ import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_bubble_run_scope.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
@@ -133,24 +134,6 @@ class _BubbleScope extends InheritedWidget {
       animateIn != oldWidget.animateIn ||
       variant != oldWidget.variant ||
       labels != oldWidget.labels;
-}
-
-/// Whether a bubble follows another bubble from the same speaker inside a
-/// [BeuiMessageBubbleGroup]. Set by the group, read by the content.
-class _BubbleRunScope extends InheritedWidget {
-  const _BubbleRunScope({required this.followsSame, required super.child});
-
-  final bool followsSame;
-
-  static bool of(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<_BubbleRunScope>()
-          ?.followsSame ??
-      false;
-
-  @override
-  bool updateShouldNotify(_BubbleRunScope oldWidget) =>
-      followsSame != oldWidget.followsSame;
 }
 
 /// The bubble's corners, with the corner by the speaker tight (source
@@ -429,7 +412,7 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
     final radius = _bubbleCorners(
       agent.bubbleRadius(user: user),
       user: user,
-      followsSame: _BubbleRunScope.of(context),
+      followsSame: BubbleRunScope.of(context),
     );
     final ringRadius = radius.resolve(Directionality.of(context));
     final widthFactor =
@@ -746,7 +729,7 @@ class BeuiMessageBubbleGroup extends StatelessWidget {
       children: [
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) SizedBox(height: gap),
-          _BubbleRunScope(
+          BubbleRunScope(
             followsSame:
                 i > 0 &&
                 sideOf(children[i]) != null &&

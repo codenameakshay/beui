@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_status_colors.dart';
 import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
@@ -15,6 +16,7 @@ import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
+import '_transient_icon_swap.dart';
 import 'loading_states.dart';
 
 // ---------------------------------------------------------------------------
@@ -337,18 +339,77 @@ BeuiAgentActivityContentType _inferContentType(
   return first;
 }
 
+/// English strings for [BeuiAgentActivity]. Override per instance with
+/// `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `agentActivity`, the same keys as the source's
+/// `agentActivityMessages`. There are no plural forms: the `One` and `Other`
+/// keys are picked by count. `{count}`, `{duration}`, `{seconds}` and
+/// `{minutes}` fill the placeholders.
+///
+/// Order: the widget's own `labels`, the app's provider, then the themed
+/// [BeuiAgentStrings] for the keys it covers, then these English defaults. A
+/// theme therefore keeps working, and a key the caller or the app sets wins
+/// over the theme.
+const Map<String, String> beuiAgentActivityMessages = {
+  'thinking': 'Thinking…',
+  'searching': 'Searching the web…',
+  'runningTools': 'Running tools…',
+  'workingTrace': 'Working through the run…',
+  'workingMixed': 'Working through it…',
+  'thoughtFor': 'Thought for {duration}',
+  'seconds': '{seconds}s',
+  'minutes': '{minutes}m',
+  'minutesSeconds': '{minutes}m {seconds}s',
+  'searched': 'Searched the web',
+  'ranToolsOne': 'Ran {count} tool',
+  'ranToolsOther': 'Ran {count} tools',
+  'traceSummary': '{toolCalls}, {messages}',
+  'toolCallsOne': '{count} tool call',
+  'toolCallsOther': '{count} tool calls',
+  'messagesOne': '{count} message',
+  'messagesOther': '{count} messages',
+  'completedStepsOne': 'Completed {count} step',
+  'completedStepsOther': 'Completed {count} steps',
+  'moreResults': '+{count} more',
+  'read': 'Read',
+  'edit': 'Edit',
+  'write': 'Write',
+  'run': 'Run',
+};
+
+/// Whether the widget's `labels` or the app's provider sets [key]. A key set
+/// this way wins over the themed [BeuiAgentStrings] value.
+bool _overridden(BeuiTranslator t, String key) =>
+    (t.labels?.containsKey(key) ?? false) ||
+    (t.provided?.containsKey(key) ?? false);
+
 String _activeLabelFor(
   BeuiAgentActivityContentType type,
   BeuiAgentStrings strings,
+  BeuiTranslator t,
 ) {
-  return switch (type) {
-    BeuiAgentActivityContentType.search => strings.activitySearching,
-    BeuiAgentActivityContentType.tool => strings.activityRunningTools,
-    BeuiAgentActivityContentType.trace => strings.activityWorkingThroughRun,
-    BeuiAgentActivityContentType.mixed => strings.activityWorking,
+  final (key, themed) = switch (type) {
+    BeuiAgentActivityContentType.search => (
+      'searching',
+      strings.activitySearching,
+    ),
+    BeuiAgentActivityContentType.tool => (
+      'runningTools',
+      strings.activityRunningTools,
+    ),
+    BeuiAgentActivityContentType.trace => (
+      'workingTrace',
+      strings.activityWorkingThroughRun,
+    ),
+    BeuiAgentActivityContentType.mixed => (
+      'workingMixed',
+      strings.activityWorking,
+    ),
     BeuiAgentActivityContentType.step ||
-    BeuiAgentActivityContentType.text => strings.activityThinking,
+    BeuiAgentActivityContentType.text => ('thinking', strings.activityThinking),
   };
+  return _overridden(t, key) ? t(key) : themed;
 }
 
 /// Elapsed run time through the theme's duration formatters.
@@ -356,11 +417,24 @@ String _activeLabelFor(
 /// [beuiFormatAgentActivityDuration] is the same arithmetic against the stock
 /// English strings; this variant exists so a localized [BeuiAgentStrings] can
 /// re-spell `5s` / `2m` / `2m 5s` without the widget hardcoding the units.
-String _formatDuration(num duration, BeuiAgentStrings strings) {
+String _formatDuration(
+  num duration,
+  BeuiAgentStrings strings,
+  BeuiTranslator t,
+) {
   final (seconds, minutes, remainder) = _durationParts(duration);
-  if (seconds < 60) return strings.durationSeconds(seconds);
-  return remainder == 0
-      ? strings.durationMinutes(minutes)
+  if (seconds < 60) {
+    return _overridden(t, 'seconds')
+        ? t('seconds', {'seconds': seconds})
+        : strings.durationSeconds(seconds);
+  }
+  if (remainder == 0) {
+    return _overridden(t, 'minutes')
+        ? t('minutes', {'minutes': minutes})
+        : strings.durationMinutes(minutes);
+  }
+  return _overridden(t, 'minutesSeconds')
+      ? t('minutesSeconds', {'minutes': minutes, 'seconds': remainder})
       : strings.durationMinutesSeconds(minutes, remainder);
 }
 
@@ -371,15 +445,25 @@ String _summaryDetail(
   List<BeuiAgentActivityItem> items,
   num duration,
   BeuiAgentStrings strings,
+  BeuiTranslator t,
 ) {
   switch (type) {
     case BeuiAgentActivityContentType.step:
     case BeuiAgentActivityContentType.text:
-      return strings.activityThoughtFor(_formatDuration(duration, strings));
+      final formatted = _formatDuration(duration, strings, t);
+      return _overridden(t, 'thoughtFor')
+          ? t('thoughtFor', {'duration': formatted})
+          : strings.activityThoughtFor(formatted);
     case BeuiAgentActivityContentType.search:
-      return strings.activitySearchedWeb;
+      return _overridden(t, 'searched')
+          ? t('searched')
+          : strings.activitySearchedWeb;
     case BeuiAgentActivityContentType.tool:
-      return strings.activityRanTools(items.length);
+      final tools = items.length;
+      final key = tools == 1 ? 'ranToolsOne' : 'ranToolsOther';
+      return _overridden(t, key)
+          ? t(key, {'count': tools})
+          : strings.activityRanTools(tools);
     case BeuiAgentActivityContentType.trace:
       final messages = items.where((item) {
         if (item is! BeuiAgentActivityTrace) return false;
@@ -387,9 +471,30 @@ String _summaryDetail(
             item.kind == BeuiAgentTraceKind.message;
       }).length;
       final tools = items.length - messages;
-      return strings.activityToolCallsAndMessages(tools, messages);
+      const traceKeys = [
+        'traceSummary',
+        'toolCallsOne',
+        'toolCallsOther',
+        'messagesOne',
+        'messagesOther',
+      ];
+      if (!traceKeys.any((key) => _overridden(t, key))) {
+        return strings.activityToolCallsAndMessages(tools, messages);
+      }
+      return t('traceSummary', {
+        'toolCalls': t(tools == 1 ? 'toolCallsOne' : 'toolCallsOther', {
+          'count': tools,
+        }),
+        'messages': t(messages == 1 ? 'messagesOne' : 'messagesOther', {
+          'count': messages,
+        }),
+      });
     case BeuiAgentActivityContentType.mixed:
-      return strings.activityCompletedSteps(items.length);
+      final count = items.length;
+      final key = count == 1 ? 'completedStepsOne' : 'completedStepsOther';
+      return _overridden(t, key)
+          ? t(key, {'count': count})
+          : strings.activityCompletedSteps(count);
   }
 }
 
@@ -404,10 +509,11 @@ String _summaryTextFor({
   required List<BeuiAgentActivityItem> items,
   required num duration,
   required BeuiAgentStrings strings,
+  required BeuiTranslator t,
   required String? failedOverride,
   required String? cancelledOverride,
 }) {
-  final detail = _summaryDetail(type, items, duration, strings);
+  final detail = _summaryDetail(type, items, duration, strings, t);
   switch (status) {
     case BeuiAgentActivityStatus.working:
     case BeuiAgentActivityStatus.complete:
@@ -469,6 +575,7 @@ class BeuiAgentActivity extends StatefulWidget {
     this.maxHeight = 208,
     this.style,
     this.contentPadding,
+    this.labels,
     super.key,
   });
 
@@ -551,6 +658,11 @@ class BeuiAgentActivity extends StatefulWidget {
   /// Optional padding around the activity list (source content `py-2` + gaps).
   final EdgeInsetsGeometry? contentPadding;
 
+  /// Overrides for any built-in string, keyed as [beuiAgentActivityMessages].
+  /// `One` and `Other` keys are picked by count. Wins over the app's
+  /// [BeuiLocaleProvider] and over the themed [BeuiAgentStrings].
+  final BeuiMessages? labels;
+
   @override
   State<BeuiAgentActivity> createState() => _BeuiAgentActivityState();
 }
@@ -580,7 +692,18 @@ class _BeuiAgentActivityState extends State<BeuiAgentActivity> {
     // [BeuiAgentActivity.collapseOnComplete].
     if (old.status == BeuiAgentActivityStatus.working &&
         widget.status.isTerminal) {
-      _setOpen(widget.status.isFailure || !widget.collapseOnComplete);
+      final wanted = widget.status.isFailure || !widget.collapseOnComplete;
+      // An uncontrolled panel flips in this same render, so it never shows one
+      // commit in the old state. The consumer hears about the change after the
+      // frame: calling `onOpenChange` here would `setState` the parent while it
+      // is still building.
+      final before = widget.open ?? _internalOpen;
+      if (!_isControlled) _internalOpen = wanted;
+      if (before != wanted) {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onOpenChange?.call(wanted);
+        });
+      }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
   }
@@ -626,22 +749,30 @@ class _BeuiAgentActivityState extends State<BeuiAgentActivity> {
     final strings = agent.strings;
     final statusColors = agent.statusColorsFor(theme.brightness);
     final palette = statusColors.palette(widget.status.tier);
+    final t = BeuiTranslator.of(
+      context,
+      'agentActivity',
+      beuiAgentActivityMessages,
+      widget.labels,
+    );
     final rowTheme = _RowTheme(
       colors: colors,
       agent: agent,
       statusColors: statusColors,
+      copy: t,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);
 
     final contentType = _inferContentType(widget.items, widget.contentType);
     final liveLabel =
-        widget.activeLabel ?? _activeLabelFor(contentType, strings);
+        widget.activeLabel ?? _activeLabelFor(contentType, strings, t);
     final summaryText = _summaryTextFor(
       status: widget.status,
       type: contentType,
       items: widget.items,
       duration: widget.duration,
       strings: strings,
+      t: t,
       failedOverride: widget.failedSummary,
       cancelledOverride: widget.cancelledSummary,
     );
@@ -899,9 +1030,10 @@ class _SummaryTriggerState extends State<_SummaryTrigger> {
       ),
     );
 
+    // The trigger is a full pill (source `rounded-full`), so its ring is too.
     row = BeuiFocusRing(
       focused: _focused,
-      borderRadius: agent.shapes.chip,
+      borderRadius: agent.shapes.pill,
       width: agent.structure.emphasisBorderWidth,
       child: row,
     );
@@ -979,11 +1111,15 @@ class _RowTheme {
     required this.colors,
     required this.agent,
     required this.statusColors,
+    required this.copy,
   });
 
   final BeuiColors colors;
   final BeuiAgentTheme agent;
   final BeuiAgentStatusColors statusColors;
+
+  /// The resolved activity strings: labels, then the app, then the defaults.
+  final BeuiTranslator copy;
 
   BeuiAgentStrings get strings => agent.strings;
   BeuiAgentTypography get type => agent.typography;
@@ -1354,43 +1490,54 @@ class _StepMarkState extends State<_StepMark>
     // alpha stays (the alpha rule is about information-bearing text).
     final muted = colors.mutedForeground.withValues(alpha: 0.7);
     final iconSize = widget.rowTheme.layout.iconSize;
-    return switch (widget.status) {
-      BeuiAgentStepStatus.complete => Icon(
-        widget.rowTheme.agent.icons.approved,
-        size: iconSize,
-        color: muted,
-      ),
-      BeuiAgentStepStatus.pending => Icon(
-        LucideIcons.circle,
-        size: 12,
-        color: muted,
-      ),
-      BeuiAgentStepStatus.active => SizedBox(
-        width: 12,
-        height: 12,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Halo: `bg-foreground/10` with opacity pulse [0.35, 0.8].
-            if (_pulse != null)
-              FadeTransition(
-                opacity: _pulse!.drive(Tween<double>(begin: 0.35, end: 0.8)),
-                child: _halo(colors),
-              )
-            else
-              _halo(colors),
-            Container(
-              width: 6, // size-1.5
-              height: 6,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colors.foreground.withValues(alpha: 0.6),
-              ),
-            ),
-          ],
+    // The mark morphs as the step moves on (source `IconSwap`): a finished
+    // step's dot blurs into its check rather than snapping.
+    return BeuiTransientIconSwap(
+      id: widget.status,
+      child: switch (widget.status) {
+        BeuiAgentStepStatus.complete => Icon(
+          widget.rowTheme.agent.icons.approved,
+          size: iconSize,
+          color: muted,
         ),
-      ),
-    };
+        BeuiAgentStepStatus.pending => Icon(
+          LucideIcons.circle,
+          size: 12,
+          color: muted,
+        ),
+        BeuiAgentStepStatus.active => SizedBox(
+          width: 12,
+          height: 12,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Halo: `bg-foreground/10` with opacity pulse [0.35, 0.8].
+              if (_pulse != null)
+                FadeTransition(
+                  // Each half of the pulse eases in and out (source
+                  // `ease: "easeInOut"`), so the halo breathes rather than ramping.
+                  opacity: _pulse!.drive(
+                    CurveTween(
+                      curve: Curves.easeInOut,
+                    ).chain(Tween<double>(begin: 0.35, end: 0.8)),
+                  ),
+                  child: _halo(colors),
+                )
+              else
+                _halo(colors),
+              Container(
+                width: 6, // size-1.5
+                height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colors.foreground.withValues(alpha: 0.6),
+                ),
+              ),
+            ],
+          ),
+        ),
+      },
+    );
   }
 
   /// The 12×12 halo circle behind the active step's dot, static or pulsing.
@@ -1502,7 +1649,9 @@ class _SearchRow extends StatelessWidget {
               child: Text(
                 // "+5 more" is a count, not decoration — full muted
                 // contrast, no alpha multiplier.
-                rowTheme.strings.activityMoreResults(item.moreCount!),
+                _overridden(rowTheme.copy, 'moreResults')
+                    ? rowTheme.copy('moreResults', {'count': item.moreCount!})
+                    : rowTheme.strings.activityMoreResults(item.moreCount!),
                 style: rowTheme.body.copyWith(color: colors.mutedForeground),
               ),
             ),
@@ -1575,6 +1724,9 @@ class _SearchResultRow extends StatelessWidget {
           child: InkWell(
             onTap: result.onTap,
             borderRadius: rowTheme.shapes.chip,
+            // A result you can open takes a faint tint on hover (source
+            // `hover:bg-foreground/[0.04]`).
+            hoverColor: colors.foreground.withValues(alpha: 0.04),
             child: row,
           ),
         ),
@@ -1600,7 +1752,15 @@ class _ToolRow extends StatelessWidget {
     return icons.tool;
   }
 
-  String get _actionLabel {
+  String _actionLabel(BeuiTranslator t) {
+    // The known verbs are translated; any other is shown capitalised, as typed.
+    switch (item.action) {
+      case 'read':
+      case 'edit':
+      case 'write':
+      case 'run':
+        return t(item.action);
+    }
     if (item.action.isEmpty) return item.action;
     return item.action[0].toUpperCase() + item.action.substring(1);
   }
@@ -1640,7 +1800,7 @@ class _ToolRow extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Text(
-              _actionLabel,
+              _actionLabel(rowTheme.copy),
               style: rowTheme.body.copyWith(
                 fontWeight: FontWeight.w500,
                 color: colors.foreground.withValues(alpha: 0.9),
@@ -1655,7 +1815,8 @@ class _ToolRow extends StatelessWidget {
                 ), // px-2.5 py-1
                 decoration: BoxDecoration(
                   color: colors.muted.withValues(alpha: 0.8),
-                  borderRadius: rowTheme.shapes.control, // rounded-lg
+                  // A pill (source `rounded-full`), not a rounded rectangle.
+                  borderRadius: rowTheme.shapes.pill,
                 ),
                 child: Text(
                   item.target,
@@ -1703,7 +1864,12 @@ class _TraceRow extends StatelessWidget {
   final _RowTheme rowTheme;
 
   IconData _kindIcon(BeuiAgentIcons icons) => switch (item.kind) {
-    BeuiAgentTraceKind.thinking => icons.thinking,
+    // A brain for thinking (source `Brain`). A theme that sets its own
+    // thinking glyph keeps it; only the built-in sparkle is replaced.
+    BeuiAgentTraceKind.thinking =>
+      icons.thinking == const BeuiAgentIcons().thinking
+          ? LucideIcons.brain
+          : icons.thinking,
     BeuiAgentTraceKind.message => icons.message,
     // No theme slot for `pencil-line` / `image` — see `_ToolRow._actionIcon`.
     BeuiAgentTraceKind.write => LucideIcons.pencil_line,
@@ -1750,7 +1916,7 @@ class _TraceRow extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: colors.muted.withValues(alpha: 0.8),
-                    borderRadius: rowTheme.shapes.control,
+                    borderRadius: rowTheme.shapes.pill,
                   ),
                   child: Text(
                     item.detail!,

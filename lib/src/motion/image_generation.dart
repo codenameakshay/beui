@@ -5,13 +5,17 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../locale/beui_locale.dart';
+import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
+import '_transient_icon_swap.dart';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -106,13 +110,38 @@ const Map<BeuiImageGenerationStatus, double> _kOverlayOpacity = {
   BeuiImageGenerationStatus.error: 0,
 };
 
-const Map<BeuiImageGenerationStatus, String> _kStatusText = {
-  BeuiImageGenerationStatus.queued: 'Waiting to generate',
-  BeuiImageGenerationStatus.generating: 'Generating image',
-  BeuiImageGenerationStatus.refining: 'Refining details',
-  BeuiImageGenerationStatus.complete: 'Image ready',
-  BeuiImageGenerationStatus.error: 'Generation failed',
+/// English strings for [BeuiImageGeneration]. Override per instance with
+/// `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `imageGeneration`, the same keys as the source's
+/// `imageGenerationMessages`. The five status keys are the status names.
+/// `{status}` and `{prompt}` fill `labelWithPrompt`; `{prompt}` fills
+/// `quotedPrompt`. Order: the widget's `labels`, the app's provider, then the
+/// themed [BeuiAgentStrings.retry] when a theme sets it, then these defaults.
+const Map<String, String> beuiImageGenerationMessages = {
+  'queued': 'Waiting to generate',
+  'generating': 'Generating image',
+  'refining': 'Refining details',
+  'complete': 'Image ready',
+  'error': 'Generation failed',
+  'labelWithPrompt': '{status}: {prompt}',
+  'quotedPrompt': '“{prompt}”',
+  'retry': 'Try again',
 };
+
+/// The retry label: the caller's or the app's string first, then a theme's
+/// [BeuiAgentStrings.retry] when the theme changed it from its built-in
+/// `Retry`, then the English "Try again" of this component.
+String _retryLabel(BeuiTranslator t, BeuiAgentStrings themed) {
+  if (_overriddenKey(t, 'retry')) return t('retry');
+  return themed.retry != const BeuiAgentStrings().retry
+      ? themed.retry
+      : t('retry');
+}
+
+bool _overriddenKey(BeuiTranslator t, String key) =>
+    (t.labels?.containsKey(key) ?? false) ||
+    (t.provided?.containsKey(key) ?? false);
 
 // ---------------------------------------------------------------------------
 // Motion tokens (local curves mirroring source timings)
@@ -244,6 +273,7 @@ class BeuiImageGeneration extends StatelessWidget {
     this.cancelLabel,
     this.onRetry,
     this.reserveErrorSlot = true,
+    this.labels,
     super.key,
   });
 
@@ -312,12 +342,25 @@ class BeuiImageGeneration extends StatelessWidget {
   /// you would rather have the 52px back on the happy path.
   final bool reserveErrorSlot;
 
+  /// Overrides for the built-in strings, keyed as
+  /// [beuiImageGenerationMessages]. Wins over the app's [BeuiLocaleProvider].
+  /// The status names, `labelWithPrompt`, `quotedPrompt` and `retry` are the
+  /// keys.
+  final BeuiMessages? labels;
+
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final strings = BeuiAgentTheme.of(context).strings;
+    final t = BeuiTranslator.of(
+      context,
+      'imageGeneration',
+      beuiImageGenerationMessages,
+      labels,
+    );
     final mediaState = _kMediaState[status]!;
-    final resolvedStatusText = statusText ?? _kStatusText[status]!;
+    final resolvedStatusText = statusText ?? t(status.name);
     final active = _isActive(status);
     final clampedProgress = progress?.clamp(0.0, 1.0);
     final percent = clampedProgress == null
@@ -326,11 +369,15 @@ class BeuiImageGeneration extends StatelessWidget {
 
     // "Generating image, 42%: a quiet mountain landscape at sunset".
     final progressSuffix = (percent != null && active) ? ', $percent%' : '';
+    final statusWithProgress = '$resolvedStatusText$progressSuffix';
     final resolvedLabel =
         label ??
         (prompt != null
-            ? '$resolvedStatusText$progressSuffix: $prompt'
-            : '$resolvedStatusText$progressSuffix');
+            ? t('labelWithPrompt', {
+                'status': statusWithProgress,
+                'prompt': prompt!,
+              })
+            : statusWithProgress);
 
     final frame = _ImageFrame(
       colors: colors,
@@ -369,35 +416,33 @@ class BeuiImageGeneration extends StatelessWidget {
             statusText: resolvedStatusText,
             percent: active ? percent : null,
             prompt: prompt,
+            quotedPrompt: prompt == null
+                ? null
+                : t('quotedPrompt', {'prompt': prompt!}),
           ),
         ],
         if (reserveRetry)
-          // The slot exists in every status; only its contents fade.
-          SizedBox(
+          // The slot exists in every status; only its contents fade. A driven
+          // fade, not an `AnimatedOpacity`, so a settled message holds no
+          // `Opacity` at rest.
+          _RetrySlot(
             height: _retrySlotHeight,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 150),
-              curve: beuiEaseOut,
-              opacity: showRetryNow ? 1 : 0,
-              child: IgnorePointer(
-                ignoring: !showRetryNow,
-                child: ExcludeSemantics(
-                  excluding: !showRetryNow,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 12), // mt-3
-                    child: _RetryButton(
-                      colors: colors,
-                      reduce: reduce,
-                      onRetry: onRetry!,
-                    ),
-                  ),
-                ),
-              ),
+            showing: showRetryNow,
+            child: _RetryButton(
+              colors: colors,
+              reduce: reduce,
+              label: _retryLabel(t, strings),
+              onRetry: onRetry!,
             ),
           )
         else if (showRetryNow) ...[
           const SizedBox(height: 12), // mt-3
-          _RetryButton(colors: colors, reduce: reduce, onRetry: onRetry!),
+          _RetryButton(
+            colors: colors,
+            reduce: reduce,
+            label: _retryLabel(t, strings),
+            onRetry: onRetry!,
+          ),
         ],
       ],
     );
@@ -452,44 +497,6 @@ class _ImageFrame extends StatelessWidget {
   final String cancelLabel;
   final Widget? child;
 
-  /// One frame of the media: the four channels resolved to plain numbers.
-  ///
-  /// Split out so the reduced-motion path can supply snapped values for scale
-  /// and blur without duplicating the filter composition.
-  Widget _mediaLayer({
-    required double opacity,
-    required double saturate,
-    required double scale,
-    required double blurPx,
-  }) {
-    final sigma = beuiBlurSigma(blurPx);
-    // Force children to fill the frame
-    // (source `[&>*]:size-full object-cover`).
-    Widget media = SizedBox.expand(child: child ?? const SizedBox.shrink());
-    if (sigma > 0.05 || (saturate - 1).abs() > 0.01) {
-      ImageFilter filter = _saturationFilter(saturate);
-      if (sigma > 0.05) {
-        filter = ImageFilter.compose(
-          outer: filter,
-          inner: ImageFilter.blur(
-            sigmaX: sigma,
-            sigmaY: sigma,
-            tileMode: TileMode.decal,
-          ),
-        );
-      }
-      media = ImageFiltered(imageFilter: filter, child: media);
-    }
-    return Opacity(
-      opacity: opacity.clamp(0.0, 1.0),
-      child: Transform.scale(
-        scale: scale,
-        filterQuality: FilterQuality.medium,
-        child: media,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     // The channel split the project rule asks for, not one switch for all four.
@@ -512,12 +519,11 @@ class _ImageFrame extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: colors.muted,
-            borderRadius: BeuiAgentTheme.of(
-              context,
-            ).shapes.nested, // rounded-xl
+            // rounded-2xl (16px), the card corner.
+            borderRadius: BeuiAgentTheme.of(context).shapes.card,
           ),
           child: ClipRRect(
-            borderRadius: BeuiAgentTheme.of(context).shapes.nested,
+            borderRadius: BeuiAgentTheme.of(context).shapes.card,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -531,11 +537,12 @@ class _ImageFrame extends StatelessWidget {
                       motion: colourMotion,
                       builder: (context, saturate, _) {
                         if (snapMovement) {
-                          return _mediaLayer(
+                          return _MediaLayer(
                             opacity: opacity,
                             saturate: saturate,
                             scale: mediaState.scale,
                             blurPx: mediaState.blurPx,
+                            child: child,
                           );
                         }
                         return SingleMotionBuilder(
@@ -545,11 +552,12 @@ class _ImageFrame extends StatelessWidget {
                             return SingleMotionBuilder(
                               value: mediaState.blurPx,
                               motion: movementMotion,
-                              builder: (context, blurPx, _) => _mediaLayer(
+                              builder: (context, blurPx, _) => _MediaLayer(
                                 opacity: opacity,
                                 saturate: saturate,
                                 scale: scale,
                                 blurPx: blurPx,
+                                child: child,
                               ),
                             );
                           },
@@ -589,7 +597,7 @@ class _ImageFrame extends StatelessWidget {
                             resolution!,
                             style: TextStyle(
                               fontFamily: 'monospace',
-                              fontSize: 10,
+                              fontSize: 11, // text-[11px]
                               height: 1.4,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
@@ -630,6 +638,77 @@ class _ImageFrame extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// One frame of the media: blur, saturation, opacity and scale resolved to plain
+/// numbers.
+///
+/// Only the layers that are not at rest are built. A settled image holds the
+/// bare child, with no `Opacity`, `ImageFiltered` or `Transform` in the tree,
+/// because a transcript keeps many settled images. The child sits under a
+/// [GlobalKey], so when a layer comes or goes the media keeps its state rather
+/// than reloading.
+class _MediaLayer extends StatefulWidget {
+  const _MediaLayer({
+    required this.opacity,
+    required this.saturate,
+    required this.scale,
+    required this.blurPx,
+    required this.child,
+  });
+
+  final double opacity;
+  final double saturate;
+  final double scale;
+  final double blurPx;
+  final Widget? child;
+
+  @override
+  State<_MediaLayer> createState() => _MediaLayerState();
+}
+
+class _MediaLayerState extends State<_MediaLayer> {
+  final GlobalKey _mediaKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final sigma = beuiBlurSigma(widget.blurPx);
+    final filtered = sigma > 0.05 || (widget.saturate - 1).abs() > 0.01;
+    final scaled = (widget.scale - 1).abs() > 0.0005;
+    final faded = widget.opacity < 0.999;
+
+    // Force children to fill the frame
+    // (source `[&>*]:size-full object-cover`).
+    Widget out = KeyedSubtree(
+      key: _mediaKey,
+      child: SizedBox.expand(child: widget.child ?? const SizedBox.shrink()),
+    );
+    if (filtered) {
+      ImageFilter filter = _saturationFilter(widget.saturate);
+      if (sigma > 0.05) {
+        filter = ImageFilter.compose(
+          outer: filter,
+          inner: ImageFilter.blur(
+            sigmaX: sigma,
+            sigmaY: sigma,
+            tileMode: TileMode.decal,
+          ),
+        );
+      }
+      out = ImageFiltered(imageFilter: filter, child: out);
+    }
+    if (scaled) {
+      out = Transform.scale(
+        scale: widget.scale,
+        filterQuality: FilterQuality.medium,
+        child: out,
+      );
+    }
+    if (faded) {
+      out = Opacity(opacity: widget.opacity.clamp(0.0, 1.0), child: out);
+    }
+    return out;
   }
 }
 
@@ -967,17 +1046,20 @@ class _DitherFieldState extends State<_DitherField>
 
   void _ensureSize(Size size) {
     if (_size == size) return;
+    final first = !_sized;
     _size = size;
-    if (!_sized) {
+    _sized = true;
+    if (first || widget.reduce) {
+      // Sizing the canvas clears it, and reduced motion has no frame loop to
+      // repaint it. So a resize re-centres the static field on the new box.
       _pointer.value = Offset(size.width / 2, size.height / 2);
       _target = _pointer.value;
-      _sized = true;
-      if (widget.reduce) {
-        // One static draw after layout.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _stepPointer();
-        });
-      }
+    }
+    if (widget.reduce) {
+      // One static draw after layout, and again after every resize.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _stepPointer();
+      });
     }
   }
 
@@ -1084,6 +1166,7 @@ class _StatusBlock extends StatelessWidget {
     required this.statusText,
     required this.percent,
     required this.prompt,
+    this.quotedPrompt,
   });
 
   final BeuiColors colors;
@@ -1093,6 +1176,9 @@ class _StatusBlock extends StatelessWidget {
   final String statusText;
   final int? percent;
   final String? prompt;
+
+  /// The translated prompt, already in quotes. Falls back to the English quotes.
+  final String? quotedPrompt;
 
   @override
   Widget build(BuildContext context) {
@@ -1107,34 +1193,38 @@ class _StatusBlock extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showStatus)
-          Semantics(
-            liveRegion: true,
-            label: line,
-            child: ExcludeSemantics(
-              child: Row(
-                children: [
-                  _DitherMark(
+        if (showStatus) ...[
+          // The line is spoken by the announcer. The visible row is excluded
+          // from semantics so the same words are not read twice. A live region
+          // around an empty box never speaks, which is why this is an announcer.
+          BeuiAnnouncer(line),
+          ExcludeSemantics(
+            child: Row(
+              children: [
+                BeuiTransientIconSwap(
+                  id: _isActive(status) ? 'active' : status,
+                  child: _DitherMark(
                     status: status,
                     reduce: reduce,
                     color: statusColor,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _StatusLabel(
-                      text: line,
-                      reduce: reduce,
-                      color: statusColor,
-                    ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _StatusLabel(
+                    text: line,
+                    reduce: reduce,
+                    color: statusColor,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
+        ],
         if (prompt != null) ...[
           if (showStatus) const SizedBox(height: 2), // mt-0.5
           Text(
-            '“$prompt”',
+            quotedPrompt ?? '“$prompt”',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -1321,15 +1411,93 @@ class _DitherMarkState extends State<_DitherMark>
 // Retry button
 // ---------------------------------------------------------------------------
 
+/// The error slot: the retry control, held in place on every status.
+///
+/// The slot takes its height on every status so arriving at an error costs no
+/// layout shift. Its contents fade with a driven 150ms ease-out, so the slot
+/// carries no `AnimatedOpacity`: at rest it is a plain box.
+class _RetrySlot extends StatefulWidget {
+  const _RetrySlot({
+    required this.height,
+    required this.showing,
+    required this.child,
+  });
+
+  final double height;
+  final bool showing;
+  final Widget child;
+
+  @override
+  State<_RetrySlot> createState() => _RetrySlotState();
+}
+
+class _RetrySlotState extends State<_RetrySlot>
+    with SingleTickerProviderStateMixin {
+  // Created in initState (see the note on `_DitherMarkState`).
+  late final AnimationController _fade;
+
+  @override
+  void initState() {
+    super.initState();
+    _fade = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      value: widget.showing ? 1 : 0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(_RetrySlot old) {
+    super.didUpdateWidget(old);
+    if (widget.showing != old.showing) {
+      _fade.animateTo(
+        widget.showing ? 1 : 0,
+        duration: const Duration(milliseconds: 150),
+        curve: beuiEaseOut,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: widget.height,
+      child: FadeTransition(
+        opacity: _fade,
+        child: IgnorePointer(
+          ignoring: !widget.showing,
+          child: ExcludeSemantics(
+            excluding: !widget.showing,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12), // mt-3
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RetryButton extends StatefulWidget {
   const _RetryButton({
     required this.colors,
     required this.reduce,
+    required this.label,
     required this.onRetry,
   });
 
   final BeuiColors colors;
   final bool reduce;
+
+  /// The visible and spoken name of the control.
+  final String label;
   final VoidCallback onRetry;
 
   @override
@@ -1344,8 +1512,11 @@ class _RetryButtonState extends State<_RetryButton> {
   @override
   Widget build(BuildContext context) {
     final scale = (!widget.reduce && _pressed) ? 0.97 : 1.0;
-    final bg = _hovered ? widget.colors.muted : Colors.transparent;
-    final retryLabel = BeuiAgentTheme.of(context).strings.retry;
+    // A faint foreground tint on hover (source `hover:bg-foreground/[0.06]`).
+    final bg = _hovered
+        ? widget.colors.foreground.withValues(alpha: 0.06)
+        : Colors.transparent;
+    final retryLabel = widget.label;
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -1404,12 +1575,16 @@ class _RetryButtonState extends State<_RetryButton> {
                           color: widget.colors.foreground,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          retryLabel,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: widget.colors.foreground,
+                        // Flexible: at large text sizes in a compact frame the
+                        // label wraps rather than running past the row.
+                        Flexible(
+                          child: Text(
+                            retryLabel,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: widget.colors.foreground,
+                            ),
                           ),
                         ),
                       ],

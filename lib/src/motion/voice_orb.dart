@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
@@ -55,6 +56,16 @@ const beuiVoiceOrbCanvasKey = ValueKey<String>('beui_voice_orb_canvas');
 @visibleForTesting
 const beuiVoiceOrbErrorKey = ValueKey<String>('beui_voice_orb_error');
 
+/// English strings for [BeuiVoiceOrb]. Override per instance with `labels`, or
+/// app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `voiceOrb`, the same keys as the source's `voiceOrbMessages`.
+/// Order: the widget's `labels`, the app's provider, then the themed
+/// `BeuiAgentStrings.orbUnavailable`, then this default.
+const Map<String, String> beuiVoiceOrbMessages = {
+  'unavailable': 'Orb rendering unavailable',
+};
+
 double _level(double value) => value.isFinite ? value.clamp(0.0, 1.0) : 0.0;
 
 double _speedOf(double value) => value.isFinite ? math.max(0.0, value) : 1.0;
@@ -83,6 +94,7 @@ class BeuiVoiceOrb extends StatefulWidget {
     this.speed = 1,
     this.onError,
     this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -118,6 +130,11 @@ class BeuiVoiceOrb extends StatefulWidget {
   /// Accessible name. When null the orb is hidden from assistive
   /// technology (source `aria-hidden` when no `aria-label`).
   final String? semanticLabel;
+
+  /// Overrides for the built-in strings, keyed as [beuiVoiceOrbMessages]: the
+  /// fallback copy shown when the orb cannot render. Wins over the app's
+  /// [BeuiLocaleProvider] and over the themed `orbUnavailable` string.
+  final BeuiMessages? labels;
 
   /// Test hook: when non-null, [_BeuiVoiceOrbState] fails to load the
   /// program and shows the error fallback. Reset in `addTearDown`.
@@ -430,13 +447,26 @@ class _BeuiVoiceOrbState extends State<BeuiVoiceOrb>
 
     final reduce = _reduced;
     final live = widget.active && !reduce;
+    // The caller's or the app's string wins; otherwise the themed one, so a
+    // theme keeps working (the same order as the other components).
+    final t = BeuiTranslator.of(
+      context,
+      'voiceOrb',
+      beuiVoiceOrbMessages,
+      widget.labels,
+    );
+    final errorText =
+        (widget.labels?.containsKey('unavailable') ?? false) ||
+            (t.provided?.containsKey('unavailable') ?? false)
+        ? t('unavailable')
+        : BeuiAgentTheme.of(context).strings.orbUnavailable;
 
     Widget shell(double smooth) {
       final activity = live ? _level(smooth) : 0.0;
       _smoothActivity = activity;
       Widget surface;
       if (_error != null) {
-        surface = _ErrorFallback(key: beuiVoiceOrbErrorKey);
+        surface = _ErrorFallback(key: beuiVoiceOrbErrorKey, text: errorText);
       } else {
         final shader = _shader;
         surface = CustomPaint(
@@ -501,12 +531,14 @@ class _BeuiVoiceOrbState extends State<BeuiVoiceOrb>
 }
 
 class _ErrorFallback extends StatelessWidget {
-  const _ErrorFallback({super.key});
+  const _ErrorFallback({required this.text, super.key});
+
+  /// The fallback copy, already resolved.
+  final String text;
 
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
-    final strings = BeuiAgentTheme.of(context).strings;
     return DecoratedBox(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
@@ -518,7 +550,7 @@ class _ErrorFallback extends StatelessWidget {
         child: Center(
           child: ExcludeSemantics(
             child: Text(
-              strings.orbUnavailable,
+              text,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
