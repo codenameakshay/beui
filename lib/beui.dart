@@ -171,7 +171,8 @@ export 'src/motion/infinite_masonry.dart'
         BeuiInfiniteMasonryKey,
         BeuiMasonryItemBuilder,
         BeuiMasonryKeyBuilder,
-        BeuiMasonrySizeEstimator;
+        BeuiMasonrySizeEstimator,
+        beuiInfiniteMasonryMessages;
 export 'src/motion/input.dart' show BeuiInput, BeuiInputStyle;
 export 'src/motion/knockout_bracket.dart'
     show
@@ -218,7 +219,8 @@ export 'src/motion/prediction_market.dart'
         BeuiPredictionMarketMode,
         BeuiPredictionMarketOrder,
         BeuiPredictionMarketOutcome,
-        BeuiPredictionMarketQuote;
+        BeuiPredictionMarketQuote,
+        beuiPredictionMarketMessages;
 
 // Overlay foundation (tooltip, drawer, sheet, modal, command-palette, …).
 export 'src/motion/parallax.dart' show BeuiParallax, BeuiParallaxAxis;
@@ -303,7 +305,8 @@ export 'src/motion/table/table.dart'
         BeuiTableColumn,
         BeuiTableInsertPosition,
         BeuiTableSizing,
-        BeuiTableIntrinsicSample;
+        BeuiTableIntrinsicSample,
+        beuiTableMessages;
 export 'src/motion/tabs.dart'
     show BeuiTab, BeuiTabs, BeuiTabsIcons, BeuiTabsVariant, beuiTabsMessages;
 export 'src/motion/text_cascade.dart' show BeuiTextCascade;
@@ -714,7 +717,8 @@ export 'src/motion/prediction_market_card.dart'
         BeuiPredictionMarketCard,
         BeuiPredictionMarketCardOutcome,
         BeuiPredictionMarketCardSelection,
-        BeuiPredictionMarketCardSide;
+        BeuiPredictionMarketCardSide,
+        beuiPredictionMarketCardMessages;
 export 'src/motion/project_folder.dart'
     show BeuiProjectFolder, BeuiProjectFolderPreview;
 export 'src/motion/signup_form.dart'

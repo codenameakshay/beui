@@ -1,5 +1,6 @@
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
@@ -192,4 +193,102 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('a trade can be placed with the keyboard alone', (tester) async {
+    BeuiPredictionMarketOrder? order;
+    var trades = 0;
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiPredictionMarket(
+          onValueChange: (value) => order = value,
+          onTrade: (_, _) => trades++,
+        ),
+        width: 400,
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    await press(LogicalKeyboardKey.tab); // Buy
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(order!.mode, BeuiPredictionMarketMode.sell);
+    await press(LogicalKeyboardKey.arrowLeft);
+    expect(order!.mode, BeuiPredictionMarketMode.buy);
+    await press(LogicalKeyboardKey.tab); // the first outcome
+    final first = order!.outcomeId;
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(order!.outcomeId, isNot(first));
+    await press(LogicalKeyboardKey.tab); // the amount
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+    await press(LogicalKeyboardKey.tab); // the first quick amount
+    await press(LogicalKeyboardKey.enter);
+    expect(double.parse(order!.amount), greaterThan(0));
+    for (var i = 0; i < 8 && trades == 0; i++) {
+      await press(LogicalKeyboardKey.tab);
+      if (FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<BeuiStatefulButton>() !=
+          null) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pumpAndSettle();
+      }
+    }
+    expect(trades, 1);
+  });
+
+  testWidgets('the amount is one named field with a caret after its digits', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiPredictionMarket(defaultAmount: '25'), width: 400),
+    );
+    await tester.pumpAndSettle();
+    final field = find.semantics.byLabel('Amount');
+    expect(field, findsOne);
+    expect(field.evaluate().single.flagsCollection.isTextField, isTrue);
+    await tester.enterText(find.byType(EditableText), '250');
+    await tester.pumpAndSettle();
+    final editable = tester.state<EditableTextState>(find.byType(EditableText));
+    final box = editable.renderEditable;
+    final caret = box.localToGlobal(
+      box.getLocalRectForCaret(const TextPosition(offset: 3)).topLeft,
+    );
+    expect(caret.dx, closeTo(tester.getTopRight(find.text('0').first).dx, 3));
+    // The dollar sign keeps the font of the app.
+    final style = tester
+        .widget<AnimatedDefaultTextStyle>(
+          find
+              .ancestor(
+                of: find.text(r'$'),
+                matching: find.byType(AnimatedDefaultTextStyle),
+              )
+              .first,
+        )
+        .style;
+    expect(
+      style.fontFamily,
+      DefaultTextStyle.of(
+        tester.element(find.byType(BeuiPredictionMarket)),
+      ).style.fontFamily,
+    );
+    handle.dispose();
+  });
+
+  testWidgets('the order type sits at the right edge, tabs at full size', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiPredictionMarket(), width: 360),
+    );
+    await tester.pumpAndSettle();
+    final card = tester.getRect(find.byType(BeuiPredictionMarket));
+    final arrow = tester.getRect(find.byIcon(LucideIcons.chevron_down));
+    expect(card.right - arrow.right, closeTo(17, 0.5));
+    final buy = tester.renderObject<RenderBox>(find.text('Buy'));
+    expect(tester.getRect(find.text('Buy')).width, closeTo(buy.size.width, 1));
+  });
 }

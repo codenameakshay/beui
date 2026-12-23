@@ -230,4 +230,44 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('arrows go from the open handle into its menu, both ways', (
+    tester,
+  ) async {
+    final inserted = <String>[];
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiTable<int>(
+          data: const [1, 2, 3],
+          getRowId: (row, _) => '$row',
+          onInsertRow: (id, at) => inserted.add('$id $at'),
+          columns: [
+            BeuiTableColumn(
+              key: 'Name',
+              header: 'Name',
+              value: (row) => 'Row $row',
+            ),
+          ],
+        ),
+        width: 600,
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('Row 2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(LucideIcons.ellipsis_vertical).last);
+    await tester.pumpAndSettle();
+    expect(find.text('Insert before'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(inserted, hasLength(1));
+    expect(inserted.single, contains('before'));
+    expect(find.text('Insert before'), findsNothing);
+  });
 }

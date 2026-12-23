@@ -4,12 +4,14 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_press_target.dart';
 import '_format.dart';
 import '_shake.dart';
 import 'button/base.dart';
@@ -466,8 +468,12 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              spacing: 16, // gap-4
               children: [
+                // The tabs get the larger share (source `shrink-0`).
                 Flexible(
+                  flex: 3,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.bottomLeft,
@@ -481,8 +487,8 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
                     ),
                   ),
                 ),
-                const Spacer(),
                 Flexible(
+                  flex: 2,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.bottomRight,
@@ -748,7 +754,14 @@ class _ModeTabsState extends State<_ModeTabs> {
     BeuiPredictionMarketMode.sell: GlobalKey(),
   };
   final GlobalKey _rowKey = GlobalKey();
+  final _ChoiceGroup _choices = _ChoiceGroup();
   Rect? _indicator;
+
+  @override
+  void dispose() {
+    _choices.dispose();
+    super.dispose();
+  }
 
   void _measure() {
     SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -775,27 +788,30 @@ class _ModeTabsState extends State<_ModeTabs> {
           spacing: 20, // gap-5
           children: [
             for (final mode in BeuiPredictionMarketMode.values)
-              Semantics(
-                button: true,
+              _Choice(
+                label: widget.t(mode.name),
                 selected: mode == widget.mode,
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => widget.onChanged(mode),
-                    child: Padding(
-                      key: _keys[mode],
-                      padding: const EdgeInsets.only(bottom: 12), // pb-3
-                      child: Text(
-                        widget.t(mode.name),
-                        style: TextStyle(
-                          fontSize: 24, // text-2xl
-                          fontWeight: FontWeight.w500,
-                          color: mode == widget.mode
-                              ? colors.foreground
-                              : colors.mutedForeground,
-                        ),
-                      ),
+                ringRadius: 8,
+                onStep: (step) {
+                  const modes = BeuiPredictionMarketMode.values;
+                  final next = modes[(mode.index + step) % modes.length];
+                  widget.onChanged(next);
+                  return next.name;
+                },
+                id: mode.name,
+                group: _choices,
+                onPressed: () => widget.onChanged(mode),
+                child: Padding(
+                  key: _keys[mode],
+                  padding: const EdgeInsets.only(bottom: 12), // pb-3
+                  child: Text(
+                    widget.t(mode.name),
+                    style: TextStyle(
+                      fontSize: 24, // text-2xl
+                      fontWeight: FontWeight.w500,
+                      color: mode == widget.mode
+                          ? colors.foreground
+                          : colors.mutedForeground,
                     ),
                   ),
                 ),
@@ -865,7 +881,14 @@ class _OutcomeCells extends StatefulWidget {
 class _OutcomeCellsState extends State<_OutcomeCells> {
   final GlobalKey _stackKey = GlobalKey();
   final Map<String, GlobalKey> _keys = {};
+  final _ChoiceGroup _choices = _ChoiceGroup();
   Rect? _pill;
+
+  @override
+  void dispose() {
+    _choices.dispose();
+    super.dispose();
+  }
 
   GlobalKey _keyFor(String id) => _keys.putIfAbsent(id, GlobalKey.new);
 
@@ -937,13 +960,20 @@ class _OutcomeCellsState extends State<_OutcomeCells> {
           Row(
             spacing: 8, // gap-2
             children: [
-              for (final outcome in widget.outcomes)
+              for (final (index, outcome) in widget.outcomes.indexed)
                 Expanded(
                   child: _OutcomeLabel(
                     key: _keyFor(outcome.id),
                     outcome: outcome,
                     selected: outcome.id == widget.selectedId,
                     colors: colors,
+                    group: _choices,
+                    onStep: (step) {
+                      final all = widget.outcomes;
+                      final next = all[(index + step) % all.length];
+                      widget.onTap(next);
+                      return next.id;
+                    },
                     onTap: () => widget.onTap(outcome),
                   ),
                 ),
@@ -962,10 +992,14 @@ class _OutcomeLabel extends StatelessWidget {
     required this.outcome,
     required this.selected,
     required this.colors,
+    required this.group,
+    required this.onStep,
     required this.onTap,
     super.key,
   });
 
+  final _ChoiceGroup group;
+  final String Function(int step) onStep;
   final BeuiPredictionMarketOutcome outcome;
   final bool selected;
   final BeuiColors colors;
@@ -982,31 +1016,99 @@ class _OutcomeLabel extends StatelessWidget {
         ? (selected ? red : red.withValues(alpha: dark ? 0.50 : 0.55))
         : (selected ? emerald : colors.mutedForeground);
 
-    return Semantics(
-      button: true,
+    final text = '${outcome.label} ${_formatCents(outcome.price)}';
+    return _Choice(
+      label: text,
       selected: selected,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: SizedBox(
-            height: 56, // h-14
-            child: Center(
-              child: Text(
-                '${outcome.label} ${_formatCents(outcome.price)}',
-                style: TextStyle(
-                  fontSize: 16, // text-base
-                  fontWeight: FontWeight.w500,
-                  color: foreground,
-                ),
-              ),
+      ringRadius: 28,
+      pressScale: 0.99,
+      id: outcome.id,
+      group: group,
+      onStep: onStep,
+      onPressed: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56), // h-14
+        child: Center(
+          heightFactor: 1,
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16, // text-base
+              fontWeight: FontWeight.w500,
+              color: foreground,
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// The focus nodes of one row of choices, by id.
+class _ChoiceGroup {
+  final Map<String, FocusNode> _nodes = {};
+  FocusNode node(String id) => _nodes.putIfAbsent(id, FocusNode.new);
+  void dispose() {
+    for (final node in _nodes.values) {
+      node.dispose();
+    }
+  }
+}
+
+/// One of a row of choices, as a tab: Tab stops on the chosen one, and the
+/// arrow keys move the choice.
+class _Choice extends StatelessWidget {
+  const _Choice({
+    required this.label,
+    required this.selected,
+    required this.ringRadius,
+    required this.id,
+    required this.group,
+    required this.onStep,
+    required this.onPressed,
+    required this.child,
+    this.pressScale = 1,
+  });
+
+  final String label;
+  final bool selected;
+  final double ringRadius;
+  final double pressScale;
+  final String id;
+  final _ChoiceGroup group;
+
+  /// Chooses the neighbour [step] away and returns its id.
+  final String Function(int step) onStep;
+  final VoidCallback onPressed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, event) {
+      if (event is KeyUpEvent) return KeyEventResult.ignored;
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      final step = switch (event.logicalKey) {
+        LogicalKeyboardKey.arrowLeft => rtl ? 1 : -1,
+        LogicalKeyboardKey.arrowRight => rtl ? -1 : 1,
+        _ => 0,
+      };
+      if (step == 0) return KeyEventResult.ignored;
+      group.node(onStep(step)).requestFocus();
+      return KeyEventResult.handled;
+    },
+    child: BeuiPressTarget(
+      label: label,
+      selected: selected,
+      ringRadius: ringRadius,
+      pressScale: pressScale,
+      focusNode: group.node(id)..skipTraversal = !selected,
+      onActivate: (_) => onPressed(),
+      builder: (context, _) => child,
+    ),
+  );
 }
 
 class _AmountCard extends StatelessWidget {
@@ -1041,34 +1143,41 @@ class _AmountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final buy = order.mode == BeuiPredictionMarketMode.buy;
+    final amountLabel = t(buy ? 'amount' : 'shares');
+    // The host's font, for the text styles that replace it.
+    final ambient = DefaultTextStyle.of(context).style;
+    final digits = ambient.copyWith(
+      fontSize: fontSize,
+      fontWeight: FontWeight.w600,
+      height: 1,
+      letterSpacing: 0,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
-    Widget chip(String label, VoidCallback onTap) => Semantics(
-      button: true,
+    Widget chip(String label, VoidCallback onTap) => BeuiPressTarget(
+      label: label,
       enabled: !disabled,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: disabled ? null : onTap,
-          child: Container(
-            height: 36, // h-9
-            padding: const EdgeInsets.symmetric(horizontal: 14), // px-3.5
-            decoration: BoxDecoration(
-              color: colors.background,
-              borderRadius: BorderRadius.circular(999), // rounded-full
-            ),
-            // `widthFactor: 1` keeps the chip hugging its label. A bare
-            // `alignment:` on the Container would let it expand to the Wrap's
-            // full width, stacking the chips one per line.
-            child: Center(
-              widthFactor: 1,
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: colors.foreground,
-                ),
-              ),
+      pressScale: 0.95,
+      ringRadius: 18,
+      onActivate: (_) => onTap(),
+      builder: (context, _) => Container(
+        constraints: const BoxConstraints(minHeight: 36), // h-9
+        padding: const EdgeInsets.symmetric(horizontal: 14), // px-3.5
+        decoration: BoxDecoration(
+          color: colors.background,
+          borderRadius: BorderRadius.circular(999), // rounded-full
+        ),
+        // Hugs its label. A bare `alignment:` would take the Wrap's full
+        // width and stack the chips one per line.
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: colors.foreground,
             ),
           ),
         ),
@@ -1084,13 +1193,16 @@ class _AmountCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Text(
-            t(buy ? 'amount' : 'shares'),
-            style: TextStyle(
-              fontSize: 20, // text-xl
-              height: 28 / 20, // …/28
-              fontWeight: FontWeight.w500,
-              color: colors.foreground,
+          // The field below carries this name.
+          ExcludeSemantics(
+            child: Text(
+              amountLabel,
+              style: TextStyle(
+                fontSize: 20, // text-xl
+                height: 28 / 20, // …/28
+                fontWeight: FontWeight.w500,
+                color: colors.foreground,
+              ),
             ),
           ),
           const SizedBox(height: 20),
@@ -1098,54 +1210,68 @@ class _AmountCard extends StatelessWidget {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: disabled ? null : focusNode.requestFocus,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (buy)
-                      AnimatedDefaultTextStyle(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (buy)
+                    ExcludeSemantics(
+                      child: AnimatedDefaultTextStyle(
                         duration: const Duration(milliseconds: 200),
-                        style: TextStyle(
-                          fontSize: fontSize,
-                          fontWeight: FontWeight.w600,
-                          height: 1,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                        style: digits.copyWith(
                           color: colors.mutedForeground.withValues(alpha: 0.65),
                         ),
                         child: const Text('\$'),
                       ),
-                    _AnimatedAmount(
-                      value: controller.text.isEmpty ? '0' : controller.text,
-                      placeholder: controller.text.isEmpty,
-                      fontSize: fontSize,
-                      reduce: reduce,
-                      colors: colors,
                     ),
-                  ],
-                ),
-                // The transparent input owns editing.
-                Positioned.fill(
-                  child: ExcludeSemantics(
-                    child: Opacity(
-                      opacity: 0,
-                      child: EditableText(
-                        controller: controller,
-                        focusNode: focusNode,
-                        readOnly: disabled,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
+                  // The real field lies over the digits with its text unseen,
+                  // so its caret sits where the next digit will roll in.
+                  Stack(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: ExcludeSemantics(
+                          child: _AnimatedAmount(
+                            value: controller.text.isEmpty
+                                ? '0'
+                                : controller.text,
+                            placeholder: controller.text.isEmpty,
+                            fontSize: fontSize,
+                            reduce: reduce,
+                            colors: colors,
+                          ),
                         ),
-                        style: const TextStyle(color: Colors.transparent),
-                        cursorColor: Colors.transparent,
-                        backgroundCursorColor: Colors.transparent,
-                        onChanged: onChanged,
                       ),
-                    ),
+                      Positioned.fill(
+                        child: Semantics(
+                          label: amountLabel,
+                          enabled: !disabled,
+                          child: EditableText(
+                            controller: controller,
+                            focusNode: focusNode,
+                            readOnly: disabled,
+                            showCursor: !disabled,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            style: digits.copyWith(
+                              color: const Color(0x00000000),
+                            ),
+                            cursorColor: colors.foreground,
+                            cursorWidth: 2,
+                            backgroundCursorColor: colors.mutedForeground,
+                            selectionColor: colors.foreground.withValues(
+                              alpha: 0.1,
+                            ),
+                            onChanged: onChanged,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 32), // mt-8
@@ -1249,6 +1375,7 @@ class _AnimatedAmountState extends State<_AnimatedAmount> {
       fontSize: widget.fontSize,
       fontWeight: FontWeight.w600,
       height: 1,
+      letterSpacing: 0,
       fontFeatures: const [FontFeature.tabularFigures()],
       color: widget.placeholder
           ? widget.colors.mutedForeground.withValues(alpha: 0.55)

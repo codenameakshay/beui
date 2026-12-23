@@ -24,8 +24,10 @@ const double _menuGap = 4;
 /// Keeps the panel this far from the screen's edges (source `placement.ts`).
 const double _menuEdge = 8;
 
-/// One item's height: 6px padding each side around a 20px line.
-const double _menuItemHeight = 32;
+/// One item's height: 6px padding each side around a 20px line, which grows
+/// with the user's text.
+double _menuItemHeight(BuildContext context) =>
+    12 + MediaQuery.textScalerOf(context).scale(14) * 20 / 14;
 
 /// The small handle-triggered dropdown shared by the row and column handles -
 /// the Flutter port of `table-menu.tsx`.
@@ -65,16 +67,22 @@ class _TableMenu extends StatefulWidget {
 
 class _TableMenuState extends State<_TableMenu> {
   bool _open = false;
+  bool _focused = false;
   final GlobalKey _triggerKey = GlobalKey();
   final BeuiMenuNavigator _navigator = BeuiMenuNavigator();
   final List<FocusNode> _itemFocus = [];
   late final FocusNode _focusNode = FocusNode(
     onKeyEvent: (_, event) {
-      if (_open &&
-          event is KeyDownEvent &&
-          event.logicalKey == LogicalKeyboardKey.tab &&
-          !HardwareKeyboard.instance.isShiftPressed) {
+      if (!_open || event is! KeyDownEvent) return KeyEventResult.ignored;
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.arrowDown ||
+          (key == LogicalKeyboardKey.tab &&
+              !HardwareKeyboard.instance.isShiftPressed)) {
         _itemNode(0).requestFocus();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp) {
+        _itemNode(widget.items.length - 1).requestFocus();
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
@@ -89,7 +97,14 @@ class _TableMenuState extends State<_TableMenu> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.detach();
     _navigator.dispose();
     _focusNode.dispose();
     for (final node in _itemFocus) {
@@ -168,6 +183,7 @@ class _TableMenuState extends State<_TableMenu> {
         label: widget.label,
         child: FocusableActionDetector(
           focusNode: _focusNode,
+          onFocusChange: (focused) => setState(() => _focused = focused),
           shortcuts: const {
             SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
             SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
@@ -188,26 +204,30 @@ class _TableMenuState extends State<_TableMenu> {
                 _focusNode.requestFocus();
                 _setOpen(!_open);
               },
-              child: Container(
-                key: _triggerKey,
-                width: widget.width,
-                height: widget.height,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colors.primary,
-                  borderRadius: BorderRadius.circular(999),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  widget.icon,
-                  size: 12,
-                  color: colors.primaryForeground,
+              child: BeuiFocusRing(
+                focused: _focused && BeuiInputModality.keyboard.value,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  key: _triggerKey,
+                  width: widget.width,
+                  height: widget.height,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colors.primary,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.12),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    widget.icon,
+                    size: 12,
+                    color: colors.primaryForeground,
+                  ),
                 ),
               ),
             ),
@@ -227,7 +247,7 @@ class _TableMenuState extends State<_TableMenu> {
     }
     final screen = MediaQuery.sizeOf(context);
     final trigger = box.localToGlobal(Offset.zero) & box.size;
-    final height = widget.items.length * _menuItemHeight + 16 + 2;
+    final height = widget.items.length * _menuItemHeight(context) + 16 + 2;
     final roomBelow = screen.height - _menuEdge - (trigger.bottom + _menuGap);
     final flip =
         roomBelow < height && trigger.top - _menuGap - _menuEdge >= height;
@@ -259,11 +279,19 @@ class _TableMenuState extends State<_TableMenu> {
             color: colors.background,
             border: Border.all(color: colors.border),
             borderRadius: BorderRadius.circular(16), // rounded-2xl
-            boxShadow: [
+            // Tailwind `shadow-xl`.
+            boxShadow: const [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.18),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
+                color: Color(0x1A000000),
+                blurRadius: 20.78,
+                spreadRadius: -5,
+                offset: Offset(0, 20),
+              ),
+              BoxShadow(
+                color: Color(0x1A000000),
+                blurRadius: 7.79,
+                spreadRadius: -6,
+                offset: Offset(0, 8),
               ),
             ],
           ),
@@ -347,6 +375,19 @@ class _MenuItem extends StatefulWidget {
 
 class _MenuItemState extends State<_MenuItem> {
   bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.detach();
+    super.dispose();
+  }
 
   void _select() {
     widget.onClose();
@@ -356,6 +397,7 @@ class _MenuItemState extends State<_MenuItem> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
     final colors = widget.colors;
     final fg = item.destructive ? colors.destructive : colors.foreground;
     final hoverBg = item.destructive
@@ -366,6 +408,7 @@ class _MenuItemState extends State<_MenuItem> {
       button: true,
       child: FocusableActionDetector(
         focusNode: widget.focusNode,
+        onFocusChange: (focused) => setState(() => _focused = focused),
         shortcuts: const {
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
           SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
@@ -388,7 +431,7 @@ class _MenuItemState extends State<_MenuItem> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: _hovered ? hoverBg : Colors.transparent,
+                color: _hovered || focusVisible ? hoverBg : Colors.transparent,
                 borderRadius: BorderRadius.circular(999), // rounded-full
               ),
               child: Row(
@@ -398,7 +441,11 @@ class _MenuItemState extends State<_MenuItem> {
                   Expanded(
                     child: Text(
                       item.label,
-                      style: TextStyle(fontSize: 14, color: fg),
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 20 / 14,
+                        color: fg,
+                      ),
                     ),
                   ),
                 ],

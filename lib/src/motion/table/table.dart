@@ -27,6 +27,8 @@ import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '../checkbox.dart';
+import '../_input_modality.dart';
+import '../_focus_ring.dart';
 import '../menu/_menu_navigation.dart';
 import 'intrinsic_layout.dart';
 import 'intrinsic_measurement.dart';
