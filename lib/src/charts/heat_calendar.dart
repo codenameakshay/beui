@@ -651,6 +651,14 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
     if (previous != null && previous.month == date.month) {
       return null;
     }
+    // The first label yields when the next month starts within two columns, or
+    // the two would run together.
+    if (week == 0) {
+      for (var next = 1; next <= 2 && next < state.widget.weeks; next++) {
+        final later = state._startDate().add(Duration(days: next * 7));
+        if (later.month != date.month) return null;
+      }
+    }
     return OverflowBox(
       maxWidth: 40,
       alignment: Alignment.centerLeft,

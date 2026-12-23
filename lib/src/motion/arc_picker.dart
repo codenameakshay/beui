@@ -608,120 +608,145 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                     ? [BoxShadow(color: colors.focusRing, spreadRadius: 2)]
                     : null,
               ),
-              child: ClipRect(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    for (var index = 0; index < widget.options.length; index++)
-                      AnimatedBuilder(
-                        animation: _position,
-                        builder: (context, _) {
-                          final at = _position.value;
-                          final distance = index - at;
-                          final angle = (distance * _spacing / _radius).clamp(
-                            -1.5,
-                            1.5,
-                          );
-                          final bend = _radius * (1 - math.cos(angle));
-                          final along = _radius * math.sin(angle);
-                          final dx = _horizontal
-                              ? along
-                              : widget.side == BeuiArcPickerSide.left
-                              ? bend
-                              : -bend;
-                          final dy = _horizontal
-                              ? (widget.side == BeuiArcPickerSide.top
-                                    ? bend
-                                    : -bend)
-                              : along;
-                          final centerY = _horizontal
-                              ? widget.side == BeuiArcPickerSide.top
-                                    ? 36.0
-                                    : height - 36
-                              : height / 2;
-                          final centerX = anchorX;
-                          final selected = index == _activeIndex;
-                          final option = widget.options[index];
-                          final visibleOpacity =
-                              (((shown / 2 + 0.5 - distance.abs()) / 1.5).clamp(
-                                0,
-                                1,
-                              )).toDouble();
-                          final rotation =
-                              widget.side == BeuiArcPickerSide.left ||
-                                  widget.side == BeuiArcPickerSide.bottom
-                              ? -angle
-                              : angle;
-                          final maxWidth = math.max(
-                            0.0,
-                            available - (_horizontal ? 64 : 48),
-                          );
-                          return Positioned(
-                            left: _horizontal ? 0 : centerX + dx,
-                            right: _horizontal ? 0 : null,
-                            top: centerY + dy - labelHeight / 2,
-                            height: labelHeight,
-                            width: _horizontal ? null : maxWidth,
-                            child: Transform.translate(
-                              offset: _horizontal
-                                  ? Offset(dx, 0)
-                                  : Offset(
-                                      widget.side == BeuiArcPickerSide.left
-                                          ? -maxWidth
-                                          : 0,
-                                      0,
-                                    ),
-                              child: Transform.rotate(
-                                angle: rotation,
-                                // It pivots on the end by the bracket.
-                                alignment: _horizontal
-                                    ? Alignment.center
-                                    : widget.side == BeuiArcPickerSide.left
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: Opacity(
-                                  opacity: widget.disabled
-                                      ? visibleOpacity * 0.5
-                                      : visibleOpacity *
-                                            (option.disabled ? 0.35 : 1),
-                                  child: Align(
-                                    alignment: _horizontal
-                                        ? Alignment.center
-                                        : widget.side == BeuiArcPickerSide.left
-                                        ? Alignment.centerRight
-                                        : Alignment.centerLeft,
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxWidth: maxWidth,
+              child: ShaderMask(
+                // Source: the labels fade out over the first and last 12%. The focus ring
+                // stays outside the mask, whole.
+                blendMode: BlendMode.dstIn,
+                shaderCallback: LinearGradient(
+                  begin: _horizontal
+                      ? Alignment.centerLeft
+                      : Alignment.topCenter,
+                  end: _horizontal
+                      ? Alignment.centerRight
+                      : Alignment.bottomCenter,
+                  colors: const [
+                    Color(0x00000000),
+                    Color(0xFF000000),
+                    Color(0xFF000000),
+                    Color(0x00000000),
+                  ],
+                  stops: const [0, 0.12, 0.88, 1],
+                ).createShader,
+                child: ClipRect(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (
+                        var index = 0;
+                        index < widget.options.length;
+                        index++
+                      )
+                        AnimatedBuilder(
+                          animation: _position,
+                          builder: (context, _) {
+                            final at = _position.value;
+                            final distance = index - at;
+                            final angle = (distance * _spacing / _radius).clamp(
+                              -1.5,
+                              1.5,
+                            );
+                            final bend = _radius * (1 - math.cos(angle));
+                            final along = _radius * math.sin(angle);
+                            final dx = _horizontal
+                                ? along
+                                : widget.side == BeuiArcPickerSide.left
+                                ? bend
+                                : -bend;
+                            final dy = _horizontal
+                                ? (widget.side == BeuiArcPickerSide.top
+                                      ? bend
+                                      : -bend)
+                                : along;
+                            final centerY = _horizontal
+                                ? widget.side == BeuiArcPickerSide.top
+                                      ? 36.0
+                                      : height - 36
+                                : height / 2;
+                            final centerX = anchorX;
+                            final selected = index == _activeIndex;
+                            final option = widget.options[index];
+                            final visibleOpacity =
+                                (((shown / 2 + 0.5 - distance.abs()) / 1.5)
+                                        .clamp(0, 1))
+                                    .toDouble();
+                            final rotation =
+                                widget.side == BeuiArcPickerSide.left ||
+                                    widget.side == BeuiArcPickerSide.bottom
+                                ? -angle
+                                : angle;
+                            final maxWidth = math.max(
+                              0.0,
+                              available - (_horizontal ? 64 : 48),
+                            );
+                            return Positioned(
+                              left: _horizontal ? 0 : centerX + dx,
+                              right: _horizontal ? 0 : null,
+                              top: centerY + dy - labelHeight / 2,
+                              height: labelHeight,
+                              width: _horizontal ? null : maxWidth,
+                              child: Transform.translate(
+                                offset: _horizontal
+                                    ? Offset(dx, 0)
+                                    : Offset(
+                                        widget.side == BeuiArcPickerSide.left
+                                            ? -maxWidth
+                                            : 0,
+                                        0,
                                       ),
-                                      child: Semantics(
-                                        inMutuallyExclusiveGroup: true,
-                                        checked: selected,
-                                        enabled:
-                                            !widget.disabled &&
-                                            !option.disabled,
-                                        child: GestureDetector(
-                                          behavior: HitTestBehavior.opaque,
-                                          onTap:
-                                              widget.disabled || option.disabled
-                                              ? null
-                                              : () => _moveTo(index),
-                                          child: Padding(
-                                            padding: _labelPadding,
-                                            child: Text(
-                                              option.label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              textAlign: _horizontal
-                                                  ? TextAlign.center
-                                                  : widget.side ==
-                                                        BeuiArcPickerSide.left
-                                                  ? TextAlign.right
-                                                  : TextAlign.left,
-                                              style: textStyle.copyWith(
-                                                color: selected
-                                                    ? colors.primary
-                                                    : colors.mutedForeground,
+                                child: Transform.rotate(
+                                  angle: rotation,
+                                  // It pivots on the end by the bracket.
+                                  alignment: _horizontal
+                                      ? Alignment.center
+                                      : widget.side == BeuiArcPickerSide.left
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: Opacity(
+                                    opacity: widget.disabled
+                                        ? visibleOpacity * 0.5
+                                        : visibleOpacity *
+                                              (option.disabled ? 0.35 : 1),
+                                    child: Align(
+                                      alignment: _horizontal
+                                          ? Alignment.center
+                                          : widget.side ==
+                                                BeuiArcPickerSide.left
+                                          ? Alignment.centerRight
+                                          : Alignment.centerLeft,
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          maxWidth: maxWidth,
+                                        ),
+                                        child: Semantics(
+                                          inMutuallyExclusiveGroup: true,
+                                          checked: selected,
+                                          enabled:
+                                              !widget.disabled &&
+                                              !option.disabled,
+                                          child: GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap:
+                                                widget.disabled ||
+                                                    option.disabled
+                                                ? null
+                                                : () => _moveTo(index),
+                                            child: Padding(
+                                              padding: _labelPadding,
+                                              child: Text(
+                                                option.label,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                textAlign: _horizontal
+                                                    ? TextAlign.center
+                                                    : widget.side ==
+                                                          BeuiArcPickerSide.left
+                                                    ? TextAlign.right
+                                                    : TextAlign.left,
+                                                style: textStyle.copyWith(
+                                                  color: selected
+                                                      ? colors.primary
+                                                      : colors.mutedForeground,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -731,113 +756,115 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
-                    AnimatedBuilder(
-                      animation: _position,
-                      builder: (context, _) {
-                        final text = widget.options.isEmpty
-                            ? null
-                            : widget.options[_activeIndex].label;
-                        // The frame spans the label with its padding.
-                        final textWidth = text == null
-                            ? 0.0
-                            : math.min(
-                                _textWidth(context, text, textStyle) +
-                                    _labelPadding.horizontal,
-                                math.max(0.0, available - 48),
-                              );
-                        final bracketWidth = _textWidth(
-                          context,
-                          '[',
-                          textStyle,
-                        );
-                        final verticalCenter =
-                            (_horizontal
-                                    ? (widget.side == BeuiArcPickerSide.top
-                                          ? 36.0
-                                          : height - 36)
-                                    : height / 2)
-                                .toDouble();
-                        final bracketMotion = motionFor(
-                          context,
-                          beuiSpringLayout,
-                          isMovement: true,
-                        );
-                        Widget buildBracket(double animatedTextWidth) {
-                          final expansion = reduce
+                            );
+                          },
+                        ),
+                      AnimatedBuilder(
+                        animation: _position,
+                        builder: (context, _) {
+                          final text = widget.options.isEmpty
+                              ? null
+                              : widget.options[_activeIndex].label;
+                          // The frame spans the label with its padding.
+                          final textWidth = text == null
                               ? 0.0
-                              : _expansion.value.clamp(0.0, 1.0);
-                          final gap = _bracketGap + 6 * expansion;
-                          Widget bracket(String text) => Transform.scale(
-                            scaleY: 1 - .08 * expansion,
-                            child: Text(
-                              text,
-                              style: textStyle.copyWith(color: colors.primary),
-                            ),
+                              : math.min(
+                                  _textWidth(context, text, textStyle) +
+                                      _labelPadding.horizontal,
+                                  math.max(0.0, available - 48),
+                                );
+                          final bracketWidth = _textWidth(
+                            context,
+                            '[',
+                            textStyle,
                           );
-                          final x = _horizontal
-                              ? 0.0
-                              : widget.side == BeuiArcPickerSide.right
-                              ? anchorX - bracketWidth - gap
-                              : anchorX -
-                                    animatedTextWidth -
-                                    bracketWidth -
-                                    gap;
-                          return Positioned(
-                            left: _horizontal ? 0 : x,
-                            right: _horizontal ? 0 : null,
-                            top: verticalCenter - lineHeight / 2,
-                            child: ExcludeSemantics(
-                              child: IgnorePointer(
-                                child: Opacity(
-                                  opacity: text == null ? 0 : 0.85,
-                                  // A label as wide as the picker pushes the brackets
-                                  // past its edge, where they are clipped.
-                                  child: OverflowBox(
-                                    fit: OverflowBoxFit.deferToChild,
-                                    maxWidth: double.infinity,
-                                    alignment: _horizontal
-                                        ? Alignment.center
-                                        : Alignment.centerLeft,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        bracket('['),
-                                        SizedBox(width: gap),
-                                        SizedBox(width: animatedTextWidth),
-                                        SizedBox(width: gap),
-                                        bracket(']'),
-                                      ],
+                          final verticalCenter =
+                              (_horizontal
+                                      ? (widget.side == BeuiArcPickerSide.top
+                                            ? 36.0
+                                            : height - 36)
+                                      : height / 2)
+                                  .toDouble();
+                          final bracketMotion = motionFor(
+                            context,
+                            beuiSpringLayout,
+                            isMovement: true,
+                          );
+                          Widget buildBracket(double animatedTextWidth) {
+                            final expansion = reduce
+                                ? 0.0
+                                : _expansion.value.clamp(0.0, 1.0);
+                            final gap = _bracketGap + 6 * expansion;
+                            Widget bracket(String text) => Transform.scale(
+                              scaleY: 1 - .08 * expansion,
+                              child: Text(
+                                text,
+                                style: textStyle.copyWith(
+                                  color: colors.primary,
+                                ),
+                              ),
+                            );
+                            final x = _horizontal
+                                ? 0.0
+                                : widget.side == BeuiArcPickerSide.right
+                                ? anchorX - bracketWidth - gap
+                                : anchorX -
+                                      animatedTextWidth -
+                                      bracketWidth -
+                                      gap;
+                            return Positioned(
+                              left: _horizontal ? 0 : x,
+                              right: _horizontal ? 0 : null,
+                              top: verticalCenter - lineHeight / 2,
+                              child: ExcludeSemantics(
+                                child: IgnorePointer(
+                                  child: Opacity(
+                                    opacity: text == null ? 0 : 0.85,
+                                    // A label as wide as the picker pushes the brackets
+                                    // past its edge, where they are clipped.
+                                    child: OverflowBox(
+                                      fit: OverflowBoxFit.deferToChild,
+                                      maxWidth: double.infinity,
+                                      alignment: _horizontal
+                                          ? Alignment.center
+                                          : Alignment.centerLeft,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          bracket('['),
+                                          SizedBox(width: gap),
+                                          SizedBox(width: animatedTextWidth),
+                                          SizedBox(width: gap),
+                                          bracket(']'),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        }
+                            );
+                          }
 
-                        if (bracketMotion is NoMotion) {
-                          return buildBracket(textWidth);
-                        }
-                        return SingleMotionBuilder(
-                          value: textWidth,
-                          motion: bracketMotion,
-                          builder: (context, animatedTextWidth, _) =>
-                              buildBracket(animatedTextWidth),
-                        );
-                      },
-                    ),
-                    if (widget.options.isEmpty)
-                      Center(
-                        child: Text(
-                          t('empty'),
-                          style: TextStyle(color: colors.mutedForeground),
-                        ),
+                          if (bracketMotion is NoMotion) {
+                            return buildBracket(textWidth);
+                          }
+                          return SingleMotionBuilder(
+                            value: textWidth,
+                            motion: bracketMotion,
+                            builder: (context, animatedTextWidth, _) =>
+                                buildBracket(animatedTextWidth),
+                          );
+                        },
                       ),
-                  ],
+                      if (widget.options.isEmpty)
+                        Center(
+                          child: Text(
+                            t('empty'),
+                            style: TextStyle(color: colors.mutedForeground),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -23,6 +23,24 @@ BeuiHeatCalendar _chart({
 );
 
 void main() {
+  testWidgets('the first month yields when the next starts beside it', (
+    tester,
+  ) async {
+    BeuiHeatCalendar chart(int weeks) => BeuiHeatCalendar(
+      weeks: weeks,
+      endDate: DateTime.utc(2026, 10, 21),
+      values: List.generate(weeks, (_) => List.filled(7, 0.5)),
+    );
+    // Starts on Sep 28, and October a column later.
+    await tester.pumpWidget(beuiTestApp(chart(4)));
+    expect(find.text('Oct'), findsOneWidget);
+    expect(find.text('Sep'), findsNothing);
+    // Starts on Sep 14, three columns before October.
+    await tester.pumpWidget(beuiTestApp(chart(6)));
+    expect(find.text('Oct'), findsOneWidget);
+    expect(find.text('Sep'), findsOneWidget);
+  });
+
   testWidgets('renders Monday-first cells and exposes count/date semantics', (
     tester,
   ) async {

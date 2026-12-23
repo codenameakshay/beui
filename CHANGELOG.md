@@ -56,6 +56,8 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * The expanding arrow button no longer grows to the width of its parent on hover.
 * The slide button's fill, label and icon travel with the thumb when you let go early.
 * The 404 spotlight follows the pointer.
+* The arc picker's outer labels fade out instead of being cut off.
+* Heat Calendar drops its first month label when the next one starts beside it, so the two no longer run together.
 * `BeuiTextScramble` no longer crashes when its text changes a second time.
 * The multi-chain swap shows the right dollar value from 1,000 up, and the wallet card no longer prints `$9.999` as `$9.100`.
 * Numbers, tickers and morphing Latin text keep their order in right-to-left layouts.

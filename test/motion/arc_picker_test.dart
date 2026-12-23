@@ -322,4 +322,16 @@ void main() {
       matchesGoldenFile('goldens/beui_arc_picker.png'),
     );
   });
+
+  testWidgets('the labels fade out at both ends', (tester) async {
+    await tester.pumpWidget(_app(defaultValue: 'two'));
+    await tester.pumpAndSettle();
+    final mask = tester.widget<ShaderMask>(
+      find.descendant(
+        of: find.byWidgetPredicate((w) => w is BeuiArcPicker),
+        matching: find.byType(ShaderMask),
+      ),
+    );
+    expect(mask.blendMode, BlendMode.dstIn);
+  });
 }
