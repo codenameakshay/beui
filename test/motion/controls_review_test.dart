@@ -226,9 +226,10 @@ void main() {
       picked.clear();
       await tester.pumpWidget(sidebar(reduce: reduce));
       await _settle(tester);
-      while (!_focused().contains('Inbox')) {
+      for (var i = 0; i < 6 && !_focused().contains('Inbox'); i++) {
         await _press(tester, LogicalKeyboardKey.tab);
       }
+      expect(_focused(), ['Inbox']);
       await _press(tester, LogicalKeyboardKey.enter);
       expect(picked, ['a']);
       await _press(tester, LogicalKeyboardKey.tab);
@@ -461,5 +462,30 @@ void main() {
     await _settle(tester);
     expect(_focused(), ['a']);
     handle.dispose();
+  });
+
+  testWidgets('a held arrow key keeps the arc picker moving', (tester) async {
+    final changes = <String>[];
+    await tester.pumpWidget(
+      _app(
+        BeuiArcPicker(
+          defaultValue: '0',
+          onChanged: changes.add,
+          options: [
+            for (var i = 0; i < 6; i++)
+              BeuiArcPickerOption(value: '$i', label: 'Option $i'),
+          ],
+        ),
+        width: 340,
+      ),
+    );
+    await _press(tester, LogicalKeyboardKey.tab);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    await _settle(tester);
+    expect(changes, ['1', '2']);
   });
 }

@@ -358,7 +358,7 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
   }
 
   void _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent || widget.disabled || widget.options.isEmpty) {
+    if (event is KeyUpEvent || widget.disabled || widget.options.isEmpty) {
       return;
     }
     final enabled = <int>[
