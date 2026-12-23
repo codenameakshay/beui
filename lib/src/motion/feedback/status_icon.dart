@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
-import '../_engine.dart';
 import '../_svg_path.dart';
 import '_feedback_button.dart';
 
@@ -54,12 +53,12 @@ const _spinUpS = 0.4;
 // (2) is what makes the hand-off seamless.
 const _coastS = 0.42;
 const _coastCurve = Cubic(0.5, 1, 0.89, 1);
-// Settling is one motion: the ring closes on a critically damped spring of
-// duration 0.5s and no bounce.
+// Settling is one motion: the ring closes on the source's
+// `{ type: "spring", duration: 0.5, bounce: 0 }`, as motion resolves it.
 const _closeSpring = SpringDescription(
   mass: 1,
-  stiffness: 157.9136704174297,
-  damping: 25.132741228718345,
+  stiffness: 341.024,
+  damping: 36.934,
 );
 const _arcShort = 0.16;
 const _arcLong = 0.62;
@@ -170,12 +169,22 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduceSeen = MediaQuery.disableAnimationsOf(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final changed = reduce != _reduceSeen;
+    _reduceSeen = reduce;
     // The first state is entered here, where the media query can be read, so
     // a icon that mounts already syncing respects reduced motion.
     if (!_started) {
       _started = true;
-      _enter(widget.status, reduce: _reduceSeen, first: true);
+      _enter(widget.status, reduce: reduce, first: true);
+    } else if (changed) {
+      // The setting can change while it turns.
+      if (reduce) {
+        _spinning = false;
+        _coasting = false;
+        _open.stop();
+      }
+      _enter(widget.status, reduce: reduce, first: false);
     }
   }
 
@@ -247,8 +256,11 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
   }
 
   void _startTicker() {
+    // A running ticker keeps its clock: zeroing it would make the next frame
+    // look as long as the whole spin so far.
+    if (_ticker.isActive) return;
     _lastTick = Duration.zero;
-    if (!_ticker.isActive) _ticker.start();
+    _ticker.start();
   }
 
   /// Hands the wheel's momentum to a coast that eases it to rest.
@@ -409,10 +421,11 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
               delay: settled && !reduce
                   ? const Duration(milliseconds: _fillDelayMs)
                   : Duration.zero,
-              builder: (context, fill) => SingleMotionBuilder(
+              builder: (context, fill) => FeedbackSpring(
                 value: fill,
-                motion: motionFor(context, beuiSpringSwap, isMovement: true),
-                builder: (context, p, _) => Opacity(
+                motion: beuiSpringSwap,
+                fades: true,
+                builder: (context, p) => Opacity(
                   opacity: p.clamp(0.0, 1.0),
                   child: Transform.scale(
                     scale: reduce ? 1 : 0.6 + 0.4 * p.clamp(0.0, 1.0),

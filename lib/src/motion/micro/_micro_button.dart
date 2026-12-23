@@ -130,6 +130,7 @@ class MicroPressable extends StatefulWidget {
     this.hint,
     this.enabled = true,
     this.available = true,
+    this.dim = true,
     this.toggled,
     this.pressScale = 0.94,
     this.borderRadius,
@@ -162,6 +163,10 @@ class MicroPressable extends StatefulWidget {
   /// ignores presses and says it is unavailable, without being dimmed (the
   /// source's `aria-disabled`).
   final bool available;
+
+  /// Whether disabled dims the button. Turn it off where the pill around it
+  /// already does, or the two multiply.
+  final bool dim;
 
   /// Pressed state for toggles, or null for a plain button.
   final bool? toggled;
@@ -269,7 +274,7 @@ class _MicroPressableState extends State<MicroPressable> {
     );
 
     return BeuiMinHitTarget(
-      child: Opacity(opacity: enabled ? 1 : 0.5, child: shell),
+      child: Opacity(opacity: enabled || !widget.dim ? 1 : 0.5, child: shell),
     );
   }
 }
@@ -413,6 +418,10 @@ class _MicroFace {
   Widget Function(double progress) build;
   Widget Function(double progress)? leave;
   final SingleMotionController controller;
+
+  /// Carries the face's state from the current slot to a leaving one, so a
+  /// check that has drawn itself does not start again on its way out.
+  final GlobalKey slot = GlobalKey();
   bool leaving = false;
   bool _disposed = false;
 
@@ -521,6 +530,7 @@ class _MicroSwitchState extends State<MicroSwitch>
 
   Widget _faceWidget(_MicroFace face) {
     return AnimatedBuilder(
+      key: face.slot,
       animation: face.controller,
       builder: (context, _) {
         final build = face.leaving && face.leave != null
@@ -542,13 +552,19 @@ class _MicroSwitchState extends State<MicroSwitch>
         for (final face in _leaving)
           Positioned.fill(
             key: ObjectKey(face),
-            child: Center(
-              child: OverflowBox(
-                minWidth: 0,
-                maxWidth: double.infinity,
-                minHeight: 0,
-                maxHeight: double.infinity,
-                child: _faceWidget(face),
+            // On its way out it takes no taps: a second press on a button that
+            // has already acted must not act again.
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Center(
+                  child: OverflowBox(
+                    minWidth: 0,
+                    maxWidth: double.infinity,
+                    minHeight: 0,
+                    maxHeight: double.infinity,
+                    child: _faceWidget(face),
+                  ),
+                ),
               ),
             ),
           ),

@@ -159,6 +159,7 @@ class _BeuiAddToCartState extends State<BeuiAddToCart> {
               child: MicroPressable(
                 label: t('add'),
                 enabled: !disabled,
+                dim: false,
                 focusNode: _addFocus,
                 pressScale: 1,
                 borderRadius: BorderRadius.circular(999),
@@ -239,6 +240,7 @@ class _BeuiAddToCartState extends State<BeuiAddToCart> {
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 4,
             children: [
               stepButton(
                 progress: p,
@@ -265,9 +267,10 @@ class _BeuiAddToCartState extends State<BeuiAddToCart> {
                   liveRegion: true,
                   label: t('quantity', {'count': quantity}),
                   excludeSemantics: true,
-                  child: SizedBox(
-                    width: 32,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 32),
                     child: Center(
+                      widthFactor: 1,
                       child: BeuiDigitSwap(
                         value: quantity,
                         direction: _up

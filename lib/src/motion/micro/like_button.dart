@@ -163,7 +163,11 @@ class _BeuiLikeButtonState extends State<BeuiLikeButton> {
               left: 8 + spark.x * eased - spark.size / 2,
               top: 8 + spark.y * eased - spark.size / 2,
               child: Opacity(
-                opacity: 1 - (2 * local - 1).abs(),
+                opacity: microKeyframe(
+                  local,
+                  const [0, 1, 0],
+                  curves: const [beuiEaseOut],
+                ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: _rose500,

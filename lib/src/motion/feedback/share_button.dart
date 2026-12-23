@@ -11,6 +11,7 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_input_modality.dart';
 import '_feedback_button.dart';
 
 /// English strings for [BeuiShareButton]. Override per instance with `labels`, or
@@ -137,13 +138,20 @@ class BeuiShareButton extends StatefulWidget {
   State<BeuiShareButton> createState() => _BeuiShareButtonState();
 }
 
-class _BeuiShareButtonState extends State<BeuiShareButton> {
+class _BeuiShareButtonState extends State<BeuiShareButton>
+    with BeuiInputModalityAware {
   bool _open = false;
   String? _active;
   String? _done;
   Timer? _doneTimer;
   Timer? _hideTimer;
+  // An action still being carried out: its bubble takes no second press.
+  String? _running;
+  // Counts openings, so an action that finishes after its fan was put away
+  // does not close the next one.
+  int _opening = 0;
   final List<FocusNode> _nodes = [];
+  final FocusNode _triggerFocus = FocusNode(debugLabel: 'share trigger');
   // The fan is in an overlay, shown while it is open and while its bubbles fly
   // home.
   final OverlayPortalController _portal = OverlayPortalController();
@@ -161,6 +169,7 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
     for (final node in _nodes) {
       node.dispose();
     }
+    _triggerFocus.dispose();
     super.dispose();
   }
 
@@ -174,10 +183,13 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
   void _close({bool quiet = false}) {
     _doneTimer?.cancel();
     if (!quiet) beuiPlaySound(context, BeuiSounds.close, enabled: widget.sound);
+    // Focus goes home with the bubbles, or the keyboard would lose its place.
+    if (_nodes.any((node) => node.hasFocus)) _triggerFocus.requestFocus();
     setState(() {
       _open = false;
       _active = null;
       _done = null;
+      _running = null;
     });
     // Keep the fan up until the last bubble has flown home, then take it down.
     _hideTimer?.cancel();
@@ -195,21 +207,37 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
     beuiPlaySound(context, BeuiSounds.open, enabled: widget.sound);
     _hideTimer?.cancel();
     _portal.show();
+    _opening++;
     setState(() => _open = true);
+    // Opened from the keyboard, the first action takes the focus.
+    if (_triggerFocus.hasFocus && focusFromKeyboard && _count > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _open) _node(0).requestFocus();
+      });
+    }
   }
 
   Future<void> _run(String id) async {
+    // One at a time: a second press while the first is under way, or while its
+    // check shows, would share twice.
+    if (_running != null || _done != null) return;
+    _running = id;
+    final opening = _opening;
     try {
       await widget.onAction?.call(id);
     } catch (_) {
+      if (opening == _opening) _running = null;
       return;
     }
-    if (!mounted) return;
+    // Closed meanwhile: there is no bubble left to turn into a check.
+    if (!mounted || !_open || opening != _opening) return;
+    _running = null;
     beuiPlaySound(context, BeuiSounds.success, enabled: widget.sound);
     setState(() {
       _done = id;
       _active = id;
     });
+    _doneTimer?.cancel();
     _doneTimer = Timer(const Duration(milliseconds: _doneMs), () {
       if (mounted) _close(quiet: true);
     });
@@ -330,6 +358,7 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
               link: _link,
               child: FeedbackButtonShell(
                 key: const ValueKey('share-trigger'),
+                focusNode: _triggerFocus,
                 label: _open ? t('close') : t('share'),
                 onActivate: _toggle,
                 pressScale: 0.92,
@@ -408,26 +437,25 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
           ignoring: !_open,
           child: FeedbackDelayedValue<double>(
             value: _open ? 1 : 0,
+            // The fan mounts as it opens, so it starts folded.
+            from: 0,
             delay: delay,
-            builder: (context, open) => SingleMotionBuilder(
+            builder: (context, open) => FeedbackSpring(
               value: open,
-              motion: motionFor(
-                context,
-                _open ? _springFan : _home,
-                isMovement: true,
-              ),
-              builder: (context, p, _) => SingleMotionBuilder(
+              motion: _open ? _springFan : _home,
+              fades: true,
+              builder: (context, p) => FeedbackSpring(
                 value: lifted ? 1 : 0,
-                motion: motionFor(context, _springHover, isMovement: true),
-                builder: (context, hover, _) {
+                motion: _springHover,
+                builder: (context, hover) {
                   final h = reduce ? 0.0 : hover;
                   return Transform.translate(
-                    offset: Offset(
-                      spot.dx * (p - 1),
-                      spot.dy * (p - 1) - 3 * h,
-                    ),
+                    // Reduced motion fades it in where it rests.
+                    offset: reduce
+                        ? Offset.zero
+                        : Offset(spot.dx * (p - 1), spot.dy * (p - 1) - 3 * h),
                     child: Transform.scale(
-                      scale: (reduce ? p : 0.3 + 0.7 * p) * (1 + 0.1 * h),
+                      scale: reduce ? 1 : (0.3 + 0.7 * p) * (1 + 0.1 * h),
                       child: Opacity(
                         opacity: p.clamp(0.0, 1.0),
                         child: _bubbleBody(
@@ -563,10 +591,11 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
         ),
       ),
     );
-    return SingleMotionBuilder(
+    return FeedbackSpring(
       value: lifted ? 1 : 0,
-      motion: motionFor(context, _springHover, isMovement: true),
-      builder: (context, v, _) {
+      motion: _springHover,
+      fades: true,
+      builder: (context, v) {
         final p = v.clamp(0.0, 1.0);
         // The name slides out from its bubble as it shows.
         final slide = reduce ? 0.0 : (1 - p) * 4;
@@ -640,10 +669,11 @@ class FeedbackSwapIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleMotionBuilder(
+    return FeedbackSpring(
       value: shown ? 1 : 0,
-      motion: motionFor(context, beuiSpringPress, isMovement: true),
-      builder: (context, p, _) {
+      motion: beuiSpringPress,
+      fades: true,
+      builder: (context, p) {
         final v = p.clamp(0.0, 1.0);
         return Stack(
           alignment: Alignment.center,

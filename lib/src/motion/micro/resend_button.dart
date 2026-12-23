@@ -117,6 +117,7 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
   String _announcement = '';
   Timer? _tick;
   Timer? _settleTimer;
+  bool _hovered = false;
   // Fills the charge across the cooldown; linear, so it never eases. Created
   // in initState, so dispose never builds it for the first time.
   late final AnimationController _charge;
@@ -254,12 +255,16 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
 
     final ink = filled ? colors.primaryForeground : colors.mutedForeground;
 
-    final pill = Container(
+    final pill = AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.ease,
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: filled
-            ? colors.primary
+            ? colors.primary.withValues(
+                alpha: colors.primary.a * (ready && _hovered ? 0.9 : 1),
+              )
             : colors.foreground.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
@@ -272,7 +277,12 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
         children: [
           // The charge: a primary tint filling the pill from the left as the
           // cooldown runs. Reduced motion steps it once a second instead.
+          // It covers the whole pill: past the 16px padding and the 1px border.
           Positioned.fill(
+            left: -17,
+            right: -17,
+            top: -1,
+            bottom: -1,
             child: AnimatedOpacity(
               opacity: cooling ? 1 : 0,
               duration: const Duration(milliseconds: 160),
@@ -282,14 +292,15 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
                   final fill = reduce
                       ? (_total > 0 ? 1 - _remaining / _total : 1.0)
                       : _charge.value;
-                  return ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: fill.clamp(0.0, 1.0),
-                      child: ColoredBox(
+                  // Clipped from the right, so the pill's own rounding stays.
+                  return ClipRect(
+                    clipper: _ChargeClipper(fill.clamp(0.0, 1.0)),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
                         color: colors.primary.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(999),
                       ),
+                      child: const SizedBox.expand(),
                     ),
                   );
                 },
@@ -371,6 +382,7 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
           // Only a ready button presses; the others hold still.
           pressScale: ready ? 0.95 : 1,
           available: ready,
+          onHoverChanged: (value) => setState(() => _hovered = value),
           onActivate: () => _resend(t),
           child: pill,
         ),
@@ -396,19 +408,22 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
       case _Phase.ready:
         return Opacity(
           opacity: (ready ? 1.0 : 0.5) * shown,
-          child: MicroTween(
-            target: ready && !reduce ? 360 : 0,
-            motion: ready
-                ? _wakeSpring
-                : const CurvedMotion(Duration.zero, beuiEaseOut),
-            reduce: reduce,
-            builder: (context, turn) => Transform.rotate(
-              angle: turn * math.pi / 180,
-              child: MicroGlyph(
-                paths: _rotateCwPaths,
-                strokeColor: ink,
-                strokeWidth: 2.25,
-                size: 16,
+          child: Transform.scale(
+            scale: reduce ? 1 : 0.5 + 0.5 * progress,
+            child: MicroTween(
+              target: ready && !reduce ? 360 : 0,
+              motion: ready
+                  ? _wakeSpring
+                  : const CurvedMotion(Duration.zero, beuiEaseOut),
+              reduce: reduce,
+              builder: (context, turn) => Transform.rotate(
+                angle: turn * math.pi / 180,
+                child: MicroGlyph(
+                  paths: _rotateCwPaths,
+                  strokeColor: ink,
+                  strokeWidth: 2.25,
+                  size: 16,
+                ),
               ),
             ),
           ),
@@ -417,7 +432,7 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
         return Opacity(
           opacity: shown,
           child: Transform.scale(
-            scale: 0.5 + 0.5 * progress,
+            scale: reduce ? 1 : 0.5 + 0.5 * progress,
             child: _Spinner(color: ink, reduce: reduce),
           ),
         );
@@ -425,9 +440,10 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
         return Opacity(
           opacity: shown,
           child: Transform.rotate(
-            angle: -math.pi / 4 * (1 - progress),
+            // Reduced motion fades it in place.
+            angle: reduce ? 0 : -math.pi / 4 * (1 - progress),
             child: Transform.scale(
-              scale: 0.3 + 0.7 * progress,
+              scale: reduce ? 1 : 0.3 + 0.7 * progress,
               child: MicroGlyph(
                 paths: _checkPaths,
                 strokeColor: ink,
@@ -439,6 +455,20 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
         );
     }
   }
+}
+
+/// Reveals the left [level] of a box: `clip-path: inset(0 100-level% 0 0)`.
+class _ChargeClipper extends CustomClipper<Rect> {
+  const _ChargeClipper(this.level);
+
+  final double level;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width * level, size.height);
+
+  @override
+  bool shouldReclip(_ChargeClipper oldClipper) => oldClipper.level != level;
 }
 
 /// The arrow turning into a loader: one turn every 0.8s, evenly, so a spinner

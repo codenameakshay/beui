@@ -137,7 +137,10 @@ class _BeuiBackToTopState extends State<BeuiBackToTop>
   bool _mounted = false;
   bool _reduce = false;
   bool _hovered = false;
+  // Apart: scrolling to the top hides the button while the arrow is still on
+  // its way out, and that must not strand the arrow there.
   int _token = 0;
+  int _launchToken = 0;
 
   // Created in initState: a controller first read in dispose would build a
   // ticker on an unmounted element.
@@ -215,7 +218,8 @@ class _BeuiBackToTopState extends State<BeuiBackToTop>
     // A controller without clients, or a position that has not laid out, has
     // nothing scrolled yet.
     if (controller != null &&
-        controller.hasClients &&
+        // One position only: with several, there is no single offset to read.
+        controller.positions.length == 1 &&
         controller.position.hasPixels) {
       offset = controller.offset;
       if (controller.position.hasContentDimensions) {
@@ -268,7 +272,7 @@ class _BeuiBackToTopState extends State<BeuiBackToTop>
   /// Launches the arrow up and out, then springs a fresh one up from below.
   Future<void> _launchArrow(int token) async {
     await Future.wait([_arrowY.animateTo(-22), _arrowOpacity.animateTo(0)]);
-    if (!mounted || token != _token) return;
+    if (!mounted || token != _launchToken) return;
     _arrowY.value = 14;
     _arrowOpacity.motion = _fadeIn;
     _arrowY.motion = _refill;
@@ -282,7 +286,7 @@ class _BeuiBackToTopState extends State<BeuiBackToTop>
     if (!_reduce) {
       _arrowY.motion = _launch;
       _arrowOpacity.motion = _launch;
-      unawaited(_launchArrow(++_token));
+      unawaited(_launchArrow(++_launchToken));
     }
     if (controller == null || !controller.hasClients) return;
     if (_reduce) {

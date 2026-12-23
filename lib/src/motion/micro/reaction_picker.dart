@@ -29,12 +29,19 @@ const beuiReactionPickerMessages = <String, String>{
   'party': 'Party',
 };
 
-// The tray: five 36px options, a 2px gap, 4px padding and a 1px border.
-const _trayWidth = 198.0;
+// The tray: 36px options, a 2px gap, 4px padding and a 1px border.
 const _trayHeight = 46.0;
 const _optionSize = 36.0;
 const _optionSlot = 38.0;
 const _trayInset = 5.0;
+// The point the tray grows out of: the middle of the trigger's icon, 20px in
+// and, past the 8px gap, half the trigger's height away.
+const _trayOriginX = 20.0;
+const _trayOriginGap = 26.0;
+
+/// The tray's width around [count] options.
+double _trayWidthFor(int count) =>
+    2 * _trayInset + math.max(1, count) * _optionSlot - 2;
 // The gap between the tray and the trigger, and the screen margin it keeps.
 const _gap = 8.0;
 const _margin = 8.0;
@@ -169,7 +176,7 @@ class _RevealClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
     final width =
-        _trayWidth - (_trayWidth - _trayHeight) * reveal.clamp(0.0, 1.0);
+        size.width - (size.width - _trayHeight) * reveal.clamp(0.0, 1.0);
     return Path()..addRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(0, 0, width, _trayHeight),
@@ -293,6 +300,11 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
   _Flight? _flight;
   int _catches = 0;
   bool _trayMounted = false;
+  bool _trayBelow = false;
+  bool _hovered = false;
+  // What the last frame showed as lifted. A move from one option to the next
+  // reports the exit before the enter, so [_active] is already null by then.
+  String? _shownActive;
   bool _openedByHover = false;
   bool _focusOnOpen = false;
   bool _reduce = false;
@@ -400,21 +412,27 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     if (box is! RenderBox || !box.hasSize) return;
     final origin = box.localToGlobal(Offset.zero);
     final screen = MediaQuery.sizeOf(context);
+    final width = _trayWidthFor(_shown.length);
     var left = origin.dx;
-    if (left + _trayWidth > screen.width - _margin) {
-      left = screen.width - _margin - _trayWidth;
+    if (left + width > screen.width - _margin) {
+      left = screen.width - _margin - width;
     }
     if (left < _margin) left = _margin;
     final above = origin.dy - _gap - _trayHeight >= _margin;
+    _trayBelow = !above;
     final top = above
         ? origin.dy - _gap - _trayHeight
         : origin.dy + box.size.height + _gap;
     _trayOffset = Offset(left - origin.dx, top - origin.dy);
   }
 
+  /// Open, and not on its way out: a tray that is closing can open again.
+  bool get _isOpen => _trayMounted && !_closing;
+
   void _open({bool byHover = false, bool byKeyboard = false}) {
-    if (_trayMounted) return;
-    _placeTray();
+    if (_isOpen) return;
+    final reopening = _trayMounted;
+    if (!reopening) _placeTray();
     _reduce = MediaQuery.disableAnimationsOf(context);
     beuiPlaySound(context, BeuiSounds.open, enabled: widget.sound);
     _portal.show();
@@ -432,10 +450,10 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
       _reveal.motion = _revealSpring;
       unawaited(_reveal.animateTo(0));
       _panel.motion = _panelSpring;
-      _panel.value = 0;
+      if (!reopening) _panel.value = 0;
       unawaited(_panel.animateTo(1));
       _panelFade.motion = _panelFadeIn;
-      _panelFade.value = 0;
+      if (!reopening) _panelFade.value = 0;
       unawaited(_panelFade.animateTo(1));
     }
     if (byKeyboard) {
@@ -450,7 +468,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
   }
 
   void _close({bool focusTrigger = false, bool silent = false}) {
-    if (!_trayMounted) return;
+    if (!_isOpen) return;
     final focusWasInTray = _optionFocus.values.any((node) => node.hasFocus);
     if (!silent) {
       beuiPlaySound(context, BeuiSounds.close, enabled: widget.sound);
@@ -478,7 +496,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
 
   /// Removes the tray once it has closed, unless it was reopened meanwhile.
   void _finishClose() {
-    if (!mounted || _panel.value > 0.001) return;
+    if (!mounted || !_closing || _panel.value > 0.001) return;
     setState(() => _trayMounted = false);
     if (_flight == null) _portal.hide();
   }
@@ -489,16 +507,17 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
   }
 
   void _onTapOutside() {
-    if (_trayMounted) _dismiss();
+    if (_isOpen) _dismiss();
   }
 
   void _hoverEnterTrigger() {
     _hoverClose?.cancel();
-    if (!_trayMounted) _open(byHover: true);
+    if (!_isOpen) _open(byHover: true);
   }
 
   void _hoverExit() {
-    if (!_trayMounted || !_openedByHover) return;
+    if (_active != null) setState(() => _active = null);
+    if (!_isOpen || !_openedByHover) return;
     _hoverClose?.cancel();
     _hoverClose = Timer(const Duration(milliseconds: 150), () {
       if (mounted && _openedByHover) _close();
@@ -508,7 +527,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
   void _onTrigger() {
     // A press focuses the trigger, as a button does, so Escape reaches it.
     _triggerFocus.requestFocus();
-    if (_trayMounted) {
+    if (_isOpen) {
       // A tap after a hover-open keeps the tray open rather than closing it.
       if (_openedByHover) {
         setState(() => _openedByHover = false);
@@ -522,7 +541,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
 
   void _hover(String id, List<BeuiReaction> reactions) {
     final index = _indexOf(reactions, id);
-    if (_reduce || _active == null) {
+    if (_reduce || _shownActive == null) {
       _blob.value = index * _optionSlot;
     } else {
       unawaited(_blob.animateTo(index * _optionSlot));
@@ -538,7 +557,12 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
   void _pick(BeuiReaction reaction, List<BeuiReaction> reactions) {
     final previous = _value;
     final next = reaction.id == previous ? null : reaction.id;
-    beuiPlaySound(context, BeuiSounds.select, enabled: widget.sound);
+    beuiPlaySound(
+      context,
+      BeuiSounds.select,
+      enabled: widget.sound,
+      pitch: next == null ? 0.85 : 1.1,
+    );
     _reduce = MediaQuery.disableAnimationsOf(context);
     // Measure both ends now, while the tray is still laid out.
     final path = next == null || _reduce ? null : _measureFlight(reaction);
@@ -700,6 +724,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     final colors = BeuiColors.resolve(context);
     final reactions = _shown =
         widget.reactions ?? _defaultReactions(context, t);
+    _shownActive = _active;
     final value = _value;
     final chosen = _find(reactions, value);
     // While a reaction is in the air, the trigger still shows what it had.
@@ -715,6 +740,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
       focusNode: _triggerFocus,
       borderRadius: BorderRadius.circular(999),
       onHoverChanged: (hovered) {
+        setState(() => _hovered = hovered);
         if (hovered) {
           _hoverEnterTrigger();
         } else {
@@ -732,13 +758,13 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
       extraActions: {
         _OpenIntent: CallbackAction<Intent>(
           onInvoke: (_) {
-            if (!_trayMounted) _open(byKeyboard: true);
+            if (!_isOpen) _open(byKeyboard: true);
             return null;
           },
         ),
         _PressIntent: CallbackAction<Intent>(
           onInvoke: (_) {
-            if (_trayMounted) {
+            if (_isOpen) {
               _onTrigger();
             } else {
               _open(byKeyboard: true);
@@ -749,7 +775,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
         // Escape closes an open tray even while focus is still on the trigger.
         _DismissIntent: CallbackAction<Intent>(
           onInvoke: (_) {
-            if (_trayMounted) _dismiss();
+            if (_isOpen) _dismiss();
             return null;
           },
         ),
@@ -757,14 +783,16 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onLongPress: () {
-          if (!_trayMounted) _open();
+          if (!_isOpen) _open();
         },
         child: Container(
           key: _triggerKey,
           height: 36,
           padding: const EdgeInsets.only(left: 10, right: 14),
           decoration: BoxDecoration(
-            color: shown?.color.withValues(alpha: 0.1),
+            color: shown == null
+                ? (_hovered ? colors.muted.withValues(alpha: 0.6) : null)
+                : shown.color.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: shown == null
@@ -777,7 +805,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
               fontSize: 14,
               fontWeight: FontWeight.w500,
               color: shown == null
-                  ? colors.mutedForeground
+                  ? (_hovered ? colors.foreground : colors.mutedForeground)
                   : (shown.tint ?? shown.color),
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
@@ -876,6 +904,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     required BeuiTranslator t,
   }) {
     final flight = _flight;
+    final width = _trayWidthFor(reactions.length);
     return CompositedTransformFollower(
       link: _link,
       showWhenUnlinked: false,
@@ -883,7 +912,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
       child: Align(
         alignment: Alignment.topLeft,
         child: SizedBox(
-          width: _trayWidth,
+          width: width,
           height: _trayHeight,
           child: TapRegion(
             groupId: _group,
@@ -914,10 +943,13 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
                           active: _active,
                           startIndex: _startIndex(reactions),
                           closing: _closing,
+                          width: width,
+                          below: _trayBelow,
+                          flying: flight?.reaction.id,
                           focusFor: _nodeFor,
                           iconKeyFor: _iconKeyFor,
                           onHover: (id) => _hover(id, reactions),
-                          onLeave: _unhover,
+                          onBlur: _unhover,
                           onPick: (reaction) => _pick(reaction, reactions),
                         ),
                       ),
@@ -953,10 +985,13 @@ class _TrayBody extends StatelessWidget {
     required this.active,
     required this.startIndex,
     required this.closing,
+    required this.width,
+    required this.below,
+    required this.flying,
     required this.focusFor,
     required this.iconKeyFor,
     required this.onHover,
-    required this.onLeave,
+    required this.onBlur,
     required this.onPick,
     super.key,
   });
@@ -972,10 +1007,17 @@ class _TrayBody extends StatelessWidget {
   final String? active;
   final int startIndex;
   final bool closing;
+  final double width;
+
+  /// Whether the tray hangs under the trigger, for want of room above it.
+  final bool below;
+
+  /// The reaction in the air, whose place in the tray is empty meanwhile.
+  final String? flying;
   final FocusNode Function(String id) focusFor;
   final GlobalKey Function(String id) iconKeyFor;
   final ValueChanged<String> onHover;
-  final ValueChanged<String> onLeave;
+  final ValueChanged<String> onBlur;
   final ValueChanged<BeuiReaction> onPick;
 
   @override
@@ -986,7 +1028,7 @@ class _TrayBody extends StatelessWidget {
       builder: (context, _) {
         final entrance = panel.value;
         final body = SizedBox(
-          width: _trayWidth,
+          width: width,
           height: _trayHeight,
           child: Stack(
             clipBehavior: Clip.none,
@@ -1031,7 +1073,8 @@ class _TrayBody extends StatelessWidget {
                                 focus: focusFor(reactions[i].id),
                                 iconKey: iconKeyFor(reactions[i].id),
                                 onHover: () => onHover(reactions[i].id),
-                                onLeave: () => onLeave(reactions[i].id),
+                                flying: reactions[i].id == flying,
+                                onBlur: () => onBlur(reactions[i].id),
                                 onPick: () => onPick(reactions[i]),
                               ),
                             ],
@@ -1064,6 +1107,12 @@ class _TrayBody extends StatelessWidget {
             offset: Offset(0, reduce ? 0 : (closing ? 6 : 8) * (1 - entrance)),
             child: Transform.scale(
               scale: reduce ? 1 : 0.85 + 0.15 * entrance,
+              // Out of the button's icon, and back into it.
+              alignment: Alignment.topLeft,
+              origin: Offset(
+                _trayOriginX,
+                below ? -_trayOriginGap : _trayHeight + _trayOriginGap,
+              ),
               child: body,
             ),
           ),
@@ -1158,20 +1207,23 @@ class _Chip extends StatelessWidget {
                     child: Container(
                       height: 20,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: colors.background,
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: colors.border),
                       ),
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: colors.foreground,
+                      // A width factor, not an alignment, which would stretch it.
+                      child: Center(
+                        widthFactor: 1,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: colors.foreground,
+                          ),
                         ),
                       ),
                     ),
@@ -1198,8 +1250,9 @@ class _Option extends StatelessWidget {
     required this.reduce,
     required this.focus,
     required this.iconKey,
+    required this.flying,
     required this.onHover,
-    required this.onLeave,
+    required this.onBlur,
     required this.onPick,
   });
 
@@ -1211,8 +1264,9 @@ class _Option extends StatelessWidget {
   final bool reduce;
   final FocusNode focus;
   final GlobalKey iconKey;
+  final bool flying;
   final VoidCallback onHover;
-  final VoidCallback onLeave;
+  final VoidCallback onBlur;
   final VoidCallback onPick;
 
   @override
@@ -1255,14 +1309,13 @@ class _Option extends StatelessWidget {
 
     return MouseRegion(
       onEnter: (_) => onHover(),
-      onExit: (_) => onLeave(),
       child: Focus(
         focusNode: focus,
         onFocusChange: (hasFocus) {
           if (hasFocus) {
             onHover();
           } else {
-            onLeave();
+            onBlur();
           }
         },
         child: Semantics(
@@ -1303,7 +1356,11 @@ class _Option extends StatelessWidget {
                             shape: BoxShape.circle,
                             color: picked ? colors.muted : null,
                           ),
-                          child: icon,
+                          // The copy in the air takes over from it.
+                          child: Visibility.maintain(
+                            visible: !flying,
+                            child: icon,
+                          ),
                         ),
                       ),
                     ),

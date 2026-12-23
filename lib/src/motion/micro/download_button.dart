@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -37,6 +38,7 @@ const _stripe = 16.0;
 const _checkPop = SpringMotion(
   SpringDescription(mass: 0.6, stiffness: 500, damping: 30),
 );
+const _checkOut = CurvedMotion(Duration(milliseconds: 140), beuiEaseOut);
 const _checkDraw = CurvedMotion(Duration(milliseconds: 320), beuiEaseOut);
 const _fillDrain = CurvedMotion(Duration(milliseconds: 300), beuiEaseOut);
 const _fillOn = CurvedMotion(Duration(milliseconds: 1), beuiEaseOut);
@@ -130,6 +132,13 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
     }
   }
 
+  /// Takes a report from [run]. One from a run that has ended would move the
+  /// next one's fill, and a NaN (0 of 0 bytes) says nothing.
+  void _reportFrom(int run, double value) {
+    if (run != _run || _phase != _DownloadPhase.downloading) return;
+    if (!value.isNaN) _report(value);
+  }
+
   void _report(double value) {
     if (!mounted) return;
     final clamped = value.clamp(0.0, 1.0);
@@ -165,7 +174,7 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
         );
         await done.future;
       } else {
-        await widget.onDownload!(_report);
+        await widget.onDownload!((value) => _reportFrom(run, value));
       }
     } catch (_) {
       if (!mounted || run != _run) return;
@@ -241,42 +250,45 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
           children: [
             SizedBox.square(
               dimension: 16,
-              child: Stack(
-                children: [
-                  MicroGlyph(
-                    paths: [microTray],
-                    strokeColor: ink,
-                    strokeWidth: 2,
-                  ),
-                  MicroTween(
-                    target: downloading ? 1 : 0,
-                    motion: _fillOn,
-                    reduce: reduce,
-                    builder: (context, _) => AnimatedBuilder(
-                      animation: _drop,
-                      builder: (context, _) {
-                        final opacity = downloading && !reduce
-                            ? _dropOpacity(_drop.value)
-                            : 1.0;
-                        final dy = downloading && !reduce
-                            ? _dropOffset(_drop.value)
-                            : 0.0;
-                        // The drop is in 24-unit icon space; the glyph is 16px.
-                        return Transform.translate(
-                          offset: Offset(0, dy * 16 / 24),
-                          child: Opacity(
-                            opacity: opacity,
-                            child: MicroGlyph(
-                              paths: [microShaft, microHead],
-                              strokeColor: ink,
-                              strokeWidth: 2,
-                            ),
-                          ),
-                        );
-                      },
+              // Clipped, as the source's svg is: the arrow drops in from above.
+              child: ClipRect(
+                child: Stack(
+                  children: [
+                    MicroGlyph(
+                      paths: [microTray],
+                      strokeColor: ink,
+                      strokeWidth: 2,
                     ),
-                  ),
-                ],
+                    MicroTween(
+                      target: downloading ? 1 : 0,
+                      motion: _fillOn,
+                      reduce: reduce,
+                      builder: (context, _) => AnimatedBuilder(
+                        animation: _drop,
+                        builder: (context, _) {
+                          final opacity = downloading && !reduce
+                              ? _dropOpacity(_drop.value)
+                              : 1.0;
+                          final dy = downloading && !reduce
+                              ? _dropOffset(_drop.value)
+                              : 0.0;
+                          // The drop is in 24-unit icon space; the glyph is 16px.
+                          return Transform.translate(
+                            offset: Offset(0, dy * 16 / 24),
+                            child: Opacity(
+                              opacity: opacity,
+                              child: MicroGlyph(
+                                paths: [microShaft, microHead],
+                                strokeColor: ink,
+                                strokeWidth: 2,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -342,7 +354,10 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
                           // The content in ink, under the fill.
                           Opacity(
                             opacity: fade,
-                            child: content(colors.foreground, shown),
+                            child: Transform.scale(
+                              scale: reduce ? 1 : 0.9 + 0.1 * fade,
+                              child: content(colors.foreground, shown),
+                            ),
                           ),
                           // The fill, clipped to the progress, with the
                           // contrasting copy on it.
@@ -416,9 +431,14 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
                                       Center(
                                         child: Opacity(
                                           opacity: fade,
-                                          child: content(
-                                            colors.primaryForeground,
-                                            shown,
+                                          child: Transform.scale(
+                                            scale: reduce
+                                                ? 1
+                                                : 0.9 + 0.1 * fade,
+                                            child: content(
+                                              colors.primaryForeground,
+                                              shown,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -436,7 +456,7 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
                 // The badge's check, popping in once the pill has folded.
                 MicroTween(
                   target: done ? 1 : 0,
-                  motion: done ? _checkPop : microExit,
+                  motion: done ? _checkPop : _checkOut,
                   delay: done
                       ? const Duration(milliseconds: 180)
                       : Duration.zero,
@@ -444,7 +464,11 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
                   builder: (context, pop) => Opacity(
                     opacity: pop.clamp(0.0, 1.0),
                     child: Transform.scale(
-                      scale: reduce ? 1 : 0.4 + 0.6 * pop,
+                      scale: reduce
+                          ? 1
+                          : done
+                          ? 0.4 + 0.6 * pop
+                          : 0.6 + 0.4 * pop,
                       child: MicroTween(
                         target: done ? 1 : 0,
                         motion: _checkDraw,
@@ -523,16 +547,14 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
 /// The arrow drops into the tray: it fades in from above, lands, and fades out
 /// below, on the keyframes 0, 0.6 and 1 of the source.
 double _dropOffset(double t) {
-  if (t < 0.6) return -12 + 12 * _easeIn(t / 0.6);
-  return 3 * _easeIn((t - 0.6) / 0.4);
+  if (t < 0.6) return -12 + 12 * beuiEaseIn.transform(t / 0.6);
+  return 3 * beuiEaseIn.transform((t - 0.6) / 0.4);
 }
 
 double _dropOpacity(double t) {
-  if (t < 0.6) return _easeIn(t / 0.6);
-  return 1 - _easeIn((t - 0.6) / 0.4);
+  if (t < 0.6) return beuiEaseIn.transform(t / 0.6);
+  return 1 - beuiEaseIn.transform((t - 0.6) / 0.4);
 }
-
-double _easeIn(double t) => t * t;
 
 /// Clips to the left [progress] of the box.
 class _FillClipper extends CustomClipper<Rect> {
@@ -548,7 +570,9 @@ class _FillClipper extends CustomClipper<Rect> {
   bool shouldReclip(_FillClipper oldClipper) => oldClipper.progress != progress;
 }
 
-/// Diagonal stripes at -45 degrees, drifting left by [offset].
+/// The source's `repeating-linear-gradient(-45deg, transparent 0 6px, 6px 8px)`:
+/// stripes leaning right, 2px thick and 8px apart across the stripe, drifting
+/// left by [offset].
 class _StripePainter extends CustomPainter {
   const _StripePainter({required this.offset, required this.color});
 
@@ -558,18 +582,15 @@ class _StripePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color.withValues(alpha: 0.12);
-    const period = 8.0;
+    const period = 8 * math.sqrt2;
+    const thickness = 2 * math.sqrt2;
     final h = size.height;
-    for (
-      var x = -h - period + offset % period;
-      x < size.width + h;
-      x += period
-    ) {
+    for (var x = -offset % period - period; x < size.width + h; x += period) {
       final path = Path()
         ..moveTo(x, 0)
-        ..lineTo(x + 2, 0)
-        ..lineTo(x + 2 + h, h)
-        ..lineTo(x + h, h)
+        ..lineTo(x + thickness, 0)
+        ..lineTo(x + thickness - h, h)
+        ..lineTo(x - h, h)
         ..close();
       canvas.drawPath(path, paint);
     }

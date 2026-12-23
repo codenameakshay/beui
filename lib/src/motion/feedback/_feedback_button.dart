@@ -97,6 +97,7 @@ class FeedbackButtonShell extends StatefulWidget {
 class _FeedbackButtonShellState extends State<FeedbackButtonShell> {
   bool _pressed = false;
   bool _focused = false;
+  bool _hasFocus = false;
   bool _hovered = false;
 
   void _activate() {
@@ -131,7 +132,10 @@ class _FeedbackButtonShellState extends State<FeedbackButtonShell> {
       child: BeuiFocusableDetector(
         enabled: enabled,
         focusNode: widget.focusNode,
-        onFocusChange: widget.onFocusChange,
+        onFocusChange: (value) {
+          setState(() => _hasFocus = value);
+          widget.onFocusChange?.call(value);
+        },
         mouseCursor: enabled
             ? SystemMouseCursors.click
             : SystemMouseCursors.forbidden,
@@ -180,9 +184,53 @@ class _FeedbackButtonShellState extends State<FeedbackButtonShell> {
       enabled: enabled,
       label: widget.label,
       toggled: widget.toggled,
+      // The detector's own focus node is excluded with the rest below.
+      focusable: enabled,
+      focused: _hasFocus,
       excludeSemantics: true,
       onTap: enabled ? _activate : null,
       child: control,
+    );
+  }
+}
+
+/// Moves a number to [value] on [motion]. Reduced motion puts it there at once,
+/// or fades it there when [fades] says the number is an opacity.
+///
+/// Not `motionFor` with a movement: that answers with `NoMotion`, which holds a
+/// builder at the value it started on, so a change would never show.
+class FeedbackSpring extends StatelessWidget {
+  /// Creates a number that springs to [value].
+  const FeedbackSpring({
+    required this.value,
+    required this.motion,
+    required this.builder,
+    this.fades = false,
+    super.key,
+  });
+
+  /// The value to reach.
+  final double value;
+
+  /// How it gets there when motion is not reduced.
+  final Motion motion;
+
+  /// Whether reduced motion keeps a short fade.
+  final bool fades;
+
+  /// Builds the child from the value reached so far.
+  final Widget Function(BuildContext context, double value) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (reduce && !fades) return builder(context, value);
+    return SingleMotionBuilder(
+      value: value,
+      motion: reduce
+          ? const CurvedMotion(Duration(milliseconds: 160), beuiEaseOut)
+          : motion,
+      builder: (context, shown, _) => builder(context, shown),
     );
   }
 }
@@ -196,11 +244,16 @@ class FeedbackDelayedValue<T> extends StatefulWidget {
     required this.value,
     required this.delay,
     required this.builder,
+    this.from,
     super.key,
   });
 
   /// The value to reach.
   final T value;
+
+  /// What to show at first build, on the way to [value]. Null shows [value] at
+  /// once.
+  final T? from;
 
   /// How long to wait before a new [value] is passed on. Zero passes it on at
   /// once.
@@ -215,8 +268,22 @@ class FeedbackDelayedValue<T> extends StatefulWidget {
 }
 
 class _FeedbackDelayedValueState<T> extends State<FeedbackDelayedValue<T>> {
-  late T _shown = widget.value;
+  late T _shown = widget.from ?? widget.value;
   Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_shown != widget.value) _passOn();
+  }
+
+  void _passOn() {
+    final next = widget.value;
+    _timer = Timer(widget.delay, () {
+      _timer = null;
+      if (mounted) setState(() => _shown = next);
+    });
+  }
 
   @override
   void didUpdateWidget(FeedbackDelayedValue<T> oldWidget) {
@@ -230,11 +297,7 @@ class _FeedbackDelayedValueState<T> extends State<FeedbackDelayedValue<T>> {
       _shown = widget.value;
       return;
     }
-    final next = widget.value;
-    _timer = Timer(widget.delay, () {
-      _timer = null;
-      if (mounted) setState(() => _shown = next);
-    });
+    _passOn();
   }
 
   @override
