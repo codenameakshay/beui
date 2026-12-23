@@ -20,7 +20,7 @@ class SchedulerIconButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onPressed,
-    this.expanded = false,
+    this.expanded,
     this.enabled = true,
     this.focusNode,
     super.key,
@@ -38,8 +38,9 @@ class SchedulerIconButton extends StatelessWidget {
   /// Tap handler.
   final VoidCallback onPressed;
 
-  /// Whether the button controls an expanded surface (source `aria-expanded`).
-  final bool expanded;
+  /// Whether the surface it controls is open (source `aria-expanded`). Null for
+  /// a button that opens nothing.
+  final bool? expanded;
 
   /// Whether the button responds to input.
   final bool enabled;

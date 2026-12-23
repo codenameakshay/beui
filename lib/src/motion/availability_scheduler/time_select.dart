@@ -14,8 +14,9 @@ import '../_press_target.dart';
 import 'types.dart';
 
 /// Row height of one option in the dropdown list — `py-1.5 text-sm`
-/// (6 + 20 + 6).
-const double _optionExtent = 32;
+/// (6 + 20 + 6), and taller with large text.
+double _optionExtentOf(BuildContext context) =>
+    12 + MediaQuery.textScalerOf(context).scale(14) * 20 / 14;
 
 /// Padding around the option list (`p-1`).
 const double _listPadding = 4;
@@ -87,6 +88,8 @@ class TimeSelect extends StatefulWidget {
 class _TimeSelectState extends State<TimeSelect> {
   bool _open = false;
 
+  double get _optionExtent => _optionExtentOf(context);
+
   /// The option the keyboard is on while the panel is open.
   int _active = 0;
 
@@ -102,6 +105,8 @@ class _TimeSelectState extends State<TimeSelect> {
   void didUpdateWidget(TimeSelect old) {
     super.didUpdateWidget(old);
     if (!widget.live && _open) _close(returnFocus: false);
+    // The other end of the range may move while this list is open.
+    _active = _active.clamp(0, math.max(0, widget.options.length - 1));
   }
 
   @override
@@ -327,6 +332,8 @@ class _TimeSelectState extends State<TimeSelect> {
         child: Focus(
           focusNode: _listFocus,
           autofocus: true,
+          // The active option carries focus for a screen reader.
+          includeSemantics: false,
           onKeyEvent: _onListKey,
           child: ListView.builder(
             controller: controller,
@@ -417,6 +424,8 @@ class _OptionState extends State<_Option> {
     return Semantics(
       button: true,
       selected: widget.selected,
+      focusable: true,
+      focused: widget.active,
       label: widget.option.label,
       onTap: widget.onTap,
       excludeSemantics: true,

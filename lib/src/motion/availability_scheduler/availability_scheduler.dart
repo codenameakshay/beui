@@ -146,7 +146,7 @@ class _BeuiAvailabilitySchedulerState extends State<BeuiAvailabilityScheduler> {
   }
 
   void _copyDay(BeuiDayKey from, List<BeuiDayKey> targets) {
-    final source = _week[from]!;
+    final source = _week[from] ?? _dayOff;
     final next = Map<BeuiDayKey, BeuiDayAvailability>.of(_week);
     final taken = {
       for (final day in _week.values)
@@ -218,7 +218,7 @@ class _BeuiAvailabilitySchedulerState extends State<BeuiAvailabilityScheduler> {
                 day: BeuiDayKey.values[i],
                 names: _dayNames,
                 t: t,
-                state: week[BeuiDayKey.values[i]]!,
+                state: week[BeuiDayKey.values[i]] ?? _dayOff,
                 options: _options,
                 timeLabel: _timeLabel,
                 onChanged: (next) => _setDay(BeuiDayKey.values[i], next),
@@ -230,6 +230,9 @@ class _BeuiAvailabilitySchedulerState extends State<BeuiAvailabilityScheduler> {
     );
   }
 }
+
+/// A day the owner's week does not mention.
+const _dayOff = BeuiDayAvailability(enabled: false, ranges: []);
 
 /// The seven weekday names, Monday first, in the material locale's language.
 ///
