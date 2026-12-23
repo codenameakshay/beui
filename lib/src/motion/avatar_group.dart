@@ -4,15 +4,26 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, PointerExitEvent;
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import 'tooltip.dart';
 
+/// English defaults for [BeuiAvatarGroup]. Override one string per instance
+/// with `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// `{count}` in `showMore` is the number of members not shown.
+const Map<String, String> beuiAvatarGroupMessages = {
+  'label': 'Members',
+  'showFewer': 'Show fewer members',
+  'showMore': 'Show {count} more members',
+};
+
 /// The source-defined avatar sizes.
 enum BeuiAvatarSize {
-  /// 28px circle with 10px initials.
-  sm(28, 10),
+  /// 28px circle with 11px initials.
+  sm(28, 11),
 
   /// 36px circle with 12px initials.
   md(36, 12),
@@ -132,14 +143,19 @@ class _AvatarInitials extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-    child: Text(
-      BeuiAvatar.initialsFor(name),
-      maxLines: 1,
-      softWrap: false,
-      style: TextStyle(
-        color: colors.mutedForeground,
-        fontSize: size.fontSize,
-        fontWeight: FontWeight.w500,
+    // A large text size shrinks the initials to fit the circle; it never
+    // clips them or refuses the size.
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        BeuiAvatar.initialsFor(name),
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(
+          color: colors.mutedForeground,
+          fontSize: size.fontSize,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     ),
   );
@@ -160,7 +176,8 @@ class BeuiAvatarGroup extends StatefulWidget {
     this.expanded,
     this.defaultExpanded = false,
     this.onExpandedChange,
-    this.label = 'Members',
+    this.label,
+    this.labels,
     this.onPointerLeave,
     super.key,
   });
@@ -183,8 +200,13 @@ class BeuiAvatarGroup extends StatefulWidget {
   /// Called after a toggle; uncontrolled state updates first.
   final ValueChanged<bool>? onExpandedChange;
 
-  /// Accessible list name.
-  final String label;
+  /// Accessible list name. Null uses the translated `label` (default
+  /// "Members"); a value passed here always wins.
+  final String? label;
+
+  /// Per-instance overrides for [beuiAvatarGroupMessages]. They win over the
+  /// app-wide [BeuiLocaleProvider]. [label] still wins over both.
+  final BeuiMessages? labels;
 
   /// Called when the pointer leaves the group; hover state then resets.
   final ValueChanged<PointerExitEvent>? onPointerLeave;
@@ -367,6 +389,12 @@ class _BeuiAvatarGroupState extends State<BeuiAvatarGroup> {
     final targetById = {
       for (var i = 0; i < visible.length; i++) visible[i].id: i,
     };
+    final t = BeuiTranslator.of(
+      context,
+      'avatarGroup',
+      beuiAvatarGroupMessages,
+      widget.labels,
+    );
 
     return BeuiTooltipProvider(
       skipDelay: const Duration(milliseconds: 400),
@@ -383,7 +411,7 @@ class _BeuiAvatarGroupState extends State<BeuiAvatarGroup> {
             child: Semantics(
               container: true,
               explicitChildNodes: true,
-              label: widget.label,
+              label: widget.label ?? t('label'),
               child: SizedBox(
                 width: width,
                 height: height,
@@ -421,7 +449,12 @@ class _BeuiAvatarGroupState extends State<BeuiAvatarGroup> {
                       _OverflowAvatar(
                         left: visible.length * (px - overlap),
                         size: widget.size,
-                        value: overflow,
+                        label: _expanded
+                            ? t('showFewer')
+                            : t('showMore', {'count': overflow}),
+                        valueText: _expanded
+                            ? '−'
+                            : '+${t.formatNumber?.call(overflow) ?? overflow}',
                         expanded: _expanded,
                         offset: canHover && _hoveredIndex != visible.length
                             ? (_hoveredIndex! < visible.length ? push : -push)
@@ -569,7 +602,8 @@ class _OverflowAvatar extends StatelessWidget {
   const _OverflowAvatar({
     required this.left,
     required this.size,
-    required this.value,
+    required this.label,
+    required this.valueText,
     required this.expanded,
     required this.offset,
     required this.reduce,
@@ -586,7 +620,8 @@ class _OverflowAvatar extends StatelessWidget {
 
   final double left;
   final BeuiAvatarSize size;
-  final int value;
+  final String label;
+  final String valueText;
   final bool expanded;
   final double offset;
   final bool reduce;
@@ -602,7 +637,6 @@ class _OverflowAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = expanded ? 'Show fewer members' : 'Show $value more members';
     final ring = focused
         ? BorderSide(color: colors.ring, width: 2)
         : BorderSide(color: colors.background, width: 2);
@@ -615,7 +649,7 @@ class _OverflowAvatar extends StatelessWidget {
       child: SizedBox.square(
         dimension: size.pixels,
         child: Material(
-          color: colors.foreground,
+          color: colors.muted,
           shape: CircleBorder(side: ring),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -647,15 +681,18 @@ class _OverflowAvatar extends StatelessWidget {
                     ),
                   );
                 },
-                child: Text(
-                  expanded ? '−' : '+$value',
+                child: FittedBox(
                   key: ValueKey<bool>(expanded),
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: colors.background,
-                    fontSize: size.fontSize,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    valueText,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: colors.foreground,
+                      fontSize: size.fontSize,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),
