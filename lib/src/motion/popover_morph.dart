@@ -316,12 +316,15 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover>
           left: 0,
           top: 0,
           child: Offstage(
-            child: ConstrainedBox(
-              key: _measureKey,
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.sizeOf(context).width * 0.92,
+            // This copy is never seen, so Tab must not reach it.
+            child: ExcludeFocus(
+              child: ConstrainedBox(
+                key: _measureKey,
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.92,
+                ),
+                child: widget.content,
               ),
-              child: widget.content,
             ),
           ),
         ),

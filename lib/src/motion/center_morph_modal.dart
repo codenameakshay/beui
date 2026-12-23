@@ -8,6 +8,7 @@ import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_screen_insets.dart';
 import 'micro/_micro_button.dart';
 import 'tooltip.dart';
 
@@ -326,31 +327,34 @@ class _CenterMorphPanel extends StatelessWidget {
     required bool interactive,
     required Widget child,
   }) {
-    return Padding(
-      padding: const EdgeInsets.all(16), // inset-4
-      child: LayoutBuilder(
-        builder: (context, constraints) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: onTapOutside,
-          child: SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 32), // py-8
-                  child: IgnorePointer(
-                    ignoring: !interactive,
-                    // w-full: the panel fills its capped width, whatever its
-                    // content.
-                    child: SizedBox(
-                      width: width,
-                      // A press on the panel is not a press beside it.
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        excludeFromSemantics: true,
-                        onTap: () {},
-                        child: child,
+    return BeuiScreenInsets(
+      builder: (context, keyboard, _) => Padding(
+        // inset-4, above the on-screen keyboard.
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + keyboard),
+        child: LayoutBuilder(
+          builder: (context, constraints) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onTapOutside,
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32), // py-8
+                    child: IgnorePointer(
+                      ignoring: !interactive,
+                      // w-full: the panel fills its capped width, whatever its
+                      // content.
+                      child: SizedBox(
+                        width: width,
+                        // A press on the panel is not a press beside it.
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: () {},
+                          child: child,
+                        ),
                       ),
                     ),
                   ),

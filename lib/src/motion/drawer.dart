@@ -9,6 +9,7 @@ import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '../tokens/shadows.dart';
+import '_screen_insets.dart';
 
 /// English defaults for the drawer's strings (source `drawerMessages`).
 const BeuiMessages beuiDrawerMessages = {'close': 'Close'};
@@ -297,11 +298,14 @@ class _DrawerPanelState extends State<_DrawerPanel>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => BeuiScreenInsets(
+    builder: (context, keyboard, _) => _build(context, keyboard),
+  );
+
+  // Above the on-screen keyboard, so a field inside stays visible.
+  Widget _build(BuildContext context, double keyboard) {
     final colors = BeuiColors.resolve(context);
     _width = math.min(_panelWidth, MediaQuery.sizeOf(context).width * 0.85);
-    // Above the on-screen keyboard, so a field inside stays visible.
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
 
     final surface = Semantics(
       scopesRoute: true,
