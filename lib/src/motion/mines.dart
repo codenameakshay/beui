@@ -1168,25 +1168,30 @@ class _MinesResultLayerState extends State<_MinesResultLayer> {
         builder: (context, constraints) {
           final ticketWidth = math.min(272.0, constraints.maxWidth).toDouble();
           return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 272),
-              child: _MinesResultPresence(
-                visible: widget.visible,
-                reduce: data.reduce,
-                child: _MinesResultCard(
-                  key: const ValueKey('mines-result-card'),
-                  phase: data.phase,
-                  multiplier: data.multiplier,
-                  gems: data.gems,
-                  safeTiles: data.safeTiles,
-                  mines: data.mines,
-                  size: data.size,
-                  picked: data.picked,
-                  mineTiles: data.mineTiles,
+            // Large text makes the ticket taller than a small board: it scales
+            // down to fit rather than spilling over.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: ticketWidth,
+                child: _MinesResultPresence(
+                  visible: widget.visible,
                   reduce: data.reduce,
-                  colors: data.colors,
-                  t: data.t,
-                  showMap: ticketWidth > 240,
+                  child: _MinesResultCard(
+                    key: const ValueKey('mines-result-card'),
+                    phase: data.phase,
+                    multiplier: data.multiplier,
+                    gems: data.gems,
+                    safeTiles: data.safeTiles,
+                    mines: data.mines,
+                    size: data.size,
+                    picked: data.picked,
+                    mineTiles: data.mineTiles,
+                    reduce: data.reduce,
+                    colors: data.colors,
+                    t: data.t,
+                    showMap: ticketWidth > 240,
+                  ),
                 ),
               ),
             ),
@@ -1459,6 +1464,9 @@ class _MinesTileInteractionState extends State<_MinesTileInteraction> {
     onExit: (_) => setState(() => _hovered = false),
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
+      // The tile's own node has the name and the action. A second one here
+      // would be read as a nameless button inside it.
+      excludeFromSemantics: true,
       onTap: widget.enabled ? widget.onActivate : null,
       onTapDown: widget.enabled ? (_) => setState(() => _pressed = true) : null,
       onTapUp: (_) => setState(() => _pressed = false),
@@ -1919,9 +1927,9 @@ class _MinesResultCard extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 272),
         child: CustomPaint(
-          painter: const BeuiCasinoTicketShadow(),
+          painter: BeuiCasinoTicketShadow(beuiCasinoTicketTear(context)),
           child: ClipPath(
-            clipper: const BeuiCasinoTicketClipper(),
+            clipper: BeuiCasinoTicketClipper(beuiCasinoTicketTear(context)),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: colors.card,
@@ -1931,7 +1939,7 @@ class _MinesResultCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox(
-                    height: 104,
+                    height: beuiCasinoTicketTear(context),
                     width: double.infinity,
                     child: ColoredBox(
                       color: (cashed ? colors.primary : mineColor).withValues(

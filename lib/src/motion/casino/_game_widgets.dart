@@ -437,11 +437,19 @@ class BeuiCasinoSoundToggle extends StatelessWidget {
   }
 }
 
+/// How far down a result ticket its tear line sits: 104px, and further when the
+/// text above it is larger.
+double beuiCasinoTicketTear(BuildContext context) =>
+    104 * math.max(1, MediaQuery.textScalerOf(context).scale(16) / 16);
+
 /// The outline of a result ticket: a card with 16px corners and a half-circle
-/// notch cut from each side at the tear line, 104px down.
+/// notch cut from each side at the [tear] line.
 class BeuiCasinoTicketClipper extends CustomClipper<Path> {
   /// Creates the clipper.
-  const BeuiCasinoTicketClipper();
+  const BeuiCasinoTicketClipper(this.tear);
+
+  /// How far down the tear line sits. See [beuiCasinoTicketTear].
+  final double tear;
 
   @override
   Path getClip(Size size) => Path.combine(
@@ -450,12 +458,13 @@ class BeuiCasinoTicketClipper extends CustomClipper<Path> {
       RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
     ),
     Path()
-      ..addOval(Rect.fromCircle(center: const Offset(0, 104), radius: 9))
-      ..addOval(Rect.fromCircle(center: Offset(size.width, 104), radius: 9)),
+      ..addOval(Rect.fromCircle(center: Offset(0, tear), radius: 9))
+      ..addOval(Rect.fromCircle(center: Offset(size.width, tear), radius: 9)),
   );
 
   @override
-  bool shouldReclip(BeuiCasinoTicketClipper oldClipper) => false;
+  bool shouldReclip(BeuiCasinoTicketClipper oldClipper) =>
+      oldClipper.tear != tear;
 }
 
 /// A result ticket's shadow, which follows its notches. The source's
@@ -463,11 +472,14 @@ class BeuiCasinoTicketClipper extends CustomClipper<Path> {
 /// drop-shadow takes the standard deviation, where a box-shadow takes twice it.
 class BeuiCasinoTicketShadow extends CustomPainter {
   /// Creates the painter. Paint it behind the clipped ticket.
-  const BeuiCasinoTicketShadow();
+  const BeuiCasinoTicketShadow(this.tear);
+
+  /// How far down the tear line sits. See [beuiCasinoTicketTear].
+  final double tear;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final outline = const BeuiCasinoTicketClipper().getClip(size);
+    final outline = BeuiCasinoTicketClipper(tear).getClip(size);
     for (final (dy, alpha, sigma) in const [
       (1.0, 0.12, 1.0),
       (12.0, 0.3, 16.0),
@@ -482,5 +494,6 @@ class BeuiCasinoTicketShadow extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(BeuiCasinoTicketShadow oldDelegate) => false;
+  bool shouldRepaint(BeuiCasinoTicketShadow oldDelegate) =>
+      oldDelegate.tear != tear;
 }

@@ -1464,7 +1464,7 @@ class _BeuiCrashTicketState extends State<BeuiCrashTicket>
       label: widget.text('result'),
       container: true,
       child: CustomPaint(
-        painter: const BeuiCasinoTicketShadow(),
+        painter: BeuiCasinoTicketShadow(beuiCasinoTicketTear(context)),
         child: _TicketBody(
           won: _cashed != null,
           cashed: _cashed,
@@ -1593,7 +1593,7 @@ class _TicketBody extends StatelessWidget {
         ),
     ];
     return ClipPath(
-      clipper: const BeuiCasinoTicketClipper(),
+      clipper: BeuiCasinoTicketClipper(beuiCasinoTicketTear(context)),
       child: ColoredBox(
         color: colors.card,
         child: Column(
@@ -1601,7 +1601,7 @@ class _TicketBody extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              height: 104,
+              height: beuiCasinoTicketTear(context),
               padding: const EdgeInsets.symmetric(horizontal: 20),
               color: won
                   ? colors.primary.withValues(alpha: 0.1)

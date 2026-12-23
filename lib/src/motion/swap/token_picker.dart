@@ -127,6 +127,8 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
                 opacity: open ? 1 : 0,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  // The sheet has a Close button to say; this has no name.
+                  excludeFromSemantics: true,
                   onTap: widget.onClose,
                   child: ClipRect(
                     child: BackdropFilter(
