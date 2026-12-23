@@ -381,7 +381,8 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
   bool get _complete => widget.status == BeuiStreamingResponseStatus.complete;
   bool get _error => widget.status == BeuiStreamingResponseStatus.error;
   bool get _stopped => widget.status == BeuiStreamingResponseStatus.stopped;
-  bool get _canCopy => widget.copyText != null || widget.onCopy != null;
+  bool get _canCopy =>
+      (widget.copyText?.isNotEmpty ?? false) || widget.onCopy != null;
   bool get _hasSources => widget.sources.isNotEmpty;
   bool get _sourcesControlled => widget.sourcesOpen != null;
   bool get _feedbackControlled => widget.feedback != null;
@@ -460,9 +461,15 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
       _announcer = null;
       return;
     }
-    _announcer ??= BeuiStreamAnnouncer(onChunk: _emitAnnouncement);
-    final text = _announceSource;
-    if (text.isNotEmpty) _announcer!.update(text);
+    var announcer = _announcer;
+    if (announcer == null) {
+      announcer = _announcer = BeuiStreamAnnouncer(onChunk: _emitAnnouncement);
+      // An answer that was finished before it was shown is history, such as a
+      // reopened chat or a lazy row scrolled back in. It is there to be read,
+      // not news.
+      if (!_streaming) announcer.skip(_announceSource);
+    }
+    announcer.update(_announceSource);
   }
 
   void _emitAnnouncement(String chunk) {
@@ -690,8 +697,10 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                   // Spacing goes 2 → 6 for the horizontal axis: 44px of slop
                   // on controls 2px apart means neighbours overlap and paint
                   // order decides which one a finger hits.
-                  SizedBox(
-                    height: beuiMinHitTarget,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: beuiMinHitTarget,
+                    ),
                     child: Row(
                       spacing: 6,
                       children: [
@@ -986,8 +995,6 @@ class _NoticeActionState extends State<_NoticeAction> {
       child: Semantics(
         button: true,
         label: widget.label,
-        onTap: widget.onTap,
-        excludeSemantics: true,
         child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowHoverHighlight: (v) => setState(() => _hovered = v),
@@ -1033,6 +1040,8 @@ class _NoticeActionState extends State<_NoticeAction> {
                     ),
                     child: Text(
                       widget.label,
+                      // The button above is named already.
+                      semanticsLabel: '',
                       style: agent.typography.action.copyWith(
                         color: widget.color,
                         fontWeight: FontWeight.w600,
@@ -1118,19 +1127,16 @@ class _ResponseActionState extends State<_ResponseAction> {
     // all of which size to the painted 28px — would swallow the overhang
     // first. Nested, the primitive is dead weight.
     return BeuiMinHitTarget(
-      child: Semantics(
-        button: true,
-        label: widget.label,
-        liveRegion: widget.announce,
-        toggled: widget.toggleable ? widget.active : null,
-        // The Semantics label above is the accessible name; the tooltip only
-        // shows the same words to a pointer.
-        child: BeuiTooltip(
-          // The button above is already named; the tooltip's text would be a
-          // second node with the same words.
-          content: ExcludeSemantics(child: Text(widget.label)),
-          // Names the trigger for assistive technology; the overlay copy is excluded.
-          semanticLabel: widget.label,
+      // The tooltip merges what is inside it into one node, so the name goes
+      // inside. Around it, the name and the tap would be two stops.
+      child: BeuiTooltip(
+        content: ExcludeSemantics(child: Text(widget.label)),
+        semanticLabel: widget.label,
+        child: Semantics(
+          button: true,
+          label: widget.label,
+          liveRegion: widget.announce,
+          toggled: widget.toggleable ? widget.active : null,
           child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -1239,6 +1245,8 @@ class _SourcesToggleState extends State<_SourcesToggle> {
     // Outermost, so the slop is reachable — see _ResponseAction.
     return BeuiMinHitTarget(
       child: Semantics(
+        // On its own, or it reads as part of the answer.
+        container: true,
         button: true,
         expanded: widget.open,
         label: label,
@@ -1287,6 +1295,7 @@ class _SourcesToggleState extends State<_SourcesToggle> {
                       Flexible(
                         child: Text(
                           label,
+                          semanticsLabel: '',
                           style: TextStyle(
                             fontSize: 12, // text-xs
                             letterSpacing: 0, // tracking-normal

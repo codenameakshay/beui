@@ -1198,7 +1198,8 @@ class _StatusBlock extends StatelessWidget {
           // The line is spoken by the announcer. The visible row is excluded
           // from semantics so the same words are not read twice. A live region
           // around an empty box never speaks, which is why this is an announcer.
-          BeuiAnnouncer(line),
+          // It says the status, not each percent.
+          BeuiAnnouncer(statusText),
           ExcludeSemantics(
             child: Row(
               children: [
@@ -1213,6 +1214,7 @@ class _StatusBlock extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _StatusLabel(
+                    id: statusText,
                     text: line,
                     reduce: reduce,
                     color: statusColor,
@@ -1242,11 +1244,15 @@ class _StatusBlock extends StatelessWidget {
 
 class _StatusLabel extends StatelessWidget {
   const _StatusLabel({
+    required this.id,
     required this.text,
     required this.reduce,
     required this.color,
   });
 
+  /// The status without its percent. The label swaps when this changes; a new
+  /// percent only updates it.
+  final String id;
   final String text;
   final bool reduce;
   final Color color;
@@ -1269,7 +1275,7 @@ class _StatusLabel extends StatelessWidget {
       switchOutCurve: beuiEaseOut,
       layoutBuilder: (current, previous) {
         return Stack(
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           clipBehavior: Clip.none,
           children: <Widget>[...previous, ?current],
         );
@@ -1277,7 +1283,7 @@ class _StatusLabel extends StatelessWidget {
       transitionBuilder: (child, animation) {
         final fade = FadeTransition(opacity: animation, child: child);
         if (reduce) return fade;
-        final isIncoming = (child.key as ValueKey<String>?)?.value == text;
+        final isIncoming = (child.key as ValueKey<String>?)?.value == id;
         return FadeTransition(
           opacity: animation,
           child: AnimatedBuilder(
@@ -1294,7 +1300,7 @@ class _StatusLabel extends StatelessWidget {
           ),
         );
       },
-      child: Text(text, key: ValueKey<String>(text), style: style),
+      child: Text(text, key: ValueKey<String>(id), style: style),
     );
   }
 }
@@ -1467,17 +1473,21 @@ class _RetrySlotState extends State<_RetrySlot>
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: widget.height,
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: widget.height),
       child: FadeTransition(
         opacity: _fade,
         child: IgnorePointer(
           ignoring: !widget.showing,
-          child: ExcludeSemantics(
+          // Not there for the keyboard either.
+          child: ExcludeFocus(
             excluding: !widget.showing,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 12), // mt-3
-              child: widget.child,
+            child: ExcludeSemantics(
+              excluding: !widget.showing,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12), // mt-3
+                child: widget.child,
+              ),
             ),
           ),
         ),
@@ -1520,7 +1530,7 @@ class _RetryButtonState extends State<_RetryButton> {
     final retryLabel = widget.label;
 
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: Semantics(
         button: true,
         label: retryLabel,
