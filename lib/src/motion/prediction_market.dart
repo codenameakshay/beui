@@ -5,6 +5,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
@@ -146,6 +147,32 @@ String _formatCents(double value) {
   return '${cents.toStringAsFixed(precision)}¢';
 }
 
+/// English defaults for [BeuiPredictionMarket]. Pass
+/// [BeuiPredictionMarket.labels] to override one, or a [BeuiLocaleProvider] to
+/// translate the whole app.
+///
+/// `{price}` fills `avgPrice`; `{amount}` fills `minimum`. `buy` and `sell` are
+/// the tab names.
+const Map<String, String> beuiPredictionMarketMessages = {
+  'buy': 'Buy',
+  'sell': 'Sell',
+  'orderType': 'Market',
+  'amount': 'Amount',
+  'shares': 'Shares',
+  'max': 'Max',
+  'toWin': 'To win',
+  'toReceive': 'To receive',
+  'avgPrice': 'Avg. Price {price}',
+  'trade': 'Trade',
+  'trading': 'Trading',
+  'tradeFilled': 'Trade filled',
+  'connect': 'Connect',
+  'enterAmount': 'Enter an amount',
+  'minimum': 'Minimum {amount}',
+  'insufficientBalance': 'Insufficient balance',
+  'notEnoughShares': 'Not enough shares',
+};
+
 /// Digit roll timing (source `DIGIT_TRANSITION`, 180ms `EASE_OUT`).
 const _digitMs = 180;
 
@@ -171,11 +198,12 @@ class BeuiPredictionMarket extends StatefulWidget {
     this.onTrade,
     this.onSignIn,
     this.authenticated = true,
-    this.orderTypeLabel = 'Market',
+    this.orderTypeLabel,
     this.balance = 500,
     this.positions = const {'up': 24, 'down': 16},
     this.quickAmounts = const [10, 50, 100, 500],
     this.minTrade = 1,
+    this.labels,
     super.key,
   });
 
@@ -210,8 +238,9 @@ class BeuiPredictionMarket extends StatefulWidget {
   /// Whether the trading footer is shown (source `authenticated`).
   final bool authenticated;
 
-  /// Order-type dropdown label (decorative, like the source).
-  final String orderTypeLabel;
+  /// Order-type dropdown label (decorative, like the source). Defaults to the
+  /// `orderType` message, "Market".
+  final String? orderTypeLabel;
 
   /// Spendable balance for buys.
   final double balance;
@@ -224,6 +253,10 @@ class BeuiPredictionMarket extends StatefulWidget {
 
   /// Minimum buy (source `minTrade = 1`).
   final double minTrade;
+
+  /// Overrides for any built-in string, over [BeuiLocaleProvider] and the
+  /// English defaults in [beuiPredictionMarketMessages].
+  final Map<String, String>? labels;
 
   @override
   State<BeuiPredictionMarket> createState() => _BeuiPredictionMarketState();
@@ -263,6 +296,34 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(BeuiPredictionMarket oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value == null && oldWidget.value != null) {
+      // Back to uncontrolled: drop any pending fill and keep the order that
+      // was on screen, so the ticket does not snap to a stale internal value.
+      _fillTimer?.cancel();
+      _fillTimer = null;
+      _status = _OrderStatus.idle;
+      _internal = oldWidget.value!;
+    }
+    // A parent that changes the amount must reach the hidden input too.
+    final text = _order.amount;
+    if (_input.text != text) {
+      _input.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+  }
+
+  BeuiTranslator get _t => BeuiTranslator.of(
+    context,
+    'predictionMarket',
+    beuiPredictionMarketMessages,
+    widget.labels,
+  );
+
   void _setOrder(BeuiPredictionMarketOrder next) {
     _fillTimer?.cancel();
     _fillTimer = null;
@@ -285,7 +346,7 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
       widget.outcomes.where((o) => o.id == _order.outcomeId).firstOrNull ??
       widget.outcomes.first;
 
-  BeuiPredictionMarketQuote get _quote {
+  BeuiPredictionMarketQuote _quoteFor(BeuiTranslator t) {
     final order = _order;
     final amount = double.tryParse(order.amount) ?? 0;
     final price = _selected.price.clamp(0.01, 0.99);
@@ -296,13 +357,13 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
 
     String? error;
     if (amount <= 0) {
-      error = 'Enter an amount';
+      error = t('enterAmount');
     } else if (buy && amount < widget.minTrade) {
-      error = 'Minimum ${_formatCompactCurrency(widget.minTrade)}';
+      error = t('minimum', {'amount': _formatCompactCurrency(widget.minTrade)});
     } else if (buy && amount > widget.balance) {
-      error = 'Insufficient balance';
+      error = t('insufficientBalance');
     } else if (!buy && amount > position) {
-      error = 'Not enough shares';
+      error = t('notEnoughShares');
     }
     return BeuiPredictionMarketQuote(
       valid: error == null,
@@ -319,7 +380,7 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
       widget.onSignIn?.call();
       return;
     }
-    final quote = _quote;
+    final quote = _quoteFor(_t);
     if (!quote.valid) {
       if (!MediaQuery.disableAnimationsOf(context)) _shake.forward(from: 0);
       setState(() {}); // surface the error state on the button
@@ -368,8 +429,9 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
     // Tailwind `sm:` keys off the viewport, not the element box (the ticket is
     // capped at 400px yet still takes the `sm:` type scale on desktop).
     final wide = MediaQuery.sizeOf(context).width >= 640;
+    final t = _t;
     final order = _order;
-    final quote = _quote;
+    final quote = _quoteFor(t);
     final buy = order.mode == BeuiPredictionMarketMode.buy;
     final placing = _status == _OrderStatus.placing;
 
@@ -405,35 +467,48 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                _ModeTabs(
-                  mode: order.mode,
-                  reduce: reduce,
-                  colors: colors,
-                  onChanged: (mode) =>
-                      _setOrder(order.copyWith(mode: mode, amount: '')),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.bottomLeft,
+                    child: _ModeTabs(
+                      mode: order.mode,
+                      reduce: reduce,
+                      colors: colors,
+                      t: t,
+                      onChanged: (mode) =>
+                          _setOrder(order.copyWith(mode: mode, amount: '')),
+                    ),
+                  ),
                 ),
                 const Spacer(),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Opacity(
-                    opacity: placing ? 0.5 : 1,
-                    child: Row(
-                      spacing: 8,
-                      children: [
-                        Text(
-                          widget.orderTypeLabel,
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w600,
-                            color: colors.foreground,
-                          ),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.bottomRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Opacity(
+                        opacity: placing ? 0.5 : 1,
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            Text(
+                              widget.orderTypeLabel ?? t('orderType'),
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w500,
+                                color: colors.foreground,
+                              ),
+                            ),
+                            Icon(
+                              LucideIcons.chevron_down,
+                              size: 20,
+                              color: colors.foreground,
+                            ),
+                          ],
                         ),
-                        Icon(
-                          LucideIcons.chevron_down,
-                          size: 20,
-                          color: colors.foreground,
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -469,6 +544,7 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
                   },
                   child: _AmountCard(
                     order: order,
+                    t: t,
                     controller: _input,
                     focusNode: _inputFocus,
                     fontSize: _amountFontSize(order.amount, wide),
@@ -543,10 +619,10 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
                                 spacing: 8,
                                 children: [
                                   Text(
-                                    buy ? 'To win' : 'To receive',
+                                    t(buy ? 'toWin' : 'toReceive'),
                                     style: TextStyle(
                                       fontSize: 20,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: FontWeight.w500,
                                       color: colors.foreground,
                                     ),
                                   ),
@@ -559,7 +635,9 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
                               ),
                             ),
                             Text(
-                              'Avg. Price ${_formatCents(quote.price)}',
+                              t('avgPrice', {
+                                'price': _formatCents(quote.price),
+                              }),
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
@@ -601,12 +679,12 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
                   SizedBox(
                     width: double.infinity,
                     child: BeuiStatefulButton(
-                      label: 'Trade',
+                      label: t('trade'),
                       state: actionState,
                       size: BeuiButtonSize.lg,
-                      loadingText: 'Trading',
-                      successText: 'Trade filled',
-                      errorText: quote.error ?? 'Enter an amount',
+                      loadingText: t('trading'),
+                      successText: t('tradeFilled'),
+                      errorText: quote.error ?? t('enterAmount'),
                       onPressed: _submit,
                     ),
                   ),
@@ -623,7 +701,7 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
                 // internal fixed-height box, so the surface renders at 56px.
                 height: 56,
                 child: BeuiStatefulButton(
-                  label: 'Connect',
+                  label: t('connect'),
                   size: BeuiButtonSize.lg,
                   onPressed: _submit,
                 ),
@@ -650,12 +728,14 @@ class _ModeTabs extends StatefulWidget {
     required this.mode,
     required this.reduce,
     required this.colors,
+    required this.t,
     required this.onChanged,
   });
 
   final BeuiPredictionMarketMode mode;
   final bool reduce;
   final BeuiColors colors;
+  final BeuiTranslator t;
   final ValueChanged<BeuiPredictionMarketMode> onChanged;
 
   @override
@@ -707,10 +787,10 @@ class _ModeTabsState extends State<_ModeTabs> {
                       key: _keys[mode],
                       padding: const EdgeInsets.only(bottom: 12), // pb-3
                       child: Text(
-                        mode == BeuiPredictionMarketMode.buy ? 'Buy' : 'Sell',
+                        widget.t(mode.name),
                         style: TextStyle(
                           fontSize: 24, // text-2xl
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: mode == widget.mode
                               ? colors.foreground
                               : colors.mutedForeground,
@@ -733,8 +813,8 @@ class _ModeTabsState extends State<_ModeTabs> {
                 left: r.left,
                 width: r.width,
                 bottom: 0,
-                height: 2, // h-0.5 bg-foreground
-                child: ColoredBox(color: colors.foreground),
+                height: 2, // h-0.5 bg-primary
+                child: ColoredBox(color: colors.primary),
               );
             },
           ),
@@ -917,7 +997,7 @@ class _OutcomeLabel extends StatelessWidget {
                 '${outcome.label} ${_formatCents(outcome.price)}',
                 style: TextStyle(
                   fontSize: 16, // text-base
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                   color: foreground,
                 ),
               ),
@@ -932,6 +1012,7 @@ class _OutcomeLabel extends StatelessWidget {
 class _AmountCard extends StatelessWidget {
   const _AmountCard({
     required this.order,
+    required this.t,
     required this.controller,
     required this.focusNode,
     required this.fontSize,
@@ -945,6 +1026,7 @@ class _AmountCard extends StatelessWidget {
   });
 
   final BeuiPredictionMarketOrder order;
+  final BeuiTranslator t;
   final TextEditingController controller;
   final FocusNode focusNode;
   final double fontSize;
@@ -972,7 +1054,7 @@ class _AmountCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14), // px-3.5
             decoration: BoxDecoration(
               color: colors.background,
-              borderRadius: BorderRadius.circular(12), // rounded-xl
+              borderRadius: BorderRadius.circular(999), // rounded-full
             ),
             // `widthFactor: 1` keeps the chip hugging its label. A bare
             // `alignment:` on the Container would let it expand to the Wrap's
@@ -983,7 +1065,7 @@ class _AmountCard extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                   color: colors.foreground,
                 ),
               ),
@@ -998,12 +1080,12 @@ class _AmountCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16), // rounded-2xl
       ),
       child: Column(
         children: [
           Text(
-            buy ? 'Amount' : 'Shares',
+            t(buy ? 'amount' : 'shares'),
             style: TextStyle(
               fontSize: 20, // text-xl
               height: 28 / 20, // …/28
@@ -1077,7 +1159,7 @@ class _AmountCard extends StatelessWidget {
                   '+${buy ? _formatCompactCurrency(amount) : _trimNumber(amount)}',
                   () => onQuickAdd(amount),
                 ),
-              chip('Max', onMax),
+              chip(t('max'), onMax),
             ],
           ),
         ],

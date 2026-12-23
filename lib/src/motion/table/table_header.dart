@@ -134,10 +134,14 @@ class _TableHeader<T> extends StatelessWidget {
                 widthFactor: 1,
                 heightFactor: 1,
                 alignment: Alignment.centerLeft,
-                child: BeuiCheckbox(
-                  value: allSelected,
-                  indeterminate: !allSelected && someSelected,
-                  onChanged: (_) => onToggleAll(),
+                child: Semantics(
+                  container: true,
+                  label: state.translator('selectAll'),
+                  child: BeuiCheckbox(
+                    value: allSelected,
+                    indeterminate: !allSelected && someSelected,
+                    onChanged: (_) => onToggleAll(),
+                  ),
                 ),
               ),
             ),
@@ -236,7 +240,7 @@ class _HeaderCell<T> extends StatelessWidget {
             cursor: SystemMouseCursors.grab,
             child: Semantics(
               button: true,
-              label: 'Reorder ${column.key} column',
+              label: state.translator('reorderColumn', {'column': column.key}),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 dragStartBehavior: DragStartBehavior.down,
@@ -314,7 +318,9 @@ class _HeaderCell<T> extends StatelessWidget {
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: Semantics(
                   button: true,
-                  label: 'Resize ${column.key} column',
+                  label: state.translator('resizeColumn', {
+                    'column': column.key,
+                  }),
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     dragStartBehavior: DragStartBehavior.down,
@@ -439,12 +445,16 @@ class _HeaderCell<T> extends StatelessWidget {
     }
 
     if (state.widget.onColumnRename != null) {
-      return _InlineTextField.header(
-        key: ValueKey('rename_${column.key}'),
-        value: column.header,
-        colors: colors,
-        align: column.align,
-        onChanged: (v) => state.widget.onColumnRename!(column.key, v),
+      return Semantics(
+        container: true,
+        label: state.translator('renameColumn', {'column': column.key}),
+        child: _InlineTextField.header(
+          key: ValueKey('rename_${column.key}'),
+          value: column.header,
+          colors: colors,
+          align: column.align,
+          onChanged: (v) => state.widget.onColumnRename!(column.key, v),
+        ),
       );
     }
 

@@ -16,6 +16,7 @@ class _InlineTextField extends StatefulWidget {
     required this.colors,
     required this.align,
     required this.onChanged,
+    this.placeholder,
   }) : header = false;
 
   /// A renameable column header's inline editor: row-padded, bolded and
@@ -27,7 +28,8 @@ class _InlineTextField extends StatefulWidget {
     required this.align,
     required this.onChanged,
     super.key,
-  }) : header = true;
+  }) : header = true,
+       placeholder = null;
 
   final String value;
   final BeuiColors colors;
@@ -36,6 +38,9 @@ class _InlineTextField extends StatefulWidget {
 
   /// True for [_InlineTextField.header], false for [_InlineTextField.cell].
   final bool header;
+
+  /// Shown while the cell is empty (a cell only). Translated by the table.
+  final String? placeholder;
 
   @override
   State<_InlineTextField> createState() => _InlineTextFieldState();
@@ -88,7 +93,7 @@ class _InlineTextFieldState extends State<_InlineTextField> {
         isDense: true,
         filled: _focused,
         fillColor: colors.muted,
-        hintText: header ? null : 'Empty',
+        hintText: header ? null : widget.placeholder,
         hintStyle: header
             ? null
             : TextStyle(

@@ -219,7 +219,7 @@ void main() {
       expect(find.text("Couldn't load more"), findsOneWidget);
       expect(find.text('Network error'), findsOneWidget);
 
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Try again'));
       await tester.pump();
       expect(retries, 1);
     });
