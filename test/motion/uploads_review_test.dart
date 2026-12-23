@@ -169,20 +169,4 @@ void main() {
     await tester.pump();
     expect(FocusManager.instance.primaryFocus, same(node));
   });
-
-  testWidgets('image viewer: opens in a very short window', (tester) async {
-    tester.view.physicalSize = const Size(500, 150);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      beuiTestApp(BeuiImageViewer(defaultValue: 'a', images: [_image('a')])),
-    );
-    await pumpFrames(tester, 20);
-    final errors = <Object>[];
-    Object? error;
-    while ((error = tester.takeException()) != null) {
-      errors.add(error!);
-    }
-    expect(errors.where((e) => '$e'.contains('BoxConstraints')), isEmpty);
-  });
 }

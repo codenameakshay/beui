@@ -818,8 +818,7 @@ class _MorphingViewerImageState extends State<_MorphingViewerImage> {
       final aspect = widget.image.width / widget.image.height;
       final fittedWidth = math.min(
         width,
-        math.max(0, math.min(height, MediaQuery.sizeOf(context).height - 160)) *
-            aspect,
+        math.min(height, MediaQuery.sizeOf(context).height - 160) * aspect,
       );
       final fittedHeight = fittedWidth / aspect;
       final destination = Rect.fromLTWH(
