@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
@@ -41,8 +42,11 @@ class DayRow extends StatefulWidget {
   /// Creates a day row.
   const DayRow({
     required this.day,
+    required this.names,
     required this.state,
     required this.options,
+    required this.timeLabel,
+    required this.t,
     required this.onChanged,
     required this.onCopy,
     super.key,
@@ -51,11 +55,20 @@ class DayRow extends StatefulWidget {
   /// The weekday this row edits.
   final BeuiDayKey day;
 
+  /// Weekday names, Monday first, in the app's language.
+  final List<String> names;
+
   /// This day's current availability.
   final BeuiDayAvailability state;
 
   /// Selectable time options for the [TimeSelect]s.
   final List<BeuiTimeOption> options;
+
+  /// Words a clock time in the app's locale.
+  final String Function(String value) timeLabel;
+
+  /// The scheduler's resolved strings.
+  final BeuiTranslator t;
 
   /// Emits the day's new availability on any edit.
   final ValueChanged<BeuiDayAvailability> onChanged;
@@ -82,7 +95,15 @@ class _DayRowState extends State<DayRow> {
   final List<_Slot> _slots = [];
   int _idCounter = 0;
 
-  String _nextId() => '${widget.day.name}-n${_idCounter++}';
+  /// A new range id. The counter restarts with each mount, so ids the saved
+  /// value already holds are skipped.
+  String _nextId() {
+    var id = '${widget.day.name}-n${_idCounter++}';
+    while (widget.state.ranges.any((r) => r.id == id)) {
+      id = '${widget.day.name}-n${_idCounter++}';
+    }
+    return id;
+  }
 
   @override
   void initState() {
@@ -149,11 +170,24 @@ class _DayRowState extends State<DayRow> {
   }
 
   void _updateRange(String id, {String? start, String? end}) {
+    // A slot on its way out can still report a change after its range went.
+    final matches = widget.state.ranges.where((r) => r.id == id);
+    if (matches.isEmpty) return;
+    final range = matches.first;
+    final clamped = clampRange(
+      start ?? range.start,
+      end ?? range.end,
+      widget.options,
+      startChanged: start != null,
+    );
     widget.onChanged(
       widget.state.copyWith(
         ranges: [
           for (final r in widget.state.ranges)
-            if (r.id == id) r.copyWith(start: start, end: end) else r,
+            if (r.id == id)
+              r.copyWith(start: clamped.start, end: clamped.end)
+            else
+              r,
         ],
       ),
     );
@@ -191,26 +225,33 @@ class _DayRowState extends State<DayRow> {
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = widget.t;
+    final label = widget.names[widget.day.index];
 
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         BeuiTooltip(
-          content: const Text('Add time'),
+          content: Text(t('addTime')),
           child: SchedulerIconButton(
-            label: 'Add time range to ${widget.day.label}',
+            label: t('addRange', {'day': label}),
             onPressed: _addRange,
             icon: const Icon(LucideIcons.plus),
           ),
         ),
         const SizedBox(width: 4),
-        CopyMenu(from: widget.day, onApply: widget.onCopy),
+        CopyMenu(
+          from: widget.day,
+          names: widget.names,
+          t: t,
+          onApply: widget.onCopy,
+        ),
       ],
     );
 
     Widget buildToggle({required bool flexLabel}) {
-      final label = Text(
-        widget.day.label,
+      final text = Text(
+        label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -222,15 +263,22 @@ class _DayRowState extends State<DayRow> {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // The switch's name is the source's `ariaLabel`: spoken, not drawn.
+          // The day's name is the visible text beside it.
           Transform.scale(
             scale: 0.9,
-            child: BeuiSwitch(
-              value: widget.state.enabled,
-              onChanged: _setEnabled,
+            child: MergeSemantics(
+              child: Semantics(
+                label: t('toggleDay', {'day': label}),
+                child: BeuiSwitch(
+                  value: widget.state.enabled,
+                  onChanged: _setEnabled,
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 10),
-          if (flexLabel) Flexible(child: label) else label,
+          if (flexLabel) Flexible(child: text) else text,
         ],
       );
     }
@@ -304,12 +352,17 @@ class _DayRowState extends State<DayRow> {
                 ? _RangeContent(
                     range: slot.range!,
                     options: widget.options,
+                    timeLabel: widget.timeLabel,
                     colors: colors,
+                    t: widget.t,
+                    // A range on its way out, or a day switched off, must not
+                    // keep an open panel: nothing would ever close it.
+                    live: !slot.exiting && widget.state.enabled,
                     onStart: (v) => _updateRange(slot.range!.id, start: v),
                     onEnd: (v) => _updateRange(slot.range!.id, end: v),
                     onRemove: () => _removeRange(slot.range!.id),
                   )
-                : _UnavailableContent(colors: colors),
+                : _UnavailableContent(colors: colors, t: widget.t),
           ),
       ],
     );
@@ -321,7 +374,10 @@ class _RangeContent extends StatelessWidget {
   const _RangeContent({
     required this.range,
     required this.options,
+    required this.timeLabel,
     required this.colors,
+    required this.t,
+    required this.live,
     required this.onStart,
     required this.onEnd,
     required this.onRemove,
@@ -329,7 +385,10 @@ class _RangeContent extends StatelessWidget {
 
   final BeuiTimeRange range;
   final List<BeuiTimeOption> options;
+  final String Function(String value) timeLabel;
   final BeuiColors colors;
+  final BeuiTranslator t;
+  final bool live;
   final ValueChanged<String> onStart;
   final ValueChanged<String> onEnd;
   final VoidCallback onRemove;
@@ -340,12 +399,17 @@ class _RangeContent extends StatelessWidget {
     // share but stops at 132px, so a wide row keeps trailing slack rather than
     // stretching the fields (which is why the remove button does not sit flush
     // against the actions column).
-    Widget field(Widget child) => Flexible(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 132),
-        child: SizedBox(width: double.infinity, child: child),
-      ),
-    );
+    // Below the sm breakpoint the source's fields only flex (no 132px cap), so
+    // they fill a phone's row.
+    final narrow = MediaQuery.sizeOf(context).width < _smBreakpoint;
+    Widget field(Widget child) => narrow
+        ? Expanded(child: child)
+        : Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 132),
+              child: SizedBox(width: double.infinity, child: child),
+            ),
+          );
 
     return Row(
       children: [
@@ -353,7 +417,14 @@ class _RangeContent extends StatelessWidget {
           TimeSelect(
             key: ValueKey('${range.id}-start'),
             value: range.start,
-            options: options,
+            options: startOptions(
+              options,
+              range.end,
+              current: range.start,
+              label: timeLabel,
+            ),
+            timeLabel: timeLabel,
+            live: live,
             onChanged: onStart,
           ),
         ),
@@ -365,15 +436,22 @@ class _RangeContent extends StatelessWidget {
           TimeSelect(
             key: ValueKey('${range.id}-end'),
             value: range.end,
-            options: options,
+            options: endOptions(
+              options,
+              range.start,
+              current: range.end,
+              label: timeLabel,
+            ),
+            timeLabel: timeLabel,
+            live: live,
             onChanged: onEnd,
           ),
         ),
         const SizedBox(width: 8),
         BeuiTooltip(
-          content: const Text('Remove'),
+          content: Text(t('remove')),
           child: SchedulerIconButton(
-            label: 'Remove time range',
+            label: t('removeRange'),
             onPressed: onRemove,
             icon: const Icon(LucideIcons.x),
           ),
@@ -385,9 +463,10 @@ class _RangeContent extends StatelessWidget {
 
 /// The "Unavailable" line shown when a day is off.
 class _UnavailableContent extends StatelessWidget {
-  const _UnavailableContent({required this.colors});
+  const _UnavailableContent({required this.colors, required this.t});
 
   final BeuiColors colors;
+  final BeuiTranslator t;
 
   @override
   Widget build(BuildContext context) {
@@ -395,7 +474,7 @@ class _UnavailableContent extends StatelessWidget {
       // `py-1 sm:py-2` — 8px at the desktop breakpoint this port renders.
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Text(
-        'Unavailable',
+        t('unavailable'),
         style: TextStyle(
           fontSize: 14, // text-sm
           height: 20 / 14, // …/20

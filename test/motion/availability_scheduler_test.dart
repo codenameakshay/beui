@@ -57,6 +57,12 @@ bool _focusedWithin(WidgetTester tester, Finder finder) {
   });
 }
 
+/// The focusable control a finder sits in: the nearest `FocusableActionDetector`
+/// above it. Used where the match is a control's inner child, so focus on the
+/// control counts as focus on the child.
+Finder _controlOf(Finder inner) =>
+    find.ancestor(of: inner, matching: find.byType(FocusableActionDetector));
+
 Future<void> _tabTo(WidgetTester tester, Finder finder) async {
   for (var i = 0; i < 70; i++) {
     if (_focusedWithin(tester, finder)) return;
@@ -97,7 +103,8 @@ void main() {
           await tester.tap(find.byIcon(LucideIcons.copy).first);
           await tester.pumpAndSettle();
           final box = find.byType(BeuiCheckbox).first;
-          await _tabTo(tester, box);
+          // The day's row is the focus stop; its checkbox is drawn, not focused.
+          await _tabTo(tester, _controlOf(box));
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.pumpAndSettle();
           expect(tester.widget<BeuiCheckbox>(box).value, true);
@@ -178,15 +185,15 @@ void main() {
                   ),
                 );
                 await tester.pumpAndSettle();
-                final trigger = find.bySemanticsLabel(
-                  'Copy Monday hours to other days',
+                final trigger = _controlOf(
+                  find.bySemanticsLabel('Copy Monday hours to other days'),
                 );
                 await _tabTo(tester, trigger);
                 await tester.sendKeyEvent(LogicalKeyboardKey.enter);
                 await tester.pumpAndSettle();
                 if (!everyDay) {
                   final first = find.byType(BeuiCheckbox).first;
-                  await _tabTo(tester, first);
+                  await _tabTo(tester, _controlOf(first));
                   expect(tester.widget<BeuiCheckbox>(first).value, false);
                   await tester.sendKeyEvent(LogicalKeyboardKey.space);
                   await tester.pumpAndSettle();
@@ -335,6 +342,8 @@ void main() {
     });
 
     testWidgets('add button appends a range to the day', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(const _Harness());
       await tester.pumpAndSettle();
       // Each of Mon–Fri has one range → five range separators.
@@ -360,6 +369,8 @@ void main() {
     testWidgets('a newly added range blurs in under normal motion', (
       tester,
     ) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(const _Harness());
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(LucideIcons.plus).first);
@@ -377,6 +388,8 @@ void main() {
     });
 
     testWidgets('reduced motion drops the range blur', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(const _Harness(reduce: true));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(LucideIcons.plus).first);
@@ -394,6 +407,8 @@ void main() {
   });
 
   testWidgets('rest-state golden (default week)', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       beuiTestApp(
         Padding(
