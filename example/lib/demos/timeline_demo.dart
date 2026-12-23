@@ -25,15 +25,27 @@ BeuiTimelineEvent _event(String id, String date, String title, String likes) =>
       date: date,
       title: title,
       media: _TimelineMedia(id),
-      meta: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(LucideIcons.heart, size: 16),
-          const SizedBox(width: 6),
-          Text(likes),
-        ],
-      ),
+      meta: _Likes(likes),
     );
+
+/// The footer line: a heart and a count, in the card's muted text colour.
+class _Likes extends StatelessWidget {
+  const _Likes(this.count);
+  final String count;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BeuiColors.resolve(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(LucideIcons.heart, size: 16, color: colors.mutedForeground),
+        const SizedBox(width: 6),
+        Text(count),
+      ],
+    );
+  }
+}
 
 class _TimelineMedia extends StatelessWidget {
   const _TimelineMedia(this.id);
@@ -78,11 +90,13 @@ class _TimelineMedia extends StatelessWidget {
                       color: colors.background,
                       border: Border.all(color: colors.border),
                       borderRadius: BorderRadius.circular(12),
+                      // Source: shadow-sm, 0 1px 2px rgb(0 0 0 / .05). CSS blur
+                      // 2px is sigma 1; Flutter's blurRadius is (1 - 0.5) / 0.57735.
                       boxShadow: const [
                         BoxShadow(
                           color: Color(0x0d000000),
                           offset: Offset(0, 1),
-                          blurRadius: 2,
+                          blurRadius: 0.87,
                         ),
                       ],
                     ),
