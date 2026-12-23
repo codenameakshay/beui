@@ -584,6 +584,9 @@ class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
   bool _holding = false;
   bool _completed = false;
   bool _completedFired = false;
+
+  /// A hold asked for by a screen reader, which has no finger to lift.
+  bool _assisted = false;
   bool _focused = false;
 
   @override
@@ -620,7 +623,12 @@ class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
     if (status == AnimationStatus.completed && _holding && !_completedFired) {
       _completedFired = true;
       setState(() => _completed = true);
-      if (mounted) widget.onHoldComplete?.call();
+      widget.onHoldComplete?.call();
+      if (_assisted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _cancelHold();
+        });
+      }
     }
   }
 
@@ -641,7 +649,15 @@ class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
     _fill.forward(from: 0);
   }
 
+  /// A reader's long press holds the button for the whole time. Losing focus
+  /// still stops it.
+  void _holdForReader() {
+    _startHold();
+    _assisted = _holding;
+  }
+
   void _cancelHold() {
+    _assisted = false;
     if (!_holding && _fill.value == 0) return;
     setState(() {
       _holding = false;
@@ -714,6 +730,7 @@ class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
       enabled: widget.enabled,
       label: name,
       excludeSemantics: name != null,
+      onLongPress: widget.enabled ? _holdForReader : null,
       child: Focus(
         focusNode: _focusNode,
         canRequestFocus: widget.enabled,

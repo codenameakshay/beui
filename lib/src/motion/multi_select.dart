@@ -1,5 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+    show defaultTargetPlatform, precisionErrorTolerance, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -819,11 +821,9 @@ class _MultiSelectFlowState extends State<_MultiSelectFlow> {
       // cannot be measured, and dialogs measure their content.)
       fit: StackFit.passthrough,
       children: [
-        Wrap(
-          // gap-1.5 on both axes.
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        _ChipLine(
+          grow: input != null,
+          textDirection: Directionality.of(context),
           children: [
             if (showPlaceholder)
               Text(
@@ -866,6 +866,170 @@ class _MultiSelectFlowState extends State<_MultiSelectFlow> {
       ],
     );
   }
+}
+
+/// The source's `flex flex-wrap gap-1.5`. With [grow] the last child is the
+/// search field, `min-w-20 flex-1`: it fills what its line has left, and only
+/// takes a line of its own when that is less than 80px.
+class _ChipLine extends MultiChildRenderObjectWidget {
+  const _ChipLine({
+    required this.grow,
+    required this.textDirection,
+    required super.children,
+  });
+
+  final bool grow;
+  final TextDirection textDirection;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderChipLine(grow, textDirection);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderChipLine renderObject) =>
+      renderObject
+        ..grow = grow
+        ..textDirection = textDirection;
+}
+
+class _ChipLineParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderChipLine extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _ChipLineParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _ChipLineParentData> {
+  _RenderChipLine(this._grow, this._textDirection);
+
+  static const double _gap = 6;
+  static const double _minField = 80;
+
+  bool _grow;
+  set grow(bool value) {
+    if (_grow == value) return;
+    _grow = value;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _ChipLineParentData) {
+      child.parentData = _ChipLineParentData();
+    }
+  }
+
+  /// Lays the children out with [lay] and returns the size they need. With
+  /// [place] it also positions them.
+  Size _run(
+    BoxConstraints constraints,
+    ChildLayouter lay, {
+    bool place = false,
+  }) {
+    final max = constraints.maxWidth;
+    final lines = <List<(RenderBox, Size)>>[[]];
+    var x = 0.0;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final Size size;
+      if (_grow && child == lastChild && max.isFinite) {
+        final rest = x == 0 ? max : max - x - _gap;
+        final width = rest >= _minField ? rest : max;
+        size = lay(child, BoxConstraints.tightFor(width: width));
+      } else {
+        size = lay(child, BoxConstraints(maxWidth: max));
+      }
+      if (x > 0 && x + _gap + size.width > max + precisionErrorTolerance) {
+        lines.add([]);
+        x = 0;
+      }
+      x += (x > 0 ? _gap : 0) + size.width;
+      lines.last.add((child, size));
+    }
+    var width = 0.0;
+    var height = 0.0;
+    final spans = <(double, double)>[];
+    for (final line in lines) {
+      if (line.isEmpty) continue;
+      if (spans.isNotEmpty) height += _gap;
+      var tallest = 0.0;
+      var wide = _gap * (line.length - 1);
+      for (final (_, size) in line) {
+        tallest = math.max(tallest, size.height);
+        wide += size.width;
+      }
+      spans.add((height, tallest));
+      height += tallest;
+      width = math.max(width, wide);
+    }
+    final total = constraints.constrain(Size(width, height));
+    if (place) {
+      for (final (i, (top, tallest)) in spans.indexed) {
+        var start = 0.0;
+        for (final (child, size) in lines[i]) {
+          (child.parentData! as _ChipLineParentData).offset = Offset(
+            _textDirection == TextDirection.ltr
+                ? start
+                : total.width - start - size.width,
+            top + (tallest - size.height) / 2,
+          );
+          start += size.width + _gap;
+        }
+      }
+    }
+    return total;
+  }
+
+  @override
+  void performLayout() =>
+      size = _run(constraints, ChildLayoutHelper.layoutChild, place: true);
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _run(constraints, ChildLayoutHelper.dryLayoutChild);
+
+  double _widths(double Function(RenderBox child) of, {required bool sum}) {
+    var total = 0.0;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final width = of(child);
+      total = sum
+          ? total + (total > 0 ? _gap : 0) + width
+          : math.max(total, width);
+    }
+    return total;
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _widths((c) => c.getMinIntrinsicWidth(double.infinity), sum: false);
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _widths((c) => c.getMaxIntrinsicWidth(double.infinity), sum: true);
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      getDryLayout(BoxConstraints(maxWidth: width)).height;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      computeMinIntrinsicHeight(width);
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      defaultComputeDistanceToHighestActualBaseline(baseline);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 /// A removed chip, wiped away from its start edge over 160ms on the ease-out,

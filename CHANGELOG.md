@@ -38,6 +38,8 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * Every control a screen reader stops on has a name. Many had a second, silent stop around them.
 * Table checkboxes, chart legends, the order book, the resend cooldown and the sidebar rename field say what the source says.
 * The veil behind a Crash result is a real button: Enter or Space hides the result.
+* A screen reader can finish `BeuiHoldActionButton`: its long press holds the button for the whole time.
+* Screen readers can type a one-time code, and a masked code is no longer read out. Animated Sidebar rows work from the keyboard.
 * Status changes are announced. Several live regions wrapped an empty box, which Flutter drops.
 * Labels grow with the system text size in many more places instead of being cut off.
 
@@ -49,6 +51,11 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * The expanding arrow button no longer grows to the width of its parent on hover.
 * The slide button's fill, label and icon travel with the thumb when you let go early.
 * The 404 spotlight follows the pointer.
+* Bottom Sheet and the modals stay above the on-screen keyboard inside a `Scaffold`.
+* Long lists in Select, Dropdown Menu and Context Menu scroll instead of running off the screen, and the arrow keys keep the active row in view.
+* Color Picker keeps the hue of grays and the saturation of black, and its arrow keys work on dark colors.
+* Multi Select's search field shares the line with the chips when there is room.
+* Tabs, Morphing Tabs and the wheel and arc pickers no longer crash when items are removed.
 * The timeline follows a drag exactly, keeps a flick's speed, and moves with a sideways wheel or trackpad. Screen readers can activate its cards.
 * Avatars keep the ring that separates them when they show a photo.
 * A reduced-motion marquee can be scrolled by hand.

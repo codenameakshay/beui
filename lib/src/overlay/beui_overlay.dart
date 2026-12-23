@@ -382,10 +382,17 @@ class _BeuiOverlayState extends State<BeuiOverlay>
                   scrim = BackdropFilter(filter: filter, child: scrim);
                 }
                 final onTap = widget.barrierDismissible ? _dismiss : null;
-                final label = widget.barrierLabel;
+                // Without a name of its own, Flutter's word for a barrier.
+                final label =
+                    widget.barrierLabel ??
+                    Localizations.of<MaterialLocalizations>(
+                      context,
+                      MaterialLocalizations,
+                    )?.modalBarrierDismissLabel;
                 final barrier = GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: label != null,
+                  // Without a tap it has nothing to say either.
+                  excludeFromSemantics: label != null || onTap == null,
                   onTap: onTap,
                   child: scrim,
                 );
@@ -405,7 +412,12 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     );
 
     if (widget.trapFocus) {
-      content = FocusScope(node: _trap, autofocus: true, child: content);
+      content = FocusScope(
+        node: _trap,
+        autofocus: true,
+        includeSemantics: false,
+        child: content,
+      );
     }
 
     return CallbackShortcuts(
@@ -415,7 +427,9 @@ class _BeuiOverlayState extends State<BeuiOverlay>
       child: Focus(
         focusNode: _overlayFocus,
         canRequestFocus: widget.trapFocus,
-        includeSemantics: widget.trapFocus,
+        // It holds focus until something inside takes it, and has no name: a
+        // reader would stop on the whole screen and say nothing.
+        includeSemantics: false,
         autofocus: widget.trapFocus,
         // A closing overlay lets go at once: the page beneath takes the next tap
         // while the exit still plays (source `PresenceGate`).
