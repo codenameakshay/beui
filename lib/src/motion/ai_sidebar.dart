@@ -12,6 +12,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../overlay/beui_overlay.dart';
 import '../tokens/motion.dart';
+import '_anchored_panel.dart';
 import '_announcer.dart';
 import '_corner_morph.dart';
 import '_input_modality.dart';
@@ -19,6 +20,7 @@ import '_layout_glide.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
+import 'menu/_menu_highlight.dart';
 import 'tooltip.dart';
 
 /// English strings for [BeuiAiSidebar]. Override with `labels`.
@@ -385,6 +387,58 @@ List<BeuiSidebarResource> beuiSidebarRename(
   ];
 }
 
+/// Puts [id] back where it was in [before], keeping every other change that
+/// [items] has seen since.
+List<BeuiSidebarResource> _putBack(
+  List<BeuiSidebarResource> items,
+  List<BeuiSidebarResource> before,
+  String id,
+) {
+  ({List<BeuiSidebarResource> siblings, String? parent})? home(
+    List<BeuiSidebarResource> level,
+    String? parent,
+  ) {
+    if (level.any((item) => item.id == id)) {
+      return (siblings: level, parent: parent);
+    }
+    for (final item in level) {
+      final found = home(item.children ?? const [], item.id);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  final place = home(before, null);
+  final taken = beuiSidebarRemove(items, id);
+  final resource = taken.removed;
+  if (place == null || resource == null) return items;
+  final index = place.siblings.indexWhere((item) => item.id == id);
+  // Before the nearest old neighbour that still has the same parent.
+  final level = place.parent == null
+      ? taken.items
+      : beuiSidebarFind(taken.items, place.parent!)?.children ?? const [];
+  bool here(BeuiSidebarResource item) => level.any((at) => at.id == item.id);
+  for (final next in place.siblings.skip(index + 1)) {
+    if (here(next)) {
+      return beuiSidebarInsert(
+        taken.items,
+        resource,
+        next.id,
+        BeuiSidebarResourceDropPosition.before,
+      );
+    }
+  }
+  final parent = place.parent;
+  return beuiSidebarInsert(
+    taken.items,
+    resource,
+    parent != null && beuiSidebarFind(taken.items, parent) != null
+        ? parent
+        : null,
+    BeuiSidebarResourceDropPosition.inside,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Internal flat row
 // ---------------------------------------------------------------------------
@@ -725,6 +779,7 @@ class _BeuiAiSidebarState extends State<BeuiAiSidebar> {
       final node = _rowFocus[id];
       if (node != null && node.canRequestFocus) {
         node.requestFocus();
+        beuiMenuReveal(node.context);
       }
     });
   }
@@ -760,7 +815,10 @@ class _BeuiAiSidebarState extends State<BeuiAiSidebar> {
       await widget.onMove?.call(move);
     } catch (error) {
       if (mounted) {
-        _updateItems(before);
+        final now = _rendered;
+        _updateItems(
+          identical(now, next) ? before : _putBack(now, before, move.itemId),
+        );
         _announce(t('moveFailed', {'item': item}));
       }
       widget.onMoveError?.call(error, move);
@@ -775,12 +833,19 @@ class _BeuiAiSidebarState extends State<BeuiAiSidebar> {
     if (trimmed.isEmpty || trimmed == row.item.label) return;
     final t = _t;
     final before = _rendered;
-    _updateItems(beuiSidebarRename(before, row.item.id, trimmed));
+    final next = beuiSidebarRename(before, row.item.id, trimmed);
+    _updateItems(next);
     try {
       await widget.onRename?.call(row.item, trimmed);
     } catch (error) {
       if (mounted) {
-        _updateItems(before);
+        // Only this name goes back: another edit may have landed meanwhile.
+        final now = _rendered;
+        _updateItems(
+          identical(now, next)
+              ? before
+              : beuiSidebarRename(now, row.item.id, row.item.label),
+        );
         _announce(t('renameFailed', {'item': row.item.label}));
       }
       if (widget.onRenameError != null) {
@@ -899,8 +964,14 @@ class _BeuiAiSidebarState extends State<BeuiAiSidebar> {
   }
 
   KeyEventResult _onRowKey(KeyEvent event, _FlatResource row) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    // A held arrow keeps moving. Nothing else repeats.
+    if (event is KeyRepeatEvent &&
+        key != LogicalKeyboardKey.arrowDown &&
+        key != LogicalKeyboardKey.arrowUp) {
+      return KeyEventResult.ignored;
+    }
     final flat = _flat;
     final index = flat.indexWhere((r) => r.item.id == row.item.id);
     final previous = index > 0 ? flat[index - 1] : null;
@@ -1048,17 +1119,16 @@ class _BeuiAiSidebarState extends State<BeuiAiSidebar> {
       for (var i = 0; i < flat.length; i++) flat[i].item.id: i,
     };
 
-    // Keep focus on a live row.
-    if (_focusedId != null &&
-        flat.every((r) => r.item.id != _focusedId) &&
-        flat.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _focusedId = flat.first.item.id);
-      });
-    }
-    final focusedId =
-        _focusedId ?? _selectedId ?? (flat.isEmpty ? null : flat.first.item.id);
-    final dragging = _draggingId != null;
+    // The tree's one Tab stop: the last focused row, or the selected one. When
+    // neither is on show it is the first, so Tab never skips the tree.
+    final focusedId = indexById.containsKey(_focusedId)
+        ? _focusedId
+        : indexById.containsKey(_selectedId)
+        ? _selectedId
+        : flat.firstOrNull?.item.id;
+    // A row taken away mid-drag never reports the end of its drag.
+    final dragging =
+        _draggingId != null && beuiSidebarFind(_rendered, _draggingId!) != null;
     final dropTarget = _dropTarget;
 
     final tree = Column(
@@ -1128,8 +1198,14 @@ class _BeuiAiSidebarState extends State<BeuiAiSidebar> {
               },
               onKey: (e) => _onRowKey(e, row),
               onRenameStart: () => setState(() => _renamingId = row.item.id),
-              onRenameCancel: () => setState(() => _renamingId = null),
-              onRenameCommit: (label) => unawaited(_commitRename(row, label)),
+              onRenameCancel: () {
+                setState(() => _renamingId = null);
+                _focusRow(row.item.id);
+              },
+              onRenameCommit: (label, {required refocus}) {
+                unawaited(_commitRename(row, label));
+                if (refocus) _focusRow(row.item.id);
+              },
               onMenuOpenChange: (open) {
                 setState(() => _menuOpenId = open ? row.item.id : null);
                 if (!open) _focusRow(row.item.id);
@@ -1375,7 +1451,7 @@ class _ResourceRow extends StatefulWidget {
   final KeyEventResult Function(KeyEvent event) onKey;
   final VoidCallback onRenameStart;
   final VoidCallback onRenameCancel;
-  final ValueChanged<String> onRenameCommit;
+  final void Function(String label, {required bool refocus}) onRenameCommit;
   final ValueChanged<bool> onMenuOpenChange;
   final Widget Function(BeuiSidebarResource item, {required bool expanded})?
   iconBuilder;
@@ -1397,12 +1473,41 @@ class _ResourceRowState extends State<_ResourceRow> {
   late final TextEditingController _renameCtrl;
   final FocusNode _renameFocus = FocusNode(debugLabel: 'ai-sidebar-rename');
   final GlobalKey _bodyKey = GlobalKey();
+  final GlobalKey _triggerKey = GlobalKey();
   bool _skipRenameBlur = false;
+  // Running while a second tap would make a double tap. The row does not use
+  // onDoubleTap, which would hold every single tap back for 300ms.
+  Timer? _doubleTap;
 
   @override
   void initState() {
     super.initState();
     _renameCtrl = TextEditingController(text: widget.row.item.label);
+    _renameFocus.addListener(_onRenameFocus);
+  }
+
+  /// Leaving the field keeps the name, however focus left it.
+  void _onRenameFocus() {
+    if (_renameFocus.hasFocus || !widget.renaming || _skipRenameBlur) return;
+    _skipRenameBlur = true;
+    widget.onRenameCommit(_renameCtrl.text, refocus: false);
+  }
+
+  void _onTap() {
+    widget.focusNode.requestFocus();
+    widget.onFocus();
+    if (widget.row.item.canContain) {
+      widget.onToggle();
+      return;
+    }
+    if (_doubleTap != null) {
+      _doubleTap!.cancel();
+      _doubleTap = null;
+      widget.onRenameStart();
+      return;
+    }
+    _doubleTap = Timer(kDoubleTapTimeout, () => _doubleTap = null);
+    widget.onSelect();
   }
 
   @override
@@ -1426,6 +1531,8 @@ class _ResourceRowState extends State<_ResourceRow> {
 
   @override
   void dispose() {
+    _doubleTap?.cancel();
+    _renameFocus.removeListener(_onRenameFocus);
     _renameCtrl.dispose();
     _renameFocus.dispose();
     super.dispose();
@@ -1586,21 +1693,28 @@ class _ResourceRowState extends State<_ResourceRow> {
       overlayBuilder: (context, animation, link) {
         final menuBody =
             widget.menuBuilder?.call(item, controls) ?? _defaultMenu(controls);
-        return CompositedTransformFollower(
-          link: link,
-          showWhenUnlinked: false,
-          targetAnchor: Alignment.bottomRight,
-          followerAnchor: Alignment.topRight,
-          offset: const Offset(0, 8),
-          child: BeuiCornerMorph(
+        final rtl = Directionality.of(context) == TextDirection.rtl;
+        return BeuiAnchoredPanel(
+          anchorKey: _triggerKey,
+          right: !rtl,
+          // Where the panel landed is known after its first layout, so the
+          // corner is read as the entrance runs.
+          builder: (context, spot) => AnimatedBuilder(
             animation: animation,
+            builder: (context, child) => BeuiCornerMorph(
+              animation: animation,
+              corner: Alignment(rtl ? -1 : 1, spot.above ? 1 : -1),
+              child: child!,
+            ),
             // The menu rows' ink needs a Material above it.
             child: Material(
               type: MaterialType.transparency,
-              child: Container(
+              child: SizedBox(
                 width: 160,
-                padding: const EdgeInsets.all(8),
-                child: menuBody,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(8),
+                  child: menuBody,
+                ),
               ),
             ),
           ),
@@ -1624,7 +1738,9 @@ class _ResourceRowState extends State<_ResourceRow> {
                 cursor: SystemMouseCursors.click,
                 onEnter: (_) => setState(() => _triggerHovered = true),
                 onExit: (_) => setState(() => _triggerHovered = false),
-                child: _TriggerTap(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
                   onTap: () => widget.onMenuOpenChange(!widget.menuOpen),
                   child: TweenAnimationBuilder<double>(
                     // No Opacity widget: the glyph's own colour fades, so a row
@@ -1633,6 +1749,7 @@ class _ResourceRowState extends State<_ResourceRow> {
                     duration: const Duration(milliseconds: 150),
                     curve: beuiEaseOut,
                     builder: (context, alpha, _) => Container(
+                      key: _triggerKey,
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
@@ -1699,7 +1816,8 @@ class _ResourceRowState extends State<_ResourceRow> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: SizedBox(
-            height: 28,
+            // `h-7` around a 20px line, and taller for large text.
+            height: MediaQuery.textScalerOf(context).scale(14) * 20 / 14 + 8,
             child: Semantics(
               label: widget.t('renameItem', {'item': item.label}),
               child: TextField(
@@ -1732,11 +1850,9 @@ class _ResourceRowState extends State<_ResourceRow> {
                 ),
                 onSubmitted: (v) {
                   _skipRenameBlur = true;
-                  widget.onRenameCommit(v);
+                  widget.onRenameCommit(v, refocus: true);
                 },
-                onTapOutside: (_) {
-                  if (!_skipRenameBlur) widget.onRenameCommit(_renameCtrl.text);
-                },
+                onTapOutside: (_) => _renameFocus.unfocus(),
               ),
             ),
           ),
@@ -1744,10 +1860,13 @@ class _ResourceRowState extends State<_ResourceRow> {
       );
     } else {
       label = Expanded(
-        child: _MarqueeLabel(
-          active: lit,
-          text: item.label,
-          style: TextStyle(fontSize: 14, color: fg, height: 20 / 14),
+        // The row's own semantics node says the name.
+        child: ExcludeSemantics(
+          child: _MarqueeLabel(
+            active: lit,
+            text: item.label,
+            style: TextStyle(fontSize: 14, color: fg, height: 20 / 14),
+          ),
         ),
       );
     }
@@ -1764,7 +1883,7 @@ class _ResourceRowState extends State<_ResourceRow> {
       duration: const Duration(milliseconds: 150),
       curve: beuiEaseOut,
       constraints: const BoxConstraints(minHeight: _rowMinHeight),
-      padding: EdgeInsets.only(left: padLeft, right: 12),
+      padding: EdgeInsetsDirectional.only(start: padLeft, end: 12),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(12),
@@ -1792,6 +1911,7 @@ class _ResourceRowState extends State<_ResourceRow> {
 
     Widget interactive = Focus(
       focusNode: widget.focusNode,
+      skipTraversal: !widget.focused,
       onFocusChange: (has) {
         // Focus inside the open menu sits under this row in the focus tree; the
         // row itself is not the focused control then.
@@ -1831,21 +1951,7 @@ class _ResourceRowState extends State<_ResourceRow> {
           onTapCancel: () => setState(() => _pressed = false),
           onTap: item.disabled || widget.renaming
               ? null
-              : () {
-                  widget.focusNode.requestFocus();
-                  widget.onFocus();
-                  if (acceptsChildren) {
-                    widget.onToggle();
-                  } else {
-                    widget.onSelect();
-                  }
-                },
-          onDoubleTap: item.disabled || acceptsChildren || widget.renaming
-              ? null
-              : () {
-                  widget.focusNode.requestFocus();
-                  widget.onRenameStart();
-                },
+              : _onTap,
           // Touch's answer to right-click. Double-tap is the desktop rename
           // gesture, and Shift+F10 is not a thing on a phone.
           onLongPress: item.disabled || widget.renaming
@@ -1906,7 +2012,10 @@ class _ResourceRowState extends State<_ResourceRow> {
       padding: const EdgeInsets.symmetric(vertical: 1),
       child: DragTarget<String>(
         onWillAcceptWithDetails: (details) => widget.canDrop(details.data),
-        onMove: (details) => _reportDropPosition(details.offset),
+        // Flutter reports moves over a target that refused the drag too.
+        onMove: (details) {
+          if (widget.canDrop(details.data)) _reportDropPosition(details.offset);
+        },
         onAcceptWithDetails: (details) => widget.onDrop(details.data),
         builder: (context, candidate, rejected) => Stack(
           clipBehavior: Clip.none,
@@ -1916,7 +2025,7 @@ class _ResourceRowState extends State<_ResourceRow> {
               motion: pressMotion,
               builder: (context, scale, child) => Transform.scale(
                 scale: scale,
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: child,
               ),
               child: interactive,
@@ -1942,37 +2051,6 @@ class _ResourceRowState extends State<_ResourceRow> {
         ),
       ),
     );
-  }
-}
-
-/// A tap that wins as soon as the pointer lifts. The row under the trigger also
-/// listens for a double tap, which would make an ordinary tap here wait 300ms.
-class _TriggerTap extends StatelessWidget {
-  const _TriggerTap({required this.onTap, required this.child});
-
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => RawGestureDetector(
-    behavior: HitTestBehavior.opaque,
-    excludeFromSemantics: true,
-    gestures: {
-      _PromptTapRecognizer:
-          GestureRecognizerFactoryWithHandlers<_PromptTapRecognizer>(
-            _PromptTapRecognizer.new,
-            (recognizer) => recognizer.onTap = onTap,
-          ),
-    },
-    child: child,
-  );
-}
-
-class _PromptTapRecognizer extends TapGestureRecognizer {
-  @override
-  void handlePrimaryPointer(PointerEvent event) {
-    super.handlePrimaryPointer(event);
-    if (event is PointerUpEvent) resolve(GestureDisposition.accepted);
   }
 }
 
@@ -2016,7 +2094,7 @@ class _DragFeedback extends StatelessWidget {
         offset: const Offset(-12, -18),
         child: Container(
           width: width,
-          height: _rowMinHeight,
+          constraints: const BoxConstraints(minHeight: _rowMinHeight),
           padding: const EdgeInsets.only(left: 12, right: 12),
           decoration: BoxDecoration(
             color: colors.popover,
@@ -2115,9 +2193,8 @@ class _SidebarMenuButtonState extends State<_SidebarMenuButton> {
             },
           ),
         },
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: radius,
+        child: Semantics(
+          button: true,
           child: InkWell(
             focusNode: _focusNode,
             borderRadius: radius,
@@ -2129,8 +2206,8 @@ class _SidebarMenuButtonState extends State<_SidebarMenuButton> {
               () => _focused = focused && BeuiInputModality.keyboard.value,
             ),
             onTap: widget.onTap,
-            child: SizedBox(
-              height: 32,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 32),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
@@ -2317,9 +2394,12 @@ class _MarqueeLabelState extends State<_MarqueeLabel>
               builder: (context, _) {
                 final running = _running;
                 // Leaving the row glides back from wherever the label got to.
-                final dx = -_distance * _controller.value;
+                final travel = _distance * _controller.value;
+                final dx = Directionality.of(context) == TextDirection.rtl
+                    ? travel
+                    : -travel;
                 return OverflowBox(
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerStart,
                   maxWidth: double.infinity,
                   child: Transform.translate(
                     offset: Offset(dx, 0),
