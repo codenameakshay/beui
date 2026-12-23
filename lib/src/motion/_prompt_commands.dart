@@ -5,9 +5,11 @@ part of 'prompt_input.dart';
 // commands block, `use-row-cursor.ts`, `menu-item-highlight.tsx`).
 // ---------------------------------------------------------------------------
 
-/// One row of the slash list. Every row is this tall: `py-1.5` around a
-/// `text-sm` line. The highlight and the row slots are all this tall too.
-const double _commandRowHeight = 32;
+/// How tall one row of the slash list is: `py-1.5` around a 20px `text-sm`
+/// line, 32px at normal text and taller as the text grows. The highlight and
+/// the row slots are all this tall.
+double _commandRowHeight(BuildContext context) =>
+    12 + MediaQuery.textScalerOf(context).scale(14) * 20 / 14;
 
 /// `max-h-60`: the list scrolls past this height.
 const double _commandListMaxHeight = 240;
@@ -128,20 +130,16 @@ class _CommandsOverlay extends StatelessWidget {
             borderWidth: borderWidth,
             child: Padding(
               padding: const EdgeInsets.all(8),
-              // Rows are a fixed 32px, so their text does not take the app's
-              // text scale. A larger line would run into the next row.
-              child: MediaQuery.withNoTextScaling(
-                child: _CommandList(
-                  commands: commands,
-                  activeValue: activeValue,
-                  glide: glide,
-                  reduce: reduce,
-                  label: label,
-                  announcement: announcement,
-                  tapGroup: tapGroup,
-                  onPick: onPick,
-                  onHover: onHover,
-                ),
+              child: _CommandList(
+                commands: commands,
+                activeValue: activeValue,
+                glide: glide,
+                reduce: reduce,
+                label: label,
+                announcement: announcement,
+                tapGroup: tapGroup,
+                onPick: onPick,
+                onHover: onHover,
               ),
             ),
           ),
@@ -296,8 +294,9 @@ class _CommandListState extends State<_CommandList> {
       );
       if (index < 0) return;
       final position = _scroll.position;
-      final top = index * _commandRowHeight;
-      final bottom = top + _commandRowHeight;
+      final extent = _commandRowHeight(context);
+      final top = index * extent;
+      final bottom = top + extent;
       if (top < position.pixels) {
         _scroll.jumpTo(top);
       } else if (bottom > position.pixels + position.viewportDimension) {
@@ -315,7 +314,7 @@ class _CommandListState extends State<_CommandList> {
       onPick: widget.onPick,
       onHover: widget.onHover,
     );
-    final top = index * _commandRowHeight;
+    final top = index * _commandRowHeight(context);
     if (widget.reduce) {
       return Transform.translate(offset: Offset(0, top), child: row);
     }
@@ -330,7 +329,8 @@ class _CommandListState extends State<_CommandList> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = _shown.length * _commandRowHeight;
+    final extent = _commandRowHeight(context);
+    final rows = _shown.length * extent;
     final highlighted = _shown.indexWhere(
       (shown) => !shown.leaving && shown.command.value == widget.activeValue,
     );
@@ -364,9 +364,9 @@ class _CommandListState extends State<_CommandList> {
                                 ? null
                                 : Rect.fromLTWH(
                                     0,
-                                    highlighted * _commandRowHeight,
+                                    highlighted * extent,
                                     width,
-                                    _commandRowHeight,
+                                    extent,
                                   ),
                             glide: widget.glide,
                             reduce: widget.reduce,
@@ -377,7 +377,7 @@ class _CommandListState extends State<_CommandList> {
                               left: 0,
                               right: 0,
                               top: 0,
-                              height: _commandRowHeight,
+                              height: extent,
                               child: _slot(i),
                             ),
                         ],
@@ -430,7 +430,7 @@ class _CommandRow extends StatelessWidget {
       ),
     );
     final row = SizedBox(
-      height: _commandRowHeight,
+      height: _commandRowHeight(context),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(

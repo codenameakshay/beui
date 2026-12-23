@@ -1,7 +1,4 @@
 import 'package:beui/beui.dart';
-// The barrel's show-list does not name BeuiPromptCommand yet; it is the same
-// library, so importing it here adds nothing else.
-import 'package:beui/src/motion/prompt_input.dart' show BeuiPromptCommand;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -646,5 +643,64 @@ void main() {
       expect(find.bySemanticsLabel('Generating'), findsOneWidget);
       handle.dispose();
     });
+  });
+
+  testWidgets('menu rows show icons and descriptions, and grow with text', (
+    tester,
+  ) async {
+    Future<double> rowHeight(double scale) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        beuiTestApp(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: const BeuiPromptInput(
+                actions: [
+                  BeuiPromptAction(
+                    value: 'file',
+                    label: 'Upload a file',
+                    description: 'PDF, image or text',
+                    icon: Icon(LucideIcons.upload, key: ValueKey('up')),
+                  ),
+                ],
+                models: [
+                  BeuiPromptModel(
+                    value: 'a',
+                    label: 'Alpha',
+                    icon: Icon(LucideIcons.cpu),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          width: 360,
+        ),
+      );
+      await tester.tap(find.byIcon(LucideIcons.plus));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('up')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      return tester.getSize(find.text('Upload a file')).height +
+          tester.getSize(find.text('PDF, image or text')).height;
+    }
+
+    expect(await rowHeight(1), 36);
+    expect(await rowHeight(2), 72);
+  });
+
+  testWidgets('send is a circle', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiPromptInput(defaultValue: 'Hi'), width: 360),
+    );
+    final button = tester.widget<BeuiButton>(
+      find.ancestor(
+        of: find.byIcon(LucideIcons.arrow_up),
+        matching: find.byType(BeuiButton),
+      ),
+    );
+    expect(button.borderRadius, BorderRadius.circular(16));
   });
 }

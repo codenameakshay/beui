@@ -87,7 +87,7 @@ class _Footer extends StatelessWidget {
                 if (models.isNotEmpty)
                   Flexible(
                     child: Align(
-                      alignment: Alignment.centerLeft,
+                      alignment: AlignmentDirectional.centerStart,
                       widthFactor: 1,
                       heightFactor: 1,
                       child: _modelMenu(agent),
@@ -102,8 +102,7 @@ class _Footer extends StatelessWidget {
     );
   }
 
-  /// Attaching is not held back by a stream: it stays live while the agent
-  /// works, but the menu is disabled while loading, as upstream does.
+  /// The add menu, held back while the agent works, as the source's is.
   Widget _addMenu(BeuiAgentTheme agent) {
     final live = enabled && !loading;
     return BeuiTooltip(
@@ -139,6 +138,8 @@ class _Footer extends StatelessWidget {
           for (final action in actions)
             BeuiDropdownItem(
               label: action.label,
+              description: action.description,
+              leading: action.icon,
               enabled: action.enabled,
               onSelect: () => onAction(action.value),
             ),
@@ -147,8 +148,7 @@ class _Footer extends StatelessWidget {
     );
   }
 
-  /// The model pill. Picking a model closes the menu here: the library's radio
-  /// rows stay open after a pick, and upstream's do not.
+  /// The model pill. Picking a model closes the menu.
   Widget _modelMenu(BeuiAgentTheme agent) {
     final live = enabled && !loading;
     BeuiPromptModel? current;
@@ -222,15 +222,14 @@ class _Footer extends StatelessWidget {
       items: [
         BeuiDropdownRadioGroup(
           value: modelValue ?? '',
-          onValueChange: (value) {
-            onModelChange(value);
-            onModelsOpenChange(false);
-          },
+          closeOnSelect: true,
+          onValueChange: onModelChange,
           items: [
             for (final model in models)
               BeuiDropdownRadioItem(
                 value: model.value,
                 label: model.label,
+                leading: model.icon,
                 enabled: model.enabled,
               ),
           ],
@@ -255,6 +254,8 @@ class _Footer extends StatelessWidget {
         : BeuiButton(
             variant: BeuiButtonVariant.primary,
             size: BeuiButtonSize.icon,
+            // `size-8 rounded-full`: the arc circles it.
+            borderRadius: BorderRadius.circular(16),
             onPressed: !live
                 ? null
                 : loading
@@ -285,7 +286,11 @@ class _Footer extends StatelessWidget {
                 pulse: stopPulse,
                 active: loading,
                 reduce: reduce,
-                child: face,
+                // `transition-colors`: the chip lights up rather than cuts.
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 150),
+                  child: KeyedSubtree(key: ValueKey(quiet), child: face),
+                ),
               ),
             ),
           ),

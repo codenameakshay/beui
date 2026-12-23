@@ -67,6 +67,8 @@ class BeuiDropdownItem extends BeuiDropdownEntry {
     required this.label,
     this.onSelect,
     this.icon,
+    this.leading,
+    this.description,
     this.shortcut,
     this.enabled = true,
     this.closeOnSelect = true,
@@ -83,6 +85,12 @@ class BeuiDropdownItem extends BeuiDropdownEntry {
 
   /// Optional leading icon.
   final IconData? icon;
+
+  /// Custom content in place of [icon], about 16px. It wins over [icon].
+  final Widget? leading;
+
+  /// A muted line under [label], cut to one line.
+  final String? description;
 
   /// Trailing shortcut hint, such as `⌘D`.
   final String? shortcut;
@@ -148,6 +156,7 @@ class BeuiDropdownRadioItem {
   const BeuiDropdownRadioItem({
     required this.value,
     required this.label,
+    this.leading,
     this.shortcut,
     this.enabled = true,
   });
@@ -157,6 +166,9 @@ class BeuiDropdownRadioItem {
 
   /// Visible text.
   final String label;
+
+  /// Optional content before the label, about 16px.
+  final Widget? leading;
 
   /// Trailing shortcut hint.
   final String? shortcut;
@@ -172,6 +184,7 @@ class BeuiDropdownRadioGroup extends BeuiDropdownEntry {
     required this.value,
     required this.items,
     this.onValueChange,
+    this.closeOnSelect = false,
   });
 
   /// The value of the checked choice.
@@ -182,6 +195,9 @@ class BeuiDropdownRadioGroup extends BeuiDropdownEntry {
 
   /// Called with the picked choice's value.
   final ValueChanged<String>? onValueChange;
+
+  /// Whether the menu closes after a pick.
+  final bool closeOnSelect;
 }
 
 /// A non-interactive heading above a group of rows.
@@ -795,6 +811,8 @@ class _Row {
     required this.onActivate,
     this.textValue,
     this.icon,
+    this.leading,
+    this.description,
     this.shortcut,
     this.destructive = false,
     this.inset = false,
@@ -807,6 +825,8 @@ class _Row {
   final bool enabled;
   final String? textValue;
   final IconData? icon;
+  final Widget? leading;
+  final String? description;
   final String? shortcut;
   final bool destructive;
   final bool inset;
@@ -1242,6 +1262,8 @@ class _DropdownPanelState extends State<_DropdownPanel> {
               label: entry.label,
               textValue: entry.textValue,
               icon: entry.icon,
+              leading: entry.leading,
+              description: entry.description,
               shortcut: entry.shortcut,
               enabled: entry.enabled,
               destructive: entry.destructive,
@@ -1281,13 +1303,14 @@ class _DropdownPanelState extends State<_DropdownPanel> {
             addRow(
               _Row(
                 label: item.label,
+                leading: item.leading,
                 shortcut: item.shortcut,
                 enabled: item.enabled,
                 checked: entry.value == item.value,
                 isRadio: true,
-                onActivate: (_) {
+                onActivate: (keyboard) {
                   // Upstream: `if (!closeOnSelect && !checked) playSelect()`.
-                  if (entry.value != item.value) {
+                  if (!entry.closeOnSelect && entry.value != item.value) {
                     beuiPlaySound(
                       context,
                       BeuiSounds.select,
@@ -1295,6 +1318,7 @@ class _DropdownPanelState extends State<_DropdownPanel> {
                     );
                   }
                   entry.onValueChange?.call(item.value);
+                  if (entry.closeOnSelect) widget.onClose(instant: keyboard);
                 },
               ),
             );
@@ -1353,30 +1377,69 @@ class _DropdownPanelState extends State<_DropdownPanel> {
 
     final content = Padding(
       padding: EdgeInsets.fromLTRB(_rowInset, 0, _rowInset, 0),
-      child: SizedBox(
+      child: ConstrainedBox(
         key: rowKey,
-        height: _rowHeight,
+        // Grows for a description or large text; one plain line is 32px.
+        constraints: const BoxConstraints(minHeight: _rowHeight),
         child: Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: row.inset ? _insetPadding : _labelPadding,
-            end: _labelPadding,
+          padding: EdgeInsetsDirectional.fromSTEB(
+            row.inset ? _insetPadding : _labelPadding,
+            6,
+            _labelPadding,
+            6,
           ),
           child: Row(
+            crossAxisAlignment: row.description == null
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
             children: [
-              if (row.icon != null) ...[
+              if (row.leading != null) ...[
+                Padding(
+                  // Level with the first line when there is a second one.
+                  padding: EdgeInsets.only(
+                    top: row.description == null ? 0 : 2,
+                  ),
+                  child: ExcludeSemantics(
+                    child: IconTheme.merge(
+                      data: IconThemeData(size: 16, color: muted),
+                      child: row.leading!,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ] else if (row.icon != null) ...[
                 Icon(row.icon, size: 16, color: muted),
                 const SizedBox(width: 8),
               ],
               Expanded(
-                child: Text(
-                  row.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 20 / 14,
-                    color: textColor,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      row.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 20 / 14,
+                        color: textColor,
+                      ),
+                    ),
+                    if (row.description != null)
+                      Text(
+                        row.description!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 16 / 12,
+                          color: row.enabled
+                              ? colors.mutedForeground
+                              : colors.mutedForeground.withValues(alpha: 0.5),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (row.shortcut != null) ...[

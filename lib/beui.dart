@@ -487,7 +487,9 @@ export 'src/motion/prompt_input.dart'
         BeuiPromptBlockedReason,
         BeuiPromptInput,
         BeuiPromptModel,
-        BeuiPromptSubmission;
+        BeuiPromptSubmission,
+        BeuiPromptCommand,
+        beuiPromptInputMessages;
 export 'src/motion/range_slider_bubble.dart' show BeuiBubbleSlider;
 export 'src/motion/range_slider_fluid.dart' show BeuiFluidSlider;
 export 'src/motion/range_slider_ruler.dart' show BeuiRulerSlider;

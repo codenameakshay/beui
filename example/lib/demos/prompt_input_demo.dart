@@ -1,10 +1,6 @@
 import 'dart:async';
 
 import 'package:beui/beui.dart';
-// BeuiPromptCommand is not in the barrel's show-list yet. Import it from the
-// barrel and drop this line once it is exported.
-// ignore: implementation_imports
-import 'package:beui/src/motion/prompt_input.dart' show BeuiPromptCommand;
 import 'package:flutter/material.dart';
 
 import 'provider_favicon.dart'
