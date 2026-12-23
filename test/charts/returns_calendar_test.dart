@@ -21,6 +21,22 @@ BeuiReturnsCalendar _chart({
 );
 
 void main() {
+  testWidgets('a locale number format leaves the years alone', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiLocaleProvider(
+          formatNumber: (value) => '<$value>',
+          child: _chart(),
+        ),
+      ),
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('2024.* for the year')),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel(RegExp('<2024>')), findsNothing);
+  });
+
   testWidgets(
     'renders month labels, gain/loss cells, and compounded year totals',
     (tester) async {

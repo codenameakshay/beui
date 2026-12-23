@@ -515,7 +515,7 @@ class BeuiCompositionPlot extends StatelessWidget {
                           container: true,
                           slider: true,
                           label:
-                              '${state.widget.label ?? state.translate(context)('label')}, ${column.period},${column.segments.where((segment) => segment.value != null).map((segment) => '${segment.series.name}: ${format(segment.value!)} (${segment.share.toStringAsFixed(1)}%)').join(', ')}',
+                              '${state.widget.label ?? state.translate(context)('label')}, ${column.period}, ${column.segments.where((segment) => segment.value != null).map((segment) => '${segment.series.name}: ${format(segment.value!)} (${segment.share.toStringAsFixed(1)}%)').join(', ')}',
                           value: column.period,
                           increasedValue: index < columns.length - 1
                               ? columns[index + 1].period

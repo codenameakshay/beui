@@ -783,14 +783,16 @@ class BeuiReturnsCalendarGrid extends StatelessWidget {
                           cellKey: 'beui-returns-cell-$y-$m',
                           semanticLabel: m == 12
                               ? t('yearCell', {
-                                  'year': state.widget.years[y],
+                                  // A string: a year takes no thousands separator.
+                                  'year': '${state.widget.years[y]}',
                                   'value': beuiChartSignedPercent(
                                     state._value(state._cell(y, m)),
                                   ),
                                 })
                               : t('monthCell', {
                                   'month': monthNames[m],
-                                  'year': state.widget.years[y],
+                                  // A string: a year takes no thousands separator.
+                                  'year': '${state.widget.years[y]}',
                                   'value': beuiChartSignedPercent(
                                     state._value(state._cell(y, m)),
                                   ),

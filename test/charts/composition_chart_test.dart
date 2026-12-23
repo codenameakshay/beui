@@ -24,6 +24,17 @@ const _series = [
 ];
 
 void main() {
+  testWidgets('the plot label separates the period from its values', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiCompositionChart(series: _series, periods: _periods),
+      ),
+    );
+    expect(find.bySemanticsLabel(RegExp(', Mar, Direct: ')), findsOne);
+  });
+
   testWidgets(
     'pointer exit then consumed keyboard input reopens chart tooltip',
     (tester) async {
