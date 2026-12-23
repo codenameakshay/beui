@@ -1,0 +1,253 @@
+// Regressions found by using the composer with large text, held keys, a parent
+// that refuses an edit, and a dialog around it.
+import 'package:beui/beui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support.dart';
+
+const _commands = [
+  BeuiPromptCommand(value: 'plan', label: 'Plan'),
+  BeuiPromptCommand(value: 'review', label: 'Review'),
+];
+
+Widget _app(Widget child, {double textScale = 1, bool reduce = false}) =>
+    MaterialApp(
+      theme: ThemeData(extensions: [BeuiColors.light()]),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: TextScaler.linear(textScale),
+          disableAnimations: reduce,
+        ),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(width: 400, child: child),
+        ),
+      ),
+    );
+
+String _fieldText(WidgetTester tester) =>
+    tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+
+void main() {
+  testWidgets('the field grows with large text, so its rows stay visible', (
+    tester,
+  ) async {
+    const text = 'one\ntwo\nthree\nfour';
+    await tester.pumpWidget(_app(const BeuiPromptInput(defaultValue: text)));
+    final normal = tester.getSize(find.byType(TextField)).height;
+    expect(normal, 96);
+    await tester.pumpWidget(
+      _app(const BeuiPromptInput(defaultValue: text), textScale: 2),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(TextField)).height, 192);
+  });
+
+  testWidgets('the field wraps where its height was measured to wrap', (
+    tester,
+  ) async {
+    // 26 glyphs fit the 366px box, but not beside the caret the field keeps
+    // room for: 78 of them take four rows, not three.
+    await tester.pumpWidget(_app(BeuiPromptInput(defaultValue: 'a' * 78)));
+    expect(tester.getSize(find.byType(TextField)).height, 96);
+  });
+
+  testWidgets('a value taken away starts the field from its default', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(const BeuiPromptInput(value: 'abc')));
+    await tester.pumpWidget(_app(const BeuiPromptInput()));
+    expect(_fieldText(tester), '');
+  });
+
+  testWidgets('holding Enter sends once and leaves the field empty', (
+    tester,
+  ) async {
+    final sent = <String>[];
+    await tester.pumpWidget(
+      _app(
+        BeuiPromptInput(
+          defaultValue: 'hello',
+          autofocus: true,
+          onSubmit: (v, _) => sent.add(v),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(await tester.sendKeyDownEvent(LogicalKeyboardKey.enter), isTrue);
+    await tester.pump();
+    // An unhandled repeat reaches the platform, which types a newline.
+    expect(await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter), isTrue);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    expect(sent, ['hello']);
+  });
+
+  testWidgets('holding Enter on a command picks it once', (tester) async {
+    final picked = <String>[];
+    await tester.pumpWidget(
+      _app(
+        BeuiPromptInput(
+          defaultValue: '/pl',
+          autofocus: true,
+          commands: _commands,
+          onCommand: picked.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Plan'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter), isTrue);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(picked, ['plan']);
+    expect(_fieldText(tester), '/plan ');
+  });
+
+  testWidgets('a parent that caps the text keeps the field at the cap', (
+    tester,
+  ) async {
+    var value = 'abc';
+    await tester.pumpWidget(
+      _app(
+        StatefulBuilder(
+          builder: (context, setState) => BeuiPromptInput(
+            value: value,
+            onValueChange: (v) =>
+                setState(() => value = v.length > 3 ? v.substring(0, 3) : v),
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'abcd');
+    await tester.pump();
+    expect(_fieldText(tester), 'abc');
+  });
+
+  testWidgets('a parent that ignores an edit keeps its own text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(const BeuiPromptInput(value: 'abc')));
+    await tester.enterText(find.byType(TextField), 'abcd');
+    await tester.pump();
+    await tester.pump();
+    expect(_fieldText(tester), 'abc');
+  });
+
+  testWidgets('Escape closes the command list, not the dialog around it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => const Dialog(
+                child: BeuiPromptInput(
+                  defaultValue: '/',
+                  autofocus: true,
+                  commands: _commands,
+                ),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Plan'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Plan'), findsNothing);
+    expect(find.byType(BeuiPromptInput), findsOneWidget);
+  });
+
+  testWidgets('a key handler on the caller\'s focus node still runs', (
+    tester,
+  ) async {
+    final keys = <LogicalKeyboardKey>[];
+    KeyEventResult log(FocusNode _, KeyEvent event) {
+      if (event is KeyDownEvent) keys.add(event.logicalKey);
+      return KeyEventResult.ignored;
+    }
+
+    final node = FocusNode(onKeyEvent: log);
+    addTearDown(node.dispose);
+    await tester.pumpWidget(
+      _app(BeuiPromptInput(focusNode: node, autofocus: true)),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.f1);
+    expect(keys, [LogicalKeyboardKey.f1]);
+    await tester.pumpWidget(_app(const SizedBox()));
+    expect(node.onKeyEvent, log);
+  });
+
+  testWidgets('an upload that learns its progress stops the sweep', (
+    tester,
+  ) async {
+    Widget at(double? progress) => _app(
+      BeuiPromptInput(
+        attachments: [
+          BeuiPromptAttachment(
+            id: 'a',
+            name: 'a.png',
+            status: BeuiPromptAttachmentStatus.uploading,
+            progress: progress,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(at(null));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpWidget(at(0.5));
+    await pumpFrames(tester, 40);
+    expect(tester.hasRunningAnimations, isFalse);
+    await tester.pumpWidget(at(null));
+    await pumpFrames(tester, 40);
+    expect(tester.hasRunningAnimations, isTrue);
+  });
+
+  testWidgets('the attachment rail grows with large text', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        const BeuiPromptInput(
+          attachments: [BeuiPromptAttachment(id: 'a', name: 'a.png')],
+        ),
+        textScale: 3,
+      ),
+    );
+    final name = tester.getSize(find.text('a.png')).height;
+    expect(tester.getSize(find.byType(ListView)).height, greaterThan(name));
+  });
+
+  testWidgets('send is one node with its name, state and action', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    var sent = 0;
+    await tester.pumpWidget(
+      _app(BeuiPromptInput(defaultValue: 'hello', onSubmit: (_, _) => sent++)),
+    );
+    await tester.pumpAndSettle();
+    final node = tester.getSemantics(find.bySemanticsLabel('Send prompt'));
+    final data = node.getSemanticsData();
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    expect(data.hasAction(SemanticsAction.focus), isTrue);
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(sent, 1);
+    handle.dispose();
+  });
+}

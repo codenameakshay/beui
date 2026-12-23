@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../layout/measure_size.dart';
 import '../locale/beui_locale.dart';
 import '../theme/beui_agent_status_colors.dart';
 import '../theme/beui_agent_strings.dart';
@@ -601,16 +602,12 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
 
   /// The newest answer to the current question, including any set earlier in
   /// this frame. Read at the moment a change happens.
-  BeuiApprovalCardAnswer _latestAnswer() {
-    final q = _question;
-    if (q == null) return BeuiApprovalCardAnswer.empty;
+  BeuiApprovalCardAnswer _latestAnswer(BeuiApprovalCardQuestion q) {
     return (_pendingAnswers ?? _currentAnswers)[q.id] ??
         BeuiApprovalCardAnswer.empty;
   }
 
-  void _updateCurrentAnswer(BeuiApprovalCardAnswer next) {
-    final q = _question;
-    if (q == null) return;
+  void _updateAnswer(BeuiApprovalCardQuestion q, BeuiApprovalCardAnswer next) {
     final merged = {...(_pendingAnswers ?? _currentAnswers), q.id: next};
     _pendingAnswers = merged;
     _setAnswers(merged);
@@ -621,7 +618,7 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
       _setStep(_currentStep + 1);
       return;
     }
-    widget.onSubmit?.call(_currentAnswers);
+    widget.onSubmit?.call(_pendingAnswers ?? _currentAnswers);
   }
 
   void _queueAutoAdvance() {
@@ -678,7 +675,7 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
     final iconColor = _resolveIconColor(colors, statusColors);
     final statusIcon = _buildStatusIcon(iconColor, reduce, agent);
 
-    Widget simpleBodyChild = widget.child ?? const SizedBox.shrink();
+    Widget? simpleBodyChild = widget.child;
     if (_expandable) {
       simpleBodyChild = _ExpandableBody(
         expanded: _expanded,
@@ -696,6 +693,9 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
       // transition instead; the label below carries the outcome.
       liveRegion: !_pending,
       expanded: _expandable ? _expanded : null,
+      // The header trigger names itself by what it does, so the title is said
+      // here.
+      label: _headerIsTrigger ? '$displayTitle, $statusLabel' : null,
       child: _CardShell(
         colors: colors,
         child: Padding(
@@ -766,9 +766,16 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
                               colors: colors,
                               direction: _direction,
                               translator: t,
-                              latestAnswer: _latestAnswer,
-                              onChange: _updateCurrentAnswer,
-                              onSingleSelect: _queueAutoAdvance,
+                              // Each question answers for itself. The one that
+                              // is leaving can still be pressed, and must not
+                              // answer the next one.
+                              latestAnswer: () => _latestAnswer(question),
+                              onChange: (next) => _updateAnswer(question, next),
+                              onSingleSelect: () {
+                                if (_question?.id == question.id) {
+                                  _queueAutoAdvance();
+                                }
+                              },
                             )
                           else
                             _SimpleBody(
@@ -991,13 +998,17 @@ class _HeaderRow extends StatelessWidget {
         ],
         if (onDismiss != null) ...[
           SizedBox(width: agent.layout.rowGap + 4),
-          BeuiTooltip(
-            content: ExcludeSemantics(child: Text(dismissLabel)),
-            semanticLabel: dismissLabel,
-            child: _DismissButton(
-              onDismiss: onDismiss!,
-              colors: colors,
-              label: dismissLabel,
+          BeuiMinHitTarget(
+            child: MergeSemantics(
+              child: BeuiTooltip(
+                content: ExcludeSemantics(child: Text(dismissLabel)),
+                semanticLabel: dismissLabel,
+                child: _DismissButton(
+                  onDismiss: onDismiss!,
+                  colors: colors,
+                  label: dismissLabel,
+                ),
+              ),
             ),
           ),
         ],
@@ -1142,6 +1153,7 @@ class _DismissButton extends StatefulWidget {
 
 class _DismissButtonState extends State<_DismissButton> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1154,6 +1166,7 @@ class _DismissButtonState extends State<_DismissButton> {
       child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowHoverHighlight: (v) => setState(() => _hovered = v),
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
           SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
@@ -1169,13 +1182,17 @@ class _DismissButtonState extends State<_DismissButton> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onDismiss,
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: Icon(
-              BeuiAgentTheme.of(context).icons.close,
-              size: BeuiAgentTheme.of(context).layout.iconSize,
-              color: color,
+          child: BeuiFocusRing(
+            focused: _focused,
+            borderRadius: BeuiAgentTheme.of(context).shapes.pill,
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: Icon(
+                BeuiAgentTheme.of(context).icons.close,
+                size: BeuiAgentTheme.of(context).layout.iconSize,
+                color: color,
+              ),
             ),
           ),
         ),
@@ -1342,7 +1359,7 @@ class _QuestionBodyState extends State<_QuestionBody>
             disabled: shown.busy,
             colors: shown.colors,
             translator: widget.translator,
-            latestAnswer: widget.latestAnswer,
+            latestAnswer: shown.latestAnswer,
             onChange: shown.onChange,
             onSingleSelect: shown.onSingleSelect,
           ),
@@ -1690,7 +1707,7 @@ class _OptionRow extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 36),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Align(alignment: Alignment.centerLeft, child: child),
+        child: Align(alignment: AlignmentDirectional.centerStart, child: child),
       ),
     );
   }
@@ -1699,6 +1716,11 @@ class _OptionRow extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Navigation / actions
 // ---------------------------------------------------------------------------
+
+/// Keeps a button apart from the card's title. A card with only one control
+/// would otherwise read as one big button.
+Widget _ownNode(Widget button) =>
+    MergeSemantics(child: Semantics(container: true, child: button));
 
 class _QuestionNav extends StatelessWidget {
   const _QuestionNav({
@@ -1748,19 +1770,21 @@ class _QuestionNav extends StatelessWidget {
 
     // The icon-only buttons take their accessible name here. A button with its
     // own text (Submit) is not wrapped, so its name is announced once.
-    final previous = Semantics(
-      label: previousLabel,
+    final previous = MergeSemantics(
       child: BeuiTooltip(
         content: ExcludeSemantics(child: Text(previousLabel)),
         semanticLabel: previousLabel,
-        child: BeuiButton(
-          variant: BeuiButtonVariant.ghost,
-          size: BeuiButtonSize.icon,
-          // Source: `className="rounded-full"` on the nav buttons, overriding
-          // the icon size's default `rounded-lg`.
-          borderRadius: BeuiAgentTheme.of(context).shapes.pill,
-          onPressed: busy || currentStep == 0 ? null : onPrev,
-          child: const Icon(LucideIcons.arrow_left, size: 16),
+        child: Semantics(
+          label: previousLabel,
+          child: BeuiButton(
+            variant: BeuiButtonVariant.ghost,
+            size: BeuiButtonSize.icon,
+            // Source: `className="rounded-full"` on the nav buttons, overriding
+            // the icon size's default `rounded-lg`.
+            borderRadius: BeuiAgentTheme.of(context).shapes.pill,
+            onPressed: busy || currentStep == 0 ? null : onPrev,
+            child: const Icon(LucideIcons.arrow_left, size: 16),
+          ),
         ),
       ),
     );
@@ -1805,13 +1829,18 @@ class _QuestionNav extends StatelessWidget {
         // Every step names its button explicitly (upstream's aria-label). The
         // last step has no tooltip: its own text already says what it does.
         isLast
-            ? Semantics(button: true, label: submitLabel, child: continueButton)
-            : Semantics(
-                label: nextLabel,
+            // Its text is its name, except while the spinner takes its place.
+            ? _ownNode(
+                Semantics(
+                  label: busy ? submitLabel : null,
+                  child: continueButton,
+                ),
+              )
+            : MergeSemantics(
                 child: BeuiTooltip(
                   content: ExcludeSemantics(child: Text(nextLabel)),
                   semanticLabel: nextLabel,
-                  child: continueButton,
+                  child: Semantics(label: nextLabel, child: continueButton),
                 ),
               ),
       ],
@@ -1854,11 +1883,13 @@ class _SimpleActions extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         BeuiMinHitTarget(
-          child: BeuiButton(
-            size: BeuiButtonSize.sm,
-            pressScale: beuiAgentPressScale,
-            onPressed: busy ? null : onApprove,
-            child: Text(approveLabel),
+          child: _ownNode(
+            BeuiButton(
+              size: BeuiButtonSize.sm,
+              pressScale: beuiAgentPressScale,
+              onPressed: busy ? null : onApprove,
+              child: Text(approveLabel),
+            ),
           ),
         ),
         if (onRequestChanges != null)
@@ -2136,7 +2167,7 @@ class _ExpandableBodyState extends State<_ExpandableBody> {
   double _compactH = 0;
   double _expandedH = 0;
 
-  // `_MeasureSize` already reports from a post-frame callback, so setState
+  // It reports after the frame, so setState
   // here is safe (and is what the previous implementation did).
   void _onCompactSize(Size size) {
     if ((_compactH - size.height).abs() < 0.5) return;
@@ -2217,12 +2248,12 @@ class _ExpandableBodyState extends State<_ExpandableBody> {
   @override
   Widget build(BuildContext context) {
     // Built once per build, used once — this is the whole fix.
-    final compact = _MeasureSize(
-      onChange: _onCompactSize,
+    final compact = BeuiMeasureSize(
+      onChanged: _onCompactSize,
       child: widget.compact,
     );
-    final expanded = _MeasureSize(
-      onChange: _onExpandedSize,
+    final expanded = BeuiMeasureSize(
+      onChanged: _onExpandedSize,
       child: widget.expandedChild,
     );
 
@@ -2269,23 +2300,6 @@ class _ExpandableBodyState extends State<_ExpandableBody> {
         );
       },
     );
-  }
-}
-
-class _MeasureSize extends StatelessWidget {
-  const _MeasureSize({required this.onChange, required this.child});
-
-  final ValueChanged<Size> onChange;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted) return;
-      final box = context.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize) onChange(box.size);
-    });
-    return child;
   }
 }
 

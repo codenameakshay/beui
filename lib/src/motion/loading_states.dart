@@ -826,8 +826,11 @@ class _CascadePhraseState extends State<_CascadePhrase>
       );
     }
 
-    final roll = (widget.style.fontSize ?? 14) * 1.0; // y: 100% of line
-    final clipH = (widget.style.fontSize ?? 14) * 1.35;
+    final size = MediaQuery.textScalerOf(
+      context,
+    ).scale(widget.style.fontSize ?? 14);
+    final roll = size; // y: 100% of line
+    final clipH = size * 1.35;
 
     return ClipRect(
       child: SizedBox(
@@ -1088,6 +1091,8 @@ class _ScramblePhraseState extends State<_ScramblePhrase>
       // paint already shows the settled phrase, so every subsequent phrase
       // change (the only path through didUpdateWidget) runs the scramble.
       if (widget.reduce) {
+        _ticker?.dispose();
+        _ticker = null;
         setState(() => _display = widget.phrase);
         return;
       }

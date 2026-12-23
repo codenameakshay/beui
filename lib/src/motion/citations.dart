@@ -12,6 +12,7 @@ import '_engine.dart';
 import '_focus_ring.dart';
 import '_focusable_detector.dart';
 import '_hit_target.dart';
+import '_layout_glide.dart';
 
 /// English strings for [BeuiCitations] and its markers. Override per list with
 /// `labels`, or app-wide with [BeuiLocaleProvider].
@@ -228,6 +229,17 @@ class _CitationAnchors {
     setLabels(prefix, null);
   }
 
+  /// Forgets [prefix] once no marker, list or panel uses it. Every response
+  /// has a prefix of its own, so these would pile up for the whole session.
+  static void dropIfIdle(String prefix) {
+    if (_openers.containsKey(prefix)) return;
+    if (!(_revisions[prefix]?.idle ?? true)) return;
+    _keys.remove(prefix);
+    _order.remove(prefix);
+    _labels.remove(prefix);
+    _revisions.remove(prefix);
+  }
+
   /// Lights the row for [citationId] under [prefix], opens the host panel if
   /// one is folded, and brings the row into view.
   ///
@@ -317,6 +329,8 @@ class _CitationAnchors {
 /// subclass purely because `notifyListeners` is protected on [ChangeNotifier].
 class _CitationRevision extends ChangeNotifier {
   void bump() => notifyListeners();
+
+  bool get idle => !hasListeners;
 
   /// The citation a marker last led to, lit until another marker is followed.
   String? highlighted;
@@ -409,6 +423,7 @@ class _BeuiCitationState extends State<BeuiCitation> {
   @override
   void dispose() {
     _revision?.removeListener(_onRegistryChanged);
+    _CitationAnchors.dropIfIdle(widget.idPrefix);
     super.dispose();
   }
 
@@ -825,6 +840,7 @@ class _BeuiCitationListState extends State<BeuiCitationList> {
       final ids = widget.citations.map((c) => c.id).toSet();
       _CitationAnchors.prune(_resolvedPrefix, ids);
     }
+    _CitationAnchors.dropIfIdle(_resolvedPrefix);
     super.dispose();
   }
 
@@ -847,19 +863,22 @@ class _BeuiCitationListState extends State<BeuiCitationList> {
       children: [
         for (var i = 0; i < widget.citations.length; i++) ...[
           if (i > 0) const SizedBox(height: 2), // gap-0.5
-          _CitationEnter(
+          // Source `layout="position"`: rows slide to their new places.
+          BeuiLayoutGlide(
             key: ValueKey<String>(widget.citations[i].id),
-            reduce: reduce,
-            child: KeyedSubtree(
-              key: _CitationAnchors.keyFor(
-                _resolvedPrefix,
-                widget.citations[i].id,
-              ),
-              child: _CitationRow(
-                citation: widget.citations[i],
-                index: i + 1,
-                highlighted: widget.citations[i].id == lit,
-                onCitationTap: widget.onCitationTap,
+            child: _CitationEnter(
+              reduce: reduce,
+              child: KeyedSubtree(
+                key: _CitationAnchors.keyFor(
+                  _resolvedPrefix,
+                  widget.citations[i].id,
+                ),
+                child: _CitationRow(
+                  citation: widget.citations[i],
+                  index: i + 1,
+                  highlighted: widget.citations[i].id == lit,
+                  onCitationTap: widget.onCitationTap,
+                ),
               ),
             ),
           ),
@@ -984,6 +1003,7 @@ class _BeuiCitationsState extends State<BeuiCitations> {
     if (widget.idPrefix == null) {
       _CitationAnchors.clearPrefix(_resolvedPrefix);
     }
+    _CitationAnchors.dropIfIdle(_resolvedPrefix);
     super.dispose();
   }
 
@@ -1037,6 +1057,8 @@ class _BeuiCitationsState extends State<BeuiCitations> {
 
     return Semantics(
       container: true,
+      // The header is a button of its own, not part of the panel's name.
+      explicitChildNodes: true,
       label: t('title'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1156,55 +1178,61 @@ class _CitationsHeaderState extends State<_CitationsHeader> {
                 constraints: const BoxConstraints(minHeight: 32), // min-h-8
                 child: Padding(
                   // -ml-1 px-1
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        BeuiAgentTheme.of(context).icons.citations,
-                        size: 16,
-                        color: fg,
-                      ),
-                      const SizedBox(width: 8), // gap-2
-                      DefaultTextStyle.merge(
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0,
+                  padding: const EdgeInsetsDirectional.only(end: 4),
+                  child: ExcludeSemantics(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          BeuiAgentTheme.of(context).icons.citations,
+                          size: 16,
                           color: fg,
                         ),
-                        child: widget.title,
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6, // px-1.5
-                          vertical: 2, // py-0.5
-                        ),
-                        decoration: BoxDecoration(
-                          // bg-foreground/[0.06]
-                          color: colors.foreground.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${widget.count}',
-                          style: TextStyle(
-                            fontSize: 11, // text-[11px]
-                            fontWeight: FontWeight.w500, // font-medium
-                            height: 1.2,
-                            letterSpacing: 0,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: fg,
+                        const SizedBox(width: 8), // gap-2
+                        Flexible(
+                          child: DefaultTextStyle.merge(
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0,
+                              color: fg,
+                            ),
+                            child: widget.title,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      BeuiDisclosureChevron(
-                        open: widget.open,
-                        reduce: widget.reduce,
-                        color: colors.mutedForeground.withValues(alpha: 0.6),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6, // px-1.5
+                            vertical: 2, // py-0.5
+                          ),
+                          decoration: BoxDecoration(
+                            // bg-foreground/[0.06]
+                            color: colors.foreground.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${widget.count}',
+                            style: TextStyle(
+                              fontSize: 11, // text-[11px]
+                              fontWeight: FontWeight.w500, // font-medium
+                              height: 1.2,
+                              letterSpacing: 0,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: fg,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        BeuiDisclosureChevron(
+                          open: widget.open,
+                          reduce: widget.reduce,
+                          color: colors.mutedForeground.withValues(alpha: 0.6),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1421,7 +1449,7 @@ class _CitationRowState extends State<_CitationRow> {
 // ---------------------------------------------------------------------------
 
 class _CitationEnter extends StatefulWidget {
-  const _CitationEnter({required this.reduce, required this.child, super.key});
+  const _CitationEnter({required this.reduce, required this.child});
 
   final bool reduce;
   final Widget child;
@@ -1457,8 +1485,10 @@ class _CitationEnterState extends State<_CitationEnter> {
       value: _opacity,
       from: 0,
       motion: motionFor(context, _itemOpacityMotion, isMovement: false),
+      // Bare once it is in: an Opacity left at 1 holds a layer on every row.
+      // The row's GlobalKey keeps its state as the wrapper goes.
       builder: (context, o, child) =>
-          Opacity(opacity: o.clamp(0.0, 1.0), child: child),
+          o >= 1 ? child! : Opacity(opacity: o.clamp(0.0, 1.0), child: child),
       child: widget.child,
     );
 

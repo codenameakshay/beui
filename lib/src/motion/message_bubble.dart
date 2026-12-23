@@ -586,7 +586,11 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
                   focused: _focused,
                   borderRadius: ringRadius,
                   width: agent.structure.emphasisBorderWidth,
-                  child: shell,
+                  // A name of its own replaces the text, not joins it.
+                  child: ExcludeSemantics(
+                    excluding: widget.semanticLabel != null,
+                    child: shell,
+                  ),
                 ),
               ),
             ),
@@ -848,7 +852,9 @@ class _BeuiMessageBubbleCollapsibleState
     final user =
         _BubbleScope.maybeOf(context)?.align == BeuiMessageBubbleSide.end;
     final body = agent.bodyStyle(user: user);
-    final lineH = (body.height ?? 24 / 14) * (body.fontSize ?? 14);
+    final lineH =
+        (body.height ?? 24 / 14) *
+        MediaQuery.textScalerOf(context).scale(body.fontSize ?? 14);
     final collapsedH = widget.collapsedLines * lineH;
 
     // Source: opening shows the whole text at once, with no height animation,
@@ -874,15 +880,17 @@ class _BeuiMessageBubbleCollapsibleState
         // Reduced motion: no wipe at all, as the source's `reduce` start of
         // 100%.
         final progress = reduce ? (open ? 1.0 : 0.0) : p.clamp(0.0, 1.0);
-        return _CollapseBox(
-          collapsedHeight: collapsedH,
-          t: open ? 1.0 : 0.0,
-          child: _clampMask(
-            child!,
-            open: open,
-            progress: progress,
+        // The mask goes around the clamped box, so its fade ends at the last
+        // line shown and not at the end of the hidden text.
+        return _clampMask(
+          _CollapseBox(
             collapsedHeight: collapsedH,
+            t: open ? 1.0 : 0.0,
+            child: child!,
           ),
+          open: open,
+          progress: progress,
+          collapsedHeight: collapsedH,
         );
       },
       child: SizedBox(
@@ -1149,12 +1157,9 @@ class _CollapsibleTriggerState extends State<_CollapsibleTrigger> {
                     color: _hovered ? colors.muted : Colors.transparent,
                     borderRadius: agent.shapes.pill,
                   ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: SizedBox(
-                    height: 28, // h-7
+                  padding: const EdgeInsets.symmetric(horizontal: 8), // px-2
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 28), // h-7
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

@@ -806,10 +806,11 @@ class _BeuiAgentActivityState extends State<BeuiAgentActivity> {
       children: [
         // Header: shimmer while working, summary + chevron once terminal.
         if (_working)
-          SizedBox(
-            height: 28, // h-7
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 28), // h-7
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
+              heightFactor: 1,
               // The label is announced by the live region wrapping this
               // header; letting the shimmer's own text node through would
               // read it twice.
@@ -1005,8 +1006,8 @@ class _SummaryTriggerState extends State<_SummaryTrigger> {
           style: label,
         );
 
-    Widget row = SizedBox(
-      height: 28,
+    Widget row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 28),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1052,13 +1053,6 @@ class _SummaryTriggerState extends State<_SummaryTrigger> {
         button: true,
         expanded: widget.expanded,
         label: widget.summary == null ? widget.summaryText : null,
-        // Load-bearing: `excludeSemantics` below drops the gesture detector's
-        // own tap action, so without this the node would advertise `button`
-        // with no way for a screen reader to press it.
-        onTap: _activate,
-        // Only swallow the child's own semantics when this node names itself;
-        // a caller-supplied summary widget keeps its own tree.
-        excludeSemantics: widget.summary == null,
         child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowFocusHighlight: (v) {
@@ -1082,7 +1076,15 @@ class _SummaryTriggerState extends State<_SummaryTrigger> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _activate,
-            child: Align(alignment: Alignment.centerLeft, child: row),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              // The summary names the button above. A caller's own summary
+              // widget speaks for itself.
+              child: ExcludeSemantics(
+                excluding: widget.summary == null,
+                child: row,
+              ),
+            ),
           ),
         ),
       ),
@@ -1291,6 +1293,9 @@ class _EnterAnim extends StatefulWidget {
 class _EnterAnimState extends State<_EnterAnim> with TickerProviderStateMixin {
   late final SingleMotionController _fade;
   late final SingleMotionController _rise;
+  // Keeps the row's state as the entrance comes off around it.
+  final GlobalKey _rowKey = GlobalKey();
+  late bool _landed = widget.reduce;
 
   @override
   void initState() {
@@ -1316,7 +1321,9 @@ class _EnterAnimState extends State<_EnterAnim> with TickerProviderStateMixin {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _fade.animateTo(1);
-        _rise.animateTo(0);
+        _rise.animateTo(0).then((_) {
+          if (mounted) setState(() => _landed = true);
+        }, onError: (_) {});
       });
     }
   }
@@ -1330,6 +1337,9 @@ class _EnterAnimState extends State<_EnterAnim> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    final row = KeyedSubtree(key: _rowKey, child: widget.child);
+    // Settled rows are bare. A fade left at 1 holds a layer on every one.
+    if (_landed) return row;
     return FadeTransition(
       opacity: _fade,
       child: AnimatedBuilder(
@@ -1339,7 +1349,7 @@ class _EnterAnimState extends State<_EnterAnim> with TickerProviderStateMixin {
           offset: Offset(0, 6 * _rise.value),
           child: child,
         ),
-        child: widget.child,
+        child: row,
       ),
     );
   }
@@ -1615,8 +1625,8 @@ class _SearchRow extends StatelessWidget {
         ),
         if (results.isNotEmpty)
           Padding(
-            padding: EdgeInsets.only(
-              left: rowTheme.layout.sectionSpacing,
+            padding: EdgeInsetsDirectional.only(
+              start: rowTheme.layout.sectionSpacing,
             ), // pl-4
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1641,7 +1651,7 @@ class _SearchRow extends StatelessWidget {
             key: const ValueKey<String>('more-results'),
             reduce: reduce,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
+              padding: const EdgeInsetsDirectional.fromSTEB(
                 32,
                 4,
                 6,
