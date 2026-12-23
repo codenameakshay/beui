@@ -11,6 +11,8 @@ import '../tokens/motion.dart';
 import '_announcer.dart';
 import '_engine.dart'
     show MotionBuilder, NoMotion, RectMotionConverter, SingleMotionBuilder;
+import '_focus_ring.dart';
+import '_input_modality.dart';
 
 /// English strings for [BeuiImageViewer]. Override per instance with `labels`,
 /// or app-wide with `BeuiLocaleProvider`.
@@ -151,8 +153,10 @@ class _BeuiImageViewerState extends State<BeuiImageViewer> {
     }
     if (oldWidget.images.map((image) => image.id).join('|') !=
         widget.images.map((image) => image.id).join('|')) {
+      // Images that stay keep their key, and with it their focus.
       _thumbnailKeys = {
-        for (final image in widget.images) image.id: GlobalKey(),
+        for (final image in widget.images)
+          image.id: _thumbnailKeys[image.id] ?? GlobalKey(),
       };
     }
     if (!_controlled &&
@@ -384,8 +388,10 @@ class _ImageViewerThumbnailButton extends StatefulWidget {
 }
 
 class _ImageViewerThumbnailButtonState
-    extends State<_ImageViewerThumbnailButton> {
+    extends State<_ImageViewerThumbnailButton>
+    with BeuiInputModalityAware {
   bool _pressed = false;
+  bool _focusVisible = false;
   final _focus = FocusNode(debugLabel: 'Image thumbnail');
 
   @override
@@ -407,14 +413,18 @@ class _ImageViewerThumbnailButtonState
         builder: (context, scale, child) => movement is NoMotion
             ? child!
             : Transform.scale(scale: scale, child: child),
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+        // The ink of a focused InkWell is under the picture.
+        child: BeuiFocusRing(
+          focused: _focusVisible,
+          borderRadius: BorderRadius.circular(16),
           child: Material(
             color: widget.color,
             borderRadius: BorderRadius.circular(16),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               focusNode: _focus,
+              onFocusChange: (focused) =>
+                  setState(() => _focusVisible = focused && focusFromKeyboard),
               onTap: widget.onTap,
               onTapDown: (_) => setState(() => _pressed = true),
               onTapUp: (_) => setState(() => _pressed = false),
@@ -454,6 +464,7 @@ class BeuiImageViewerCounter extends StatelessWidget {
       label: counter,
       child: Text(
         counter,
+        semanticsLabel: '',
         style: const TextStyle(color: Colors.white, fontSize: 12),
       ),
     );
@@ -559,24 +570,26 @@ class _ViewerControl extends StatelessWidget {
   final bool enabled;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    enabled: enabled,
-    label: label,
-    child: IconButton(
-      tooltip: label,
-      onPressed: enabled
-          ? () {
-              if (_ImageViewerScope.of(context).selectedId != null) onPressed();
-            }
-          : null,
-      icon: Icon(icon, size: 18, color: Colors.white),
-      style: IconButton.styleFrom(
-        backgroundColor: Colors.white.withValues(alpha: 0.1),
-        minimumSize: const Size(40, 40),
-        fixedSize: const Size(40, 40),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.standard,
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      label: label,
+      child: IconButton(
+        tooltip: label,
+        onPressed: enabled
+            ? () {
+                if (_ImageViewerScope.of(context).selectedId != null) {
+                  onPressed();
+                }
+              }
+            : null,
+        icon: Icon(icon, size: 18, color: Colors.white),
+        style: IconButton.styleFrom(
+          backgroundColor: Colors.white.withValues(alpha: 0.1),
+          minimumSize: const Size(40, 40),
+          fixedSize: const Size(40, 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
+        ),
       ),
     ),
   );
@@ -664,6 +677,8 @@ class _BeuiImageViewerContentState extends State<BeuiImageViewerContent> {
                       ),
                       child: Focus(
                         focusNode: _viewerFocus,
+                        // The dialog below has the name.
+                        includeSemantics: false,
                         autofocus: true,
                         onKeyEvent: (_, event) {
                           if (HardwareKeyboard.instance.isAltPressed ||
@@ -672,13 +687,13 @@ class _BeuiImageViewerContentState extends State<BeuiImageViewerContent> {
                               HardwareKeyboard.instance.isShiftPressed) {
                             return KeyEventResult.ignored;
                           }
-                          if (event is KeyDownEvent &&
+                          if (event is! KeyUpEvent &&
                               event.logicalKey ==
                                   LogicalKeyboardKey.arrowLeft) {
                             scope.move(-1);
                             return KeyEventResult.handled;
                           }
-                          if (event is KeyDownEvent &&
+                          if (event is! KeyUpEvent &&
                               event.logicalKey ==
                                   LogicalKeyboardKey.arrowRight) {
                             scope.move(1);
@@ -803,7 +818,8 @@ class _MorphingViewerImageState extends State<_MorphingViewerImage> {
       final aspect = widget.image.width / widget.image.height;
       final fittedWidth = math.min(
         width,
-        math.min(height, MediaQuery.sizeOf(context).height - 160) * aspect,
+        math.max(0, math.min(height, MediaQuery.sizeOf(context).height - 160)) *
+            aspect,
       );
       final fittedHeight = fittedWidth / aspect;
       final destination = Rect.fromLTWH(
@@ -1008,8 +1024,11 @@ class _ZoomableImageState extends State<_ZoomableImage> {
               right: 12,
               bottom: 12,
               child: Focus(
+                // Only listens for the pan keys. The button has the focus.
+                canRequestFocus: false,
+                includeSemantics: false,
                 onKeyEvent: (_, event) {
-                  if (!_interactive || !_zoomed || event is! KeyDownEvent) {
+                  if (!_interactive || !_zoomed || event is KeyUpEvent) {
                     return KeyEventResult.ignored;
                   }
                   final delta = switch (event.logicalKey) {
@@ -1025,34 +1044,37 @@ class _ZoomableImageState extends State<_ZoomableImage> {
                   );
                   return KeyEventResult.handled;
                 },
-                child: Semantics(
-                  button: true,
-                  toggled: _zoomed,
-                  label: _ImageViewerScope.of(
-                    context,
-                  ).t(_zoomed ? 'zoomOut' : 'zoomIn'),
-                  hint: _ImageViewerScope.of(context).t('panHelp'),
-                  child: IconButton.filled(
-                    focusNode: _zoomFocus,
-                    tooltip: _ImageViewerScope.of(
+                child: MergeSemantics(
+                  child: Semantics(
+                    toggled: _zoomed,
+                    label: _ImageViewerScope.of(
                       context,
                     ).t(_zoomed ? 'zoomOut' : 'zoomIn'),
-                    onPressed: () {
-                      if (!_interactive) return;
-                      setState(() {
-                        _zoomFocus.requestFocus();
-                        _zoomed = !_zoomed;
-                        _pan = Offset.zero;
-                      });
-                    },
-                    icon: Icon(_zoomed ? LucideIcons.minus : LucideIcons.plus),
-                    style: IconButton.styleFrom(
-                      fixedSize: const Size(40, 40),
-                      minimumSize: const Size(40, 40),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.standard,
-                      backgroundColor: Colors.black54,
-                      foregroundColor: Colors.white,
+                    hint: _ImageViewerScope.of(context).t('panHelp'),
+                    child: IconButton.filled(
+                      focusNode: _zoomFocus,
+                      tooltip: _ImageViewerScope.of(
+                        context,
+                      ).t(_zoomed ? 'zoomOut' : 'zoomIn'),
+                      onPressed: () {
+                        if (!_interactive) return;
+                        setState(() {
+                          _zoomFocus.requestFocus();
+                          _zoomed = !_zoomed;
+                          _pan = Offset.zero;
+                        });
+                      },
+                      icon: Icon(
+                        _zoomed ? LucideIcons.minus : LucideIcons.plus,
+                      ),
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size(40, 40),
+                        minimumSize: const Size(40, 40),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.standard,
+                        backgroundColor: Colors.black54,
+                        foregroundColor: Colors.white,
+                      ),
                     ),
                   ),
                 ),

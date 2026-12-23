@@ -1409,7 +1409,7 @@ class _DropzoneState extends State<_Dropzone> {
       button: true,
       enabled: widget.enabled,
       label: widget.inputLabel,
-      onTap: widget.enabled ? _activate : null,
+      hint: '${widget.title}. ${widget.description}',
       child: BeuiFocusableDetector(
         enabled: widget.enabled,
         mouseCursor: widget.enabled
@@ -1437,7 +1437,7 @@ class _DropzoneState extends State<_Dropzone> {
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
           onTap: widget.enabled ? _activate : null,
-          child: zone,
+          child: ExcludeSemantics(child: zone),
         ),
       ),
     );
@@ -1501,6 +1501,24 @@ class _AttachmentRow extends StatefulWidget {
 
   @override
   State<_AttachmentRow> createState() => _AttachmentRowState();
+}
+
+/// Switches a row off as it leaves. Its buttons are still on screen while it
+/// folds away, and a second press would report a second removal.
+class _Leaving extends StatelessWidget {
+  const _Leaving({required this.leaving, required this.child});
+
+  final bool leaving;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: leaving,
+    child: ExcludeFocus(
+      excluding: leaving,
+      child: ExcludeSemantics(excluding: leaving, child: child),
+    ),
+  );
 }
 
 class _AttachmentRowState extends State<_AttachmentRow> {
@@ -1599,35 +1617,38 @@ class _AttachmentRowState extends State<_AttachmentRow> {
             ),
           );
         },
-        child: _RowBody(
-          item: widget.item,
-          colors: widget.colors,
-          t: widget.t,
-          reduce: widget.reduce,
-          playing: widget.playing,
-          uploading: widget.uploading,
-          uploadComplete: widget.uploadComplete,
-          failed: widget.failed,
-          removing: widget.removing,
-          retryable: widget.retryable,
-          thumbKey: _thumbKey,
-          onRemove: widget.onRemove,
-          onRetry: widget.onRetry,
-          onCancel: widget.onCancel,
-          onSeek: widget.onSeek,
-          onAudioToggle: widget.onAudioToggle,
-          onOpenLink: widget.onOpenLink,
-          onPreview: widget.onPreview == null
-              ? null
-              : () {
-                  final box =
-                      _thumbKey.currentContext?.findRenderObject()
-                          as RenderBox?;
-                  final origin = box == null
-                      ? Rect.zero
-                      : box.localToGlobal(Offset.zero) & box.size;
-                  widget.onPreview!(origin);
-                },
+        child: _Leaving(
+          leaving: widget.exiting,
+          child: _RowBody(
+            item: widget.item,
+            colors: widget.colors,
+            t: widget.t,
+            reduce: widget.reduce,
+            playing: widget.playing,
+            uploading: widget.uploading,
+            uploadComplete: widget.uploadComplete,
+            failed: widget.failed,
+            removing: widget.removing,
+            retryable: widget.retryable,
+            thumbKey: _thumbKey,
+            onRemove: widget.onRemove,
+            onRetry: widget.onRetry,
+            onCancel: widget.onCancel,
+            onSeek: widget.onSeek,
+            onAudioToggle: widget.onAudioToggle,
+            onOpenLink: widget.onOpenLink,
+            onPreview: widget.onPreview == null
+                ? null
+                : () {
+                    final box =
+                        _thumbKey.currentContext?.findRenderObject()
+                            as RenderBox?;
+                    final origin = box == null
+                        ? Rect.zero
+                        : box.localToGlobal(Offset.zero) & box.size;
+                    widget.onPreview!(origin);
+                  },
+          ),
         ),
       ),
     );
@@ -2097,6 +2118,8 @@ class _WaveformState extends State<_Waveform>
           child: AnimatedBuilder(
             animation: _pulse,
             builder: (context, _) => Row(
+              // Time runs left to right in any language, as [_seekAt] reads it.
+              textDirection: TextDirection.ltr,
               mainAxisSize: MainAxisSize.min,
               spacing: 3, // gap-[3px]
               children: [
@@ -2339,7 +2362,7 @@ class _PlayToggleState extends State<_PlayToggle> {
       label: widget.t(widget.playing ? 'pause' : 'play', {
         'name': widget.label,
       }),
-      onTap: widget.onPressed,
+      enabled: widget.onPressed != null,
       child: BeuiFocusableDetector(
         enabled: widget.onPressed != null,
         mouseCursor: SystemMouseCursors.click,
@@ -2652,7 +2675,6 @@ class _IconButtonState extends State<_IconButton> {
     final control = Semantics(
       button: true,
       label: widget.semanticsLabel,
-      onTap: widget.onPressed,
       child: BeuiFocusableDetector(
         autofocus: widget.autofocus,
         mouseCursor: SystemMouseCursors.click,
@@ -2682,10 +2704,12 @@ class _IconButtonState extends State<_IconButton> {
     );
     final tooltip = widget.tooltip;
     if (tooltip == null) return control;
-    return BeuiTooltip(
-      content: Text(tooltip),
-      delay: const Duration(milliseconds: 100),
-      child: control,
+    return MergeSemantics(
+      child: BeuiTooltip(
+        content: Text(tooltip),
+        delay: const Duration(milliseconds: 100),
+        child: control,
+      ),
     );
   }
 }
@@ -2860,7 +2884,6 @@ class _ImageThumbnailState extends State<_ImageThumbnail> {
           button: true,
           image: true,
           label: widget.t('preview', {'name': widget.item.name}),
-          onTap: widget.onPreview,
           child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             shortcuts: const <ShortcutActivator, Intent>{
@@ -3011,7 +3034,7 @@ class _ImagePreviewLayerState extends State<_ImagePreviewLayer> {
     final closeLabel = widget.t('closePreview');
 
     return FadeTransition(
-      opacity: CurvedAnimation(parent: widget.animation, curve: beuiEaseOut),
+      opacity: widget.animation.drive(CurveTween(curve: beuiEaseOut)),
       child: Semantics(
         scopesRoute: true,
         namesRoute: true,
