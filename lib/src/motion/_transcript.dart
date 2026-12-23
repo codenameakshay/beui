@@ -20,6 +20,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -39,7 +40,9 @@ const Duration kBeuiAnnounceThrottle = Duration(milliseconds: 700);
 ///
 /// A newline counts: streamed markdown puts list items and headings on their
 /// own lines, and waiting for a full stop would hold a whole list back.
-const String _kBoundaryChars = '.!?\n;:';
+///
+/// The full-width stops are the ones Chinese and Japanese write.
+const String _kBoundaryChars = '.!?\n;:。！？；：';
 
 /// Turns a monotonically growing string into whole-sentence announcements.
 ///
@@ -81,13 +84,24 @@ class BeuiStreamAnnouncer {
     if (_disposed) return;
     if (text == _text) return;
     if (!text.startsWith(_text)) {
-      // Not an append — the content was replaced. Start over, and do not speak
-      // the part the reader has already heard.
-      _emitted = 0;
-      _scanFrom = 0;
+      // Not an append: the end was corrected, or it is another text. Go back
+      // to where the two part, so what is unchanged is not spoken twice.
+      var same = 0;
+      final shared = math.min(text.length, _text.length);
+      while (same < shared && text.codeUnitAt(same) == _text.codeUnitAt(same)) {
+        same++;
+      }
+      _emitted = math.min(_emitted, same);
+      _scanFrom = math.min(_scanFrom, same);
     }
     _text = text;
     _arm();
+  }
+
+  /// Takes [text] as already heard, so only what comes after it is spoken.
+  void skip(String text) {
+    _text = text;
+    _emitted = _scanFrom = text.length;
   }
 
   /// Speaks whatever is left, immediately, ignoring the throttle.

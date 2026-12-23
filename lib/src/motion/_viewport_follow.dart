@@ -17,6 +17,7 @@ library;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
@@ -69,6 +70,10 @@ class BeuiLiveEdgeFollower {
   bool _programmatic = false;
   bool _attached = false;
 
+  /// Bumped by every follow, so one that was overtaken cannot end the guard of
+  /// the one that replaced it.
+  int _token = 0;
+
   final ValueNotifier<double> _extentBelow = ValueNotifier<double>(0);
 
   /// Whether the reader has scrolled away from the live edge.
@@ -114,7 +119,8 @@ class BeuiLiveEdgeFollower {
   }
 
   /// Recomputes [extentBelow] after a content change, which moves
-  /// `maxScrollExtent` without producing a scroll notification.
+  /// `maxScrollExtent` without producing a scroll notification. Content that
+  /// shrank under the reader also puts them back at the live edge.
   ///
   /// Safe to call from `build` — the read is deferred to after the frame, so it
   /// never observes a stale layout and never writes during build.
@@ -126,6 +132,7 @@ class BeuiLiveEdgeFollower {
         0.0,
         double.infinity,
       );
+      if (_extentBelow.value <= beuiLiveEdgeSlack) _setPinned(false);
     });
   }
 
@@ -149,18 +156,23 @@ class BeuiLiveEdgeFollower {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted) return;
       if (!controller.hasClients) return;
-      if (_pinned && !force) return;
       final position = controller.position;
       final max = position.maxScrollExtent;
-      if (max <= 0) {
-        _setPinned(false);
-        return;
+      if (!force) {
+        if (_pinned && max - position.pixels > beuiLiveEdgeSlack) return;
+        // A scroll in the reader's hand is theirs. Moving the viewport now
+        // would cancel it, and a fast stream would never let them leave.
+        if (!_programmatic &&
+            position.userScrollDirection != ScrollDirection.idle) {
+          return;
+        }
       }
       if (position.pixels >= max - 0.5) {
         _setPinned(false);
         return;
       }
       final reduce = MediaQuery.disableAnimationsOf(context);
+      final token = ++_token;
       _programmatic = true;
       if (reduce) {
         controller.jumpTo(max);
@@ -174,6 +186,7 @@ class BeuiLiveEdgeFollower {
               curve: beuiEaseOut,
             )
             .whenComplete(() {
+              if (token != _token) return;
               _programmatic = false;
               _setPinned(false);
             });
