@@ -374,7 +374,8 @@ export 'src/motion/agent_activity.dart'
         BeuiAgentSearchResult,
         BeuiAgentStepStatus,
         BeuiAgentTraceKind,
-        beuiFormatAgentActivityDuration;
+        beuiFormatAgentActivityDuration,
+        beuiAgentActivityMessages;
 export 'src/motion/ai_sidebar.dart'
     show
         BeuiAiSidebar,
@@ -437,7 +438,8 @@ export 'src/motion/image_generation.dart'
     show
         BeuiImageGeneration,
         BeuiImageGenerationSize,
-        BeuiImageGenerationStatus;
+        BeuiImageGenerationStatus,
+        beuiImageGenerationMessages;
 export 'src/motion/knockout_wheel.dart' show BeuiKnockoutWheel;
 export 'src/motion/loading_states.dart'
     show
@@ -445,7 +447,8 @@ export 'src/motion/loading_states.dart'
         BeuiReasoningText,
         BeuiReasoningTextVariant,
         BeuiThinkingShimmer,
-        beuiFormatAgentElapsed;
+        beuiFormatAgentElapsed,
+        beuiLoadingStatesMessages;
 export 'src/motion/message.dart'
     show
         BeuiMessage,
@@ -460,7 +463,8 @@ export 'src/motion/message.dart'
         BeuiMessageScope,
         BeuiMessageSideScope,
         BeuiMessageSpacing,
-        BeuiMessageTyping;
+        BeuiMessageTyping,
+        beuiMessageMessages;
 export 'src/motion/message_bubble.dart'
     show
         BeuiMessageBubble,
@@ -723,7 +727,8 @@ export 'src/motion/voice_orb.dart'
         BeuiVoiceAnalyser,
         BeuiVoiceOrb,
         kBeuiVoiceOrbColors,
-        kBeuiVoiceOrbSize;
+        kBeuiVoiceOrbSize,
+        beuiVoiceOrbMessages;
 
 // v3-charts exports
 export 'src/charts/_shared.dart'

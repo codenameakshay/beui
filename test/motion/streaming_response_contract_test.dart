@@ -329,4 +329,31 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  testWidgets('a bubble hugs the typing dots, then grows with the text', (
+    tester,
+  ) async {
+    Future<double> width({required bool hasContent}) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          BeuiMessageBubble(
+            child: BeuiMessageBubbleContent(
+              child: BeuiStreamingResponse(
+                status: BeuiStreamingResponseStatus.streaming,
+                placeholder: const BeuiMessageTyping(),
+                hasContent: hasContent,
+                child: const Text('Hello there'),
+              ),
+            ),
+          ),
+          width: 360,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      return tester.getSize(find.byType(BeuiStreamingResponse)).width;
+    }
+
+    expect(await width(hasContent: false), 20);
+    expect(await width(hasContent: true), inExclusiveRange(20, 200));
+  });
 }

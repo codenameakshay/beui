@@ -130,7 +130,7 @@ const _actions = <BeuiPromptAction>[
   BeuiPromptAction(
     value: 'skill',
     label: 'Use a skill',
-    icon: Icon(LucideIcons.wand_sparkles),
+    icon: Icon(LucideIcons.puzzle),
   ),
 ];
 

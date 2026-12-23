@@ -504,10 +504,6 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   int? _measuredMaxRows;
   int _measuredRows = 0;
 
-  // First-line leading cache — see [_firstLineLeading].
-  double? _leadingForFontSize;
-  double _cachedLeading = 0;
-
   String get _text => widget.value ?? _controller.text;
 
   String? get _modelValue {
@@ -776,6 +772,9 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       fontSize: m.fontSize,
       height: m.height,
       leadingDistribution: TextLeadingDistribution.even,
+      // The empty field reports its baseline from this. Without it the
+      // placeholder sits lower than the text that replaces it.
+      forceStrutHeight: true,
     );
   }
 
@@ -837,37 +836,6 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
     }
 
     return _measuredRows.clamp(widget.minRows, widget.maxRows) * lineHeight;
-  }
-
-  /// Half of `leading-6`'s extra leading, in logical pixels.
-  ///
-  /// CSS centres a line's leading around the glyphs, so the first baseline sits
-  /// half a leading below the content box. Flutter's `EditableText` leaves the
-  /// first line's ascent at the font's natural value, so the composer renders
-  /// ~4px high against the site. Derived from the resolved font's own metrics
-  /// (never a hardcoded offset) and folded into the field's top padding.
-  /// Cached on the font size: this depends only on the resolved font metrics,
-  /// so laying a painter out for it on every build was a second per-keystroke
-  /// measurement doing no work.
-  double _firstLineLeading(BuildContext context) {
-    final agent = BeuiAgentTheme.of(context);
-    final fontSize = _resolvedFontSize(agent);
-    if (_leadingForFontSize == fontSize) return _cachedLeading;
-
-    final painter = TextPainter(
-      // Height unset → the painter reports the font's natural line height.
-      text: TextSpan(
-        text: 'x',
-        style: TextStyle(fontSize: fontSize),
-      ),
-      textDirection: Directionality.of(context),
-    )..layout();
-    final natural = painter.preferredLineHeight;
-    painter.dispose();
-    final leading = (_resolvedLineHeight(agent) - natural) / 2;
-    _leadingForFontSize = fontSize;
-    _cachedLeading = leading > 0 ? leading : 0;
-    return _cachedLeading;
   }
 
   // ---------------------------------------------------------------------------
@@ -1069,14 +1037,8 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                         decoration: InputDecoration(
                           isDense: true,
                           border: InputBorder.none,
-                          // source `px-2 pt-1.5`, plus the half-leading CSS puts
-                          // above the first line and Flutter's field does not.
-                          contentPadding: EdgeInsets.fromLTRB(
-                            8,
-                            6 + _firstLineLeading(context),
-                            8,
-                            0,
-                          ),
+                          // source `px-2 pt-1.5`
+                          contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
                           hintText:
                               widget.placeholder ??
                               _promptText(

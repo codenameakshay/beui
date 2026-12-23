@@ -15,7 +15,7 @@ import '_announcer.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
-import '_transient_icon_swap.dart';
+import '_icon_swap.dart';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1201,7 +1201,7 @@ class _StatusBlock extends StatelessWidget {
           ExcludeSemantics(
             child: Row(
               children: [
-                BeuiTransientIconSwap(
+                BeuiIconSwap(
                   id: _isActive(status) ? 'active' : status,
                   child: _DitherMark(
                     status: status,

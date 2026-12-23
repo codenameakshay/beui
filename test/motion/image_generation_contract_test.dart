@@ -1,6 +1,5 @@
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/_icon_swap.dart';
-import 'package:beui/src/motion/_transient_icon_swap.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -178,13 +177,16 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(image(BeuiImageGenerationStatus.complete));
       await tester.pump(const Duration(milliseconds: 16));
-      // Mid swap the outgoing mark is still mounted, so it can fade out. The
-      // wrapper itself stays in the tree; the swap inside it is what goes.
-      expect(find.byType(BeuiTransientIconSwap), findsOneWidget);
-      expect(find.byType(BeuiIconSwap), findsOneWidget);
+      // Mid swap both marks are fading.
+      expect(
+        find.descendant(
+          of: find.byType(BeuiIconSwap),
+          matching: find.byType(Opacity),
+        ),
+        findsWidgets,
+      );
 
       await pumpFrames(tester, 60);
-      expect(find.byType(BeuiIconSwap), findsNothing);
       // A settled image holds no opacity, filter or transform layer.
       final frame = find.byType(BeuiImageGeneration);
       expect(

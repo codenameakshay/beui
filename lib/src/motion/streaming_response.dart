@@ -585,7 +585,9 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
       container: true,
       label: statusLabel,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        // Sized to its content, so a bubble around it hugs a short reply, or the
+        // typing dots, and grows with the text.
+        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           // ----- rendered content -----

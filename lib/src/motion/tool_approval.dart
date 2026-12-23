@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -745,7 +747,13 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
                                   // pushing the row past its edge.
                                   ConstrainedBox(
                                     constraints: BoxConstraints(
-                                      maxWidth: lineBox.maxWidth * 0.5,
+                                      // One line at normal text, as the
+                                      // source's `shrink-0`, unless that
+                                      // leaves the tool under 80px.
+                                      maxWidth: math.max(
+                                        lineBox.maxWidth * 0.5,
+                                        lineBox.maxWidth - 80,
+                                      ),
                                     ),
                                     child: Semantics(
                                       container: true,

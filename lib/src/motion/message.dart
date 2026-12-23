@@ -6,6 +6,7 @@ import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_bubble_run_scope.dart';
+import 'message_scroller.dart' show BeuiMessageScrollerAnchor;
 import '_engine.dart';
 import '_transcript.dart';
 
@@ -357,10 +358,12 @@ class BeuiMessageGroup extends StatelessWidget {
     // A row that follows one from the same speaker is part of its run: its
     // bubble tightens the corner on the speaker's side, so the run reads as one
     // turn. A marker, or a row from the other speaker, breaks the run.
+    // A row inside a scroller anchor counts as the row.
+    Widget messageOf(Widget w) => w is BeuiMessageScrollerAnchor ? w.child : w;
     bool continuesRun(int i) {
       if (i == 0) return false;
-      final row = children[i];
-      final before = children[i - 1];
+      final row = messageOf(children[i]);
+      final before = messageOf(children[i - 1]);
       return row is BeuiMessage &&
           before is BeuiMessage &&
           row.from == before.from;

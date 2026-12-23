@@ -179,6 +179,17 @@ class _ChatPreviewState extends State<ChatPreview> {
           animateIn: true,
         ),
       );
+      // The reply's bubble opens with the typing dots in it and streams into
+      // the same bubble, so nothing swaps when the first words arrive.
+      _messages.add(
+        _Rendered(
+          id: 'sent-assistant-$run',
+          from: BeuiMessageFrom.assistant,
+          content: '',
+          animateIn: true,
+          streaming: true,
+        ),
+      );
       _pending = true;
     });
     _beginReply('sent-assistant-$run');
@@ -189,22 +200,9 @@ class _ChatPreviewState extends State<ChatPreview> {
     final reduce = MediaQuery.disableAnimationsOf(context);
     _replyTimer = Timer(reduce ? Duration.zero : _replyDelay, () {
       if (!mounted) return;
-      final existing = _messages.where((m) => m.id == id).firstOrNull;
-      final target =
-          existing ??
-          _Rendered(
-            id: id,
-            from: BeuiMessageFrom.assistant,
-            content: '',
-            animateIn: true,
-            streaming: true,
-          );
+      final target = _messages.firstWhere((m) => m.id == id);
       setState(() {
-        if (existing == null) {
-          _messages.add(target);
-        } else {
-          target.content = '';
-        }
+        target.content = '';
         target.streaming = true;
         target.status = BeuiStreamingResponseStatus.complete;
         _pending = false;
@@ -278,6 +276,8 @@ class _ChatPreviewState extends State<ChatPreview> {
     _streamTimer?.cancel();
     setState(() {
       _pending = false;
+      // A reply stopped before its first word leaves no empty bubble behind.
+      _messages.removeWhere((m) => m.streaming && m.content.isEmpty);
       for (final m in _messages) {
         if (!m.streaming) continue;
         m.streaming = false;
@@ -324,6 +324,11 @@ class _ChatPreviewState extends State<ChatPreview> {
               variant: message.from == BeuiMessageFrom.user
                   ? widget.userVariant
                   : widget.assistantVariant,
+              // The reply's bubble pops from its corner; a sent row already
+              // rises as a whole.
+              animateIn:
+                  message.from == BeuiMessageFrom.assistant &&
+                  message.animateIn,
               child: BeuiMessageBubbleContent(
                 child: message.from == BeuiMessageFrom.assistant
                     ? BeuiStreamingResponse(
@@ -399,25 +404,7 @@ class _ChatPreviewState extends State<ChatPreview> {
                   announce: widget.announce,
                   child: BeuiMessageGroup(
                     spacing: BeuiMessageSpacing.standard,
-                    children: [
-                      for (final m in _messages) _row(m),
-                      if (_pending)
-                        BeuiMessage(
-                          key: const ValueKey('pending-assistant'),
-                          from: BeuiMessageFrom.assistant,
-                          children: [
-                            if (widget.showAvatars)
-                              const BeuiMessageAvatar(
-                                child: Icon(LucideIcons.bot),
-                              ),
-                            const BeuiMessageContent(
-                              children: [
-                                BeuiMessageTyping(label: 'Preparing response'),
-                              ],
-                            ),
-                          ],
-                        ),
-                    ],
+                    children: [for (final m in _messages) _row(m)],
                   ),
                 ),
               ),

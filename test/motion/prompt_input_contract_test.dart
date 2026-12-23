@@ -703,4 +703,28 @@ void main() {
     );
     expect(button.borderRadius, BorderRadius.circular(16));
   });
+
+  testWidgets('the placeholder sits on the line the text will take', (
+    tester,
+  ) async {
+    Future<double> glyphTop(String text) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        beuiTestApp(
+          BeuiPromptInput(defaultValue: text, placeholder: 'Ask'),
+          width: 360,
+        ),
+      );
+      await tester.pump();
+      final top = tester.getTopLeft(find.byType(BeuiPromptInput)).dy;
+      return tester.getTopLeft(find.byType(EditableText)).dy - top;
+    }
+
+    final empty = await glyphTop('');
+    final hint = tester.getTopLeft(find.text('Ask')).dy;
+    expect(hint, tester.getTopLeft(find.byType(EditableText)).dy);
+    expect(await glyphTop('Hi'), empty);
+    // 1px border, 8px padding, 6px above the first line.
+    expect(empty, 15);
+  });
 }

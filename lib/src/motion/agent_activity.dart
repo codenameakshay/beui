@@ -16,7 +16,7 @@ import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
-import '_transient_icon_swap.dart';
+import '_icon_swap.dart';
 import 'loading_states.dart';
 
 // ---------------------------------------------------------------------------
@@ -1492,7 +1492,7 @@ class _StepMarkState extends State<_StepMark>
     final iconSize = widget.rowTheme.layout.iconSize;
     // The mark morphs as the step moves on (source `IconSwap`): a finished
     // step's dot blurs into its check rather than snapping.
-    return BeuiTransientIconSwap(
+    return BeuiIconSwap(
       id: widget.status,
       child: switch (widget.status) {
         BeuiAgentStepStatus.complete => Icon(

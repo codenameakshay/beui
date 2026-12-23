@@ -21,7 +21,7 @@ class AgentReplayButton extends StatelessWidget {
         visualDensity: VisualDensity.standard,
         minimumSize: const WidgetStatePropertyAll(Size.zero),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         ),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         splashFactory: NoSplash.splashFactory,

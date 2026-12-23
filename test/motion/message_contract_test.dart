@@ -1,4 +1,5 @@
 import 'package:beui/beui.dart';
+import 'package:beui/src/motion/_bubble_run_scope.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -374,5 +375,45 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets('a run holds through scroller anchors and into a bubble group', (
+    tester,
+  ) async {
+    BeuiMessage row(String id) => BeuiMessage(
+      from: BeuiMessageFrom.user,
+      children: [
+        BeuiMessageContent(
+          children: [
+            BeuiMessageBubbleGroup(
+              children: [
+                BeuiMessageBubble(
+                  child: BeuiMessageBubbleContent(child: Text(id)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiMessageGroup(
+          children: [
+            for (final id in ['one', 'two'])
+              BeuiMessageScrollerAnchor(
+                id: id,
+                from: BeuiMessageFrom.user,
+                child: row(id),
+              ),
+          ],
+        ),
+        width: 360,
+      ),
+    );
+    await tester.pumpAndSettle();
+    bool follows(String id) => BubbleRunScope.of(tester.element(find.text(id)));
+    expect(follows('one'), isFalse);
+    expect(follows('two'), isTrue);
   });
 }

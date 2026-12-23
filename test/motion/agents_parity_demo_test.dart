@@ -89,13 +89,18 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
-    expect(find.byKey(const ValueKey('pending-assistant')), findsOneWidget);
-    expect(find.byKey(const ValueKey('sent-assistant-0')), findsNothing);
+    // The reply's bubble is there at once, with the typing dots in it, and the
+    // words stream into the same bubble.
+    final reply = find.byKey(const ValueKey('sent-assistant-0'));
+    final dots = find.descendant(
+      of: reply,
+      matching: find.byType(BeuiMessageTyping),
+    );
+    expect(dots, findsOneWidget);
     await tester.pump(const Duration(milliseconds: 419));
-    expect(find.byKey(const ValueKey('pending-assistant')), findsOneWidget);
+    expect(dots, findsOneWidget);
     await tester.pump(const Duration(milliseconds: 1));
-    expect(find.byKey(const ValueKey('pending-assistant')), findsNothing);
-    expect(find.byKey(const ValueKey('sent-assistant-0')), findsOneWidget);
+    expect(reply, findsOneWidget);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('I’d include co'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 2200));

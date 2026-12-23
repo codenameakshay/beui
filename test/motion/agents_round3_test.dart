@@ -191,7 +191,7 @@ void main() {
     final icon = tester.getRect(find.byIcon(LucideIcons.rotate_ccw));
     final label = tester.getRect(find.text('Replay'));
     expect(button.height, 24);
-    expect(icon.left - button.left, 8);
+    expect(icon.left - button.left, 10);
     expect(label.left - icon.right, 6);
     expect(label.height, 16);
     await tester.tap(find.text('Replay'));

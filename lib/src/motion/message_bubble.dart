@@ -730,10 +730,11 @@ class BeuiMessageBubbleGroup extends StatelessWidget {
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) SizedBox(height: gap),
           BubbleRunScope(
-            followsSame:
-                i > 0 &&
-                sideOf(children[i]) != null &&
-                sideOf(children[i]) == sideOf(children[i - 1]),
+            // The first bubble goes on with the run its message is part of.
+            followsSame: i == 0
+                ? BubbleRunScope.of(context)
+                : sideOf(children[i]) != null &&
+                      sideOf(children[i]) == sideOf(children[i - 1]),
             child: children[i],
           ),
         ],

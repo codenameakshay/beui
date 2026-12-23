@@ -54,8 +54,8 @@ class BeuiThinkingShimmer extends StatelessWidget {
     this.style,
     this.labels,
     super.key,
-  // The named parameter is public, so it cannot be an initializing formal.
-  // ignore: prefer_initializing_formals
+    // The named parameter is public, so it cannot be an initializing formal.
+    // ignore: prefer_initializing_formals
   }) : _text = text,
        _child = null;
 
