@@ -3,6 +3,7 @@
 // and the 11px small size.
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
@@ -139,5 +140,32 @@ void main() {
     final border = (disc.decoration as BoxDecoration).border! as Border;
     expect(border.top.strokeAlign, BorderSide.strokeAlignOutside);
     expect(border.top.width, 2);
+  });
+
+  testWidgets('the focus ring shows as Tab lands and goes on any press', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiAvatarGroup(members: _members, max: 4)),
+    );
+    final colors = BeuiColors.resolve(tester.element(find.text('+4')));
+    Color ring() => tester
+        .widgetList<Material>(
+          find.ancestor(of: find.text('+4'), matching: find.byType(Material)),
+        )
+        .map((m) => m.shape)
+        .whereType<CircleBorder>()
+        .single
+        .side
+        .color;
+    expect(ring(), colors.background);
+    // The key goes down on whatever had focus before the group.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(ring(), colors.focusRing);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.tab);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump();
+    expect(ring(), colors.background);
   });
 }
