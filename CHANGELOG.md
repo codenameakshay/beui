@@ -15,7 +15,7 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * `BeuiTimeline` cards no longer lift on hover, which the source never did.
 * On touch, the first tap on `BeuiExpandableActionBar` now opens its labels and the second one acts, as in the source. Pass `expandOnHover: false` to make every tap act.
 * `BeuiTabs` without a width limit, such as in a `Row`, is as wide as its tabs instead of 448px.
-* Every blur is as strong as on beui.dev, which is about twice what it was. `BeuiOverlay.barrierBlur` is unchanged: it is the sigma. `BeuiScrollReveal.blur`, `BeuiTextReveal.blur` and `BeuiGlass.blur` keep their numbers and now blur by that many pixels, as CSS does.
+* Every blur is as strong as on beui.dev, which for most is about twice what it was. `beuiBlurSigma` now returns the CSS length unchanged instead of half of it. `BeuiOverlay.barrierBlur` is unchanged: it is the sigma. `BeuiScrollReveal.blur`, `BeuiTextReveal.blur` and `BeuiGlass.blur` keep their numbers and now blur by that many pixels, as CSS does.
 * Many radii, weights and paddings changed with the source. Update golden images that contain beUI widgets.
 
 ### Translations
@@ -69,6 +69,7 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * Long lists in Select, Dropdown Menu and Context Menu scroll instead of running off the screen, and the arrow keys keep the active row in view.
 * Color Picker keeps the hue of grays and the saturation of black, and its arrow keys work on dark colors.
 * Multi Select's search field shares the line with the chips when there is room.
+* Content in Expandable Tabs and Morphing Modal keeps its state while it arrives and leaves. It used to start over when the blur ended.
 * Tabs, Morphing Tabs and the wheel and arc pickers no longer crash when items are removed.
 * The timeline follows a drag exactly, keeps a flick's speed, and moves with a sideways wheel or trackpad. Screen readers can activate its cards.
 * Avatars keep the ring that separates them when they show a photo.

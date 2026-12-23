@@ -346,49 +346,63 @@ class _BeuiMorphingSearchState extends State<BeuiMorphingSearch> {
       focusNode: _triggerFocus,
       ringRadius: 24,
       onActivate: (_) => _setOpen(true),
-      builder: (context, state) => AnimatedContainer(
-        key: const ValueKey('beui-morphing-search-trigger'),
-        duration: const Duration(milliseconds: 150),
-        width: widget.iconOnly ? 48 : 288,
-        height: _fieldHeight(context),
-        padding: EdgeInsets.symmetric(horizontal: widget.iconOnly ? 0 : 14),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: colors.background.withValues(alpha: .6),
-          border: Border.all(
-            color: state.hovered ? colors.borderStrong : colors.border,
+      // Source `bg-background/60 backdrop-blur-md`.
+      builder: (context, state) => ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: beuiBlurSigma(12),
+            sigmaY: beuiBlurSigma(12),
           ),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: widget.iconOnly
-            ? Icon(LucideIcons.search, size: 16, color: colors.mutedForeground)
-            : Row(
-                spacing: 10, // gap-2.5
-                children: [
-                  Icon(
+          child: AnimatedContainer(
+            key: const ValueKey('beui-morphing-search-trigger'),
+            duration: const Duration(milliseconds: 150),
+            width: widget.iconOnly ? 48 : 288,
+            height: _fieldHeight(context),
+            padding: EdgeInsets.symmetric(horizontal: widget.iconOnly ? 0 : 14),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.background.withValues(alpha: .6),
+              border: Border.all(
+                color: state.hovered ? colors.borderStrong : colors.border,
+              ),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: widget.iconOnly
+                ? Icon(
                     LucideIcons.search,
                     size: 16,
                     color: colors.mutedForeground,
-                  ),
-                  Expanded(
-                    child: Text(
-                      placeholder,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        height: 20 / 14,
+                  )
+                : Row(
+                    spacing: 10, // gap-2.5
+                    children: [
+                      Icon(
+                        LucideIcons.search,
+                        size: 16,
                         color: colors.mutedForeground,
                       ),
-                    ),
+                      Expanded(
+                        child: Text(
+                          placeholder,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 20 / 14,
+                            color: colors.mutedForeground,
+                          ),
+                        ),
+                      ),
+                      if (widget.shortcut.isNotEmpty)
+                        _KeyHint(
+                          label: widget.shortcut.toUpperCase(),
+                          colors: colors,
+                        ),
+                    ],
                   ),
-                  if (widget.shortcut.isNotEmpty)
-                    _KeyHint(
-                      label: widget.shortcut.toUpperCase(),
-                      colors: colors,
-                    ),
-                ],
-              ),
+          ),
+        ),
       ),
     ),
   );

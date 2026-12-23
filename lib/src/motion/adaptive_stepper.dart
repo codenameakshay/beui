@@ -735,7 +735,8 @@ class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
               onExit: (_) => setState(() => _hovered = false),
               child: AnimatedOpacity(
                 opacity: hidden ? 0 : 1,
-                duration: Duration(milliseconds: reduce ? 0 : 140),
+                duration: Duration(milliseconds: reduce ? 0 : 150),
+                curve: beuiEaseOut,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 120),
                   decoration: BoxDecoration(
@@ -758,7 +759,7 @@ class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
                         beuiSpringPress,
                         isMovement: true,
                       ),
-                      builder: (context, scale, child) => Transform.scale(
+                      builder: (context, scale, _) => Transform.scale(
                         scale: scale,
                         child: IconTheme(
                           data: IconThemeData(
@@ -767,10 +768,24 @@ class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
                                 : colors.foreground,
                             size: 20,
                           ),
-                          child: child ?? widget.child,
+                          // The glyph blurs to 2px as it goes.
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(end: hidden ? beuiBlurSigma(2) : 0),
+                            duration: Duration(milliseconds: reduce ? 0 : 150),
+                            curve: beuiEaseOut,
+                            child: widget.child,
+                            builder: (context, sigma, child) => ImageFiltered(
+                              enabled: sigma > 0.05,
+                              imageFilter: ui.ImageFilter.blur(
+                                sigmaX: sigma,
+                                sigmaY: sigma,
+                                tileMode: TileMode.decal,
+                              ),
+                              child: child,
+                            ),
+                          ),
                         ),
                       ),
-                      child: widget.child,
                     ),
                   ),
                 ),

@@ -95,7 +95,7 @@ class _PinPainter extends CustomPainter {
         ),
         Paint()
           ..color = ink.withValues(alpha: ink.a * shadowOpacity.clamp(0.0, 1.0))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.5),
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, beuiBlurSigma(1)),
       );
       canvas.restore();
     }

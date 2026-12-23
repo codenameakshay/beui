@@ -39,6 +39,13 @@ Widget _stepper({
   reduce: reduce,
 );
 
+/// Filters over the value. The two signs have their own, which only runs while
+/// one of them comes or goes.
+final _valueFilters = find.descendant(
+  of: find.byType(BeuiAdaptiveStepperValue),
+  matching: find.byType(ImageFiltered),
+);
+
 double _opacityOf(WidgetTester tester, String text) {
   final content = find.text(text).first;
   final opacity = find
@@ -98,7 +105,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_valueFilters, findsNothing);
     expect(
       tester.getSize(find.byType(BeuiAdaptiveStepper)),
       const Size(216, 48),
@@ -704,7 +711,7 @@ void main() {
         builder: (context, value) => Text('number ${value.toInt()}'),
       ),
     );
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_valueFilters, findsNothing);
     expect(
       find.ancestor(of: find.text('number 2'), matching: find.byType(Opacity)),
       findsNothing,
@@ -718,7 +725,7 @@ void main() {
       ),
     );
     expect(find.text('number 2'), findsNothing);
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_valueFilters, findsNothing);
     expect(
       find.ancestor(of: find.text('number 3'), matching: find.byType(Opacity)),
       findsNothing,
@@ -757,7 +764,7 @@ void main() {
       ),
     );
     expect(find.text('number 3'), findsOneWidget);
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_valueFilters, findsNothing);
     expect(
       find.ancestor(of: find.text('number 3'), matching: find.byType(Opacity)),
       findsNothing,

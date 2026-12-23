@@ -125,7 +125,7 @@ const double _revealAt = 0.51;
 const double _surfaceAt = 0.58;
 const Interval _iconIn = Interval(0.53, 0.65);
 const Interval _labelIn = Interval(0.56, 0.7);
-// Content blur clears from this many CSS px (sigma is half of it).
+// Content blur clears from this many CSS px.
 const double _contentBlurPx = 4;
 const Duration _triggerTurn = Duration(milliseconds: 300);
 

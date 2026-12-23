@@ -257,4 +257,111 @@ void main() {
     expect(find.text('Archive'), findsOneWidget);
     expect(pressed, hasLength(3));
   });
+
+  testWidgets('the multi-select line can be measured before it is laid out', (
+    tester,
+  ) async {
+    const select = BeuiMultiSelect(
+      defaultValue: ['design', 'eng'],
+      items: [
+        BeuiMultiSelectOption(value: 'design', label: 'Design'),
+        BeuiMultiSelectOption(value: 'eng', label: 'Engineering'),
+      ],
+    );
+    double middle(Finder of) => tester.getRect(of).center.dy;
+
+    // Its own width has room for the 80px field beside the chips.
+    await tester.pumpWidget(
+      beuiTestApp(const Center(child: IntrinsicWidth(child: select))),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      middle(find.byType(TextField)),
+      closeTo(middle(find.text('Engineering')), 3),
+    );
+
+    // A dialog asks for the baseline without a layout.
+    await tester.pumpWidget(
+      beuiTestApp(
+        width: 700,
+        const IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text('Teams'),
+              Expanded(child: select),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tabs keep focus and pill as their width limit comes and goes', (
+    tester,
+  ) async {
+    Widget app({required bool bounded}) {
+      const tabs = BeuiTabs<String>(
+        key: ValueKey('tabs'),
+        defaultValue: 'b',
+        tabs: [
+          BeuiTab(value: 'a', label: Text('One')),
+          BeuiTab(value: 'b', label: Text('Two')),
+        ],
+      );
+      return beuiTestApp(
+        width: 400,
+        UnconstrainedBox(
+          constrainedAxis: bounded ? Axis.horizontal : Axis.vertical,
+          child: tabs,
+        ),
+      );
+    }
+
+    await tester.pumpWidget(app(bounded: true));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    final focused = FocusManager.instance.primaryFocus;
+    for (final bounded in [false, true, false]) {
+      await tester.pumpWidget(app(bounded: bounded));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(FocusManager.instance.primaryFocus, focused);
+      final pill = tester.getRect(
+        find.byKey(const ValueKey('beui_tabs_indicator')),
+      );
+      expect(pill.contains(tester.getCenter(find.text('Two').first)), isTrue);
+    }
+  });
+
+  testWidgets('an overlay needs no Localizations to have a barrier', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(size: Size(800, 600)),
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => BeuiOverlay(
+                  open: true,
+                  overlayBuilder: (context, animation, link) =>
+                      const Center(child: Text('Hi')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Hi'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
