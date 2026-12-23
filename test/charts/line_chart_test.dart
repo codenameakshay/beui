@@ -927,60 +927,61 @@ void main() {
     },
   );
 
-  testWidgets(
-    'long final category label uses loaded inherited font and scale',
-    (tester) async {
-      final fontData = ByteData.sublistView(
-        File('example/assets/fonts/Geist-Regular.ttf').readAsBytesSync(),
-      );
-      final font = FontLoader('Geist')..addFont(Future.value(fontData));
-      await font.load();
+  testWidgets('long final category label uses loaded inherited font and scale', (
+    tester,
+  ) async {
+    final fontData = ByteData.sublistView(
+      File('example/assets/fonts/Geist-Regular.ttf').readAsBytesSync(),
+    );
+    // Real async, so the "fonts changed" message lands before the chart mounts.
+    await tester.runAsync(
+      (FontLoader('Geist')..addFont(Future.value(fontData))).load,
+    );
 
-      const categories = ['A', 'B', 'A long final category label'];
-      final chart = BeuiLineChart(
-        series: const [
-          BeuiLineChartSeries(
-            id: 'values',
-            name: 'Values',
-            color: '#2563eb',
-            values: [1, 2, 3],
-          ),
-        ],
-        categories: categories,
-        child: const BeuiLineChartPlot(),
-      );
-      await tester.pumpWidget(
-        beuiTestApp(
-          MediaQuery(
-            data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
-            child: SizedBox(width: 520, child: chart),
-          ),
-          fontFamily: 'Geist',
+    const categories = ['A', 'B', 'A long final category label'];
+    final chart = BeuiLineChart(
+      series: const [
+        BeuiLineChartSeries(
+          id: 'values',
+          name: 'Values',
+          color: '#2563eb',
+          values: [1, 2, 3],
         ),
-      );
+      ],
+      categories: categories,
+      child: const BeuiLineChartPlot(),
+    );
+    await tester.pumpWidget(
+      beuiTestApp(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+          child: SizedBox(width: 520, child: chart),
+        ),
+        fontFamily: 'Geist',
+      ),
+    );
 
-      final labelFinder = find.byKey(const ValueKey('line-category-label-2'));
-      final label = tester.getRect(labelFinder);
-      final plot = tester.getRect(find.byType(BeuiLineChartPlot));
-      final paragraphFinder = find.descendant(
-        of: labelFinder,
-        matching: find.text(categories.last),
-      );
-      final paragraph = tester.renderObject<RenderParagraph>(paragraphFinder);
-      final glyphs = paragraph.getBoxesForSelection(
-        TextSelection(baseOffset: 0, extentOffset: categories.last.length),
-      );
-      expect(glyphs, hasLength(1));
-      final glyph = glyphs.single;
-      expect(glyph.right - glyph.left, greaterThan(120));
-      expect(glyph.left, greaterThanOrEqualTo(0));
-      expect(glyph.right, lessThanOrEqualTo(paragraph.size.width));
-      expect(glyph.right - glyph.left, closeTo(label.width, .5));
-      final glyphCenter =
-          tester.getRect(paragraphFinder).left + (glyph.left + glyph.right) / 2;
-      expect(glyphCenter, closeTo(plot.right - 16, .01));
-    },
-  );
+    final labelFinder = find.byKey(const ValueKey('line-category-label-2'));
+    final label = tester.getRect(labelFinder);
+    final plot = tester.getRect(find.byType(BeuiLineChartPlot));
+    final paragraphFinder = find.descendant(
+      of: labelFinder,
+      matching: find.text(categories.last),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(paragraphFinder);
+    final glyphs = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: categories.last.length),
+    );
+    expect(glyphs, hasLength(1));
+    final glyph = glyphs.single;
+    expect(glyph.right - glyph.left, greaterThan(120));
+    expect(glyph.left, greaterThanOrEqualTo(0));
+    expect(glyph.right, lessThanOrEqualTo(paragraph.size.width));
+    expect(glyph.right - glyph.left, closeTo(label.width, .5));
+    final glyphCenter =
+        tester.getRect(paragraphFinder).left + (glyph.left + glyph.right) / 2;
+    expect(glyphCenter, closeTo(plot.right - 16, .01));
+  });
 
   testWidgets(
     'travelling highlight follows the source band through its cycle',

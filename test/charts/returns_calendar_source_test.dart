@@ -762,69 +762,65 @@ void main() {
     await mouse.removePointer();
   });
 
-  testWidgets(
-    'keyboard-hot month lifts on a hover-capable platform',
-    (tester) async {
-      await tester.pumpWidget(
-        beuiTestApp(
-          Column(
-            children: [
-              const TextField(key: ValueKey('returns-calendar-keyboard-start')),
-              _sourceFixture(),
-            ],
-          ),
+  testWidgets('keyboard-hot month lifts on a hover-capable platform', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        Column(
+          children: [
+            const TextField(key: ValueKey('returns-calendar-keyboard-start')),
+            _sourceFixture(),
+          ],
         ),
-      );
-      await tester.pump(const Duration(milliseconds: 900));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('returns-calendar-keyboard-start')),
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
-      await tester.pumpAndSettle();
-      final first = _cell(0, 0);
-      final scales = tester
-          .widgetList<Transform>(
-            find.descendant(of: first, matching: find.byType(Transform)),
-          )
-          .map((transform) => transform.transform.getMaxScaleOnAxis());
-      expect(scales.any((scale) => (scale - 1.15).abs() < 0.001), isTrue);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('returns-calendar-keyboard-start')),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    final first = _cell(0, 0);
+    final scales = tester
+        .widgetList<Transform>(
+          find.descendant(of: first, matching: find.byType(Transform)),
+        )
+        .map((transform) => transform.transform.getMaxScaleOnAxis());
+    expect(scales.any((scale) => (scale - 1.15).abs() < 0.001), isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  testWidgets(
-    'touch-only platform does not lift a keyboard-hot month',
-    (tester) async {
-      await tester.pumpWidget(
-        beuiTestApp(
-          Column(
-            children: [
-              const TextField(key: ValueKey('returns-touch-only-start')),
-              _sourceFixture(),
-            ],
-          ),
+  testWidgets('touch-only platform does not lift a keyboard-hot month', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        Column(
+          children: [
+            const TextField(key: ValueKey('returns-touch-only-start')),
+            _sourceFixture(),
+          ],
         ),
-      );
-      await tester.pump(const Duration(milliseconds: 900));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('returns-touch-only-start')));
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
-      expect(
-        tester
-            .widget<InkWell>(_inkWellFor(_cell(0, 0)))
-            .focusNode!
-            .hasPrimaryFocus,
-        isTrue,
-      );
-      expect(_contentScale(tester, _cell(0, 0)), 1);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('returns-touch-only-start')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      tester
+          .widget<InkWell>(_inkWellFor(_cell(0, 0)))
+          .focusNode!
+          .hasPrimaryFocus,
+      isTrue,
+    );
+    expect(_contentScale(tester, _cell(0, 0)), 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('reduced initial entrance is immediately visible at targets', (
     tester,

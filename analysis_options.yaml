@@ -1,4 +1,9 @@
 analyzer:
+  errors:
+    # Flutter 3.50 deprecates package:flutter/material.dart in favour of
+    # material_ui. Moving is a breaking change for consumers, so it waits for a
+    # major release. This hides every deprecation: remove it with that move.
+    deprecated_member_use: ignore
   exclude:
     - docs/proof/**
     - build/**
