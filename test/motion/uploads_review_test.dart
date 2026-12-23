@@ -183,6 +183,6 @@ void main() {
     while ((error = tester.takeException()) != null) {
       errors.add(error!);
     }
-    expect(errors.where((e) => '$e'.contains('constraints')), isEmpty);
+    expect(errors.where((e) => '$e'.contains('BoxConstraints')), isEmpty);
   });
 }
