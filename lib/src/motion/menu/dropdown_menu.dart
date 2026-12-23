@@ -32,6 +32,7 @@ const Duration _openDuration = Duration(milliseconds: 200);
 const Duration _closeDuration = Duration(milliseconds: 120);
 const Duration _reducedDuration = Duration(milliseconds: 150);
 const double _openScale = 0.94;
+const double _closeScale = 0.97;
 const double _openTravel = 6;
 
 /// Which side of the trigger the menu opens on, before flipping.
@@ -346,7 +347,8 @@ class _RelayoutNotifier extends ChangeNotifier {
 class _BeuiDropdownMenuState extends State<BeuiDropdownMenu> {
   late bool _internalOpen = widget.defaultOpen;
   bool _instant = false;
-  _Focus _focus = _Focus.none;
+  // A menu its parent opens starts on the first row, as in the source.
+  _Focus _focus = _Focus.first;
   final _group = _MenuGroup();
   final _triggerKey = GlobalKey();
   final _panelKey = GlobalKey();
@@ -485,20 +487,25 @@ class _BeuiDropdownMenuState extends State<BeuiDropdownMenu> {
     final enter = _instant
         ? Duration.zero
         : (reduce ? _reducedDuration : _openDuration);
-    final exit = _instant
-        ? Duration.zero
-        : (reduce ? _reducedDuration : _closeDuration);
+    final exit = _instant ? Duration.zero : _closeDuration;
 
     // Outside presses are read by the pointer route in _syncPointerRoute, which
     // is the only outside-press mechanism; the trigger needs no region.
-    final trigger = Focus(
-      focusNode: _triggerNode,
-      canRequestFocus: widget.enabled,
-      onKeyEvent: _onTriggerKey,
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: () => _toggle(keyboard: false),
-        child: KeyedSubtree(key: _triggerKey, child: widget.trigger),
+    final trigger = MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: widget.enabled,
+        expanded: _open,
+        child: Focus(
+          focusNode: _triggerNode,
+          canRequestFocus: widget.enabled,
+          onKeyEvent: _onTriggerKey,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: widget.enabled ? () => _toggle(keyboard: false) : null,
+            child: KeyedSubtree(key: _triggerKey, child: widget.trigger),
+          ),
+        ),
       ),
     );
 
@@ -513,6 +520,7 @@ class _BeuiDropdownMenuState extends State<BeuiDropdownMenu> {
         animation: animation,
         reduce: MediaQuery.disableAnimationsOf(context),
         instant: _instant,
+        present: _open,
         anchor: () => _globalRect(_triggerKey),
         relayout: _relayout,
         side: widget.side,
@@ -561,6 +569,7 @@ class _PanelLayer extends StatelessWidget {
     required this.animation,
     required this.reduce,
     required this.instant,
+    required this.present,
     required this.anchor,
     required this.relayout,
     required this.side,
@@ -577,13 +586,13 @@ class _PanelLayer extends StatelessWidget {
     this.width,
     this.sub = false,
     this.panelKey,
-    this.onTab,
     this.onBack,
   });
 
   final Animation<double> animation;
   final bool reduce;
   final bool instant;
+  final bool present;
   final Rect? Function() anchor;
   final Listenable relayout;
   final BeuiMenuSide side;
@@ -600,7 +609,6 @@ class _PanelLayer extends StatelessWidget {
   final double? width;
   final bool sub;
   final GlobalKey? panelKey;
-  final VoidCallback? onTab;
   final VoidCallback? onBack;
 
   @override
@@ -627,6 +635,7 @@ class _PanelLayer extends StatelessWidget {
           focus: focus,
           reduce: reduce,
           instant: instant,
+          present: present,
           animation: animation,
           report: report,
           sub: sub,
@@ -634,7 +643,6 @@ class _PanelLayer extends StatelessWidget {
           panelKey: panelKey,
           relayout: relayout,
           onClose: onClose,
-          onTab: onTab,
           onBack: onBack,
         ),
       ),
@@ -847,6 +855,7 @@ class _DropdownPanel extends StatefulWidget {
     required this.focus,
     required this.reduce,
     required this.instant,
+    required this.present,
     required this.animation,
     required this.report,
     required this.sub,
@@ -854,7 +863,6 @@ class _DropdownPanel extends StatefulWidget {
     required this.relayout,
     required this.onClose,
     this.panelKey,
-    this.onTab,
     this.onBack,
   });
 
@@ -864,6 +872,9 @@ class _DropdownPanel extends StatefulWidget {
   final _Focus focus;
   final bool reduce;
   final bool instant;
+
+  /// False while the panel plays its exit. Its submenu leaves with it.
+  final bool present;
   final Animation<double> animation;
   final _Placement report;
   final bool sub;
@@ -871,7 +882,6 @@ class _DropdownPanel extends StatefulWidget {
   final Listenable relayout;
   final void Function({bool instant, bool restoreFocus}) onClose;
   final GlobalKey? panelKey;
-  final VoidCallback? onTab;
   final VoidCallback? onBack;
 
   @override
@@ -894,7 +904,9 @@ class _DropdownPanelState extends State<_DropdownPanel> {
   bool _viaKeyboard = false;
   int? _openSub;
   _Focus _subFocus = _Focus.none;
+  bool _subInstant = false;
   Timer? _subTimer;
+  int? _subTimerRow;
   // Set when the pointer leaves an open submenu's row: a pointer crossing
   // toward the submenu keeps it open.
   Offset? _graceFrom;
@@ -956,6 +968,7 @@ class _DropdownPanelState extends State<_DropdownPanel> {
     }
     _setActive(index, glide: false);
     _rowNode(index).requestFocus();
+    beuiMenuReveal(_rowKeys[index]?.currentContext);
   }
 
   FocusNode _rowNode(int index) =>
@@ -1008,34 +1021,51 @@ class _DropdownPanelState extends State<_DropdownPanel> {
     return !(hasNeg && hasPos);
   }
 
-  void _pointerHover(int index) {
-    _viaKeyboard = false;
-    final row = _rows[index];
-    if (!row.enabled) {
-      _subTimer?.cancel();
-      _subTimer = null;
-      _setActive(null, glide: true);
-      return;
-    }
-    if (_active != index) _setActive(index, glide: true);
-    if (!_rowNode(index).hasFocus) _rowNode(index).requestFocus();
-    if (row.sub != null) {
-      if (_openSub == index || _subTimer != null) return;
-      _subTimer = Timer(_subOpenDelay, () {
-        _subTimer = null;
-        if (!mounted) return;
-        setState(() {
-          _openSub = index;
-          _subFocus = _Focus.none;
-        });
-      });
-      return;
-    }
+  void _cancelSubTimer() {
     _subTimer?.cancel();
     _subTimer = null;
-    if (_openSub != null && !_inGrace(_lastPointer ?? Offset.zero)) {
-      setState(() => _openSub = null);
+    _subTimerRow = null;
+  }
+
+  void _dropSub() => setState(() {
+    _openSub = null;
+    _subInstant = false;
+  });
+
+  /// Takes the highlight and focus off the rows, and keeps the keyboard.
+  void _rest() {
+    _setActive(null, glide: true);
+    if (widget.node.hasFocus) widget.node.requestFocus();
+  }
+
+  void _pointerHover(int index) {
+    _viaKeyboard = false;
+    // On the way to an open submenu, crossing this row changes nothing.
+    if (_openSub != null && _inGrace(_lastPointer ?? Offset.zero)) return;
+    _graceFrom = null;
+    final row = _rows[index];
+    if (_subTimerRow != index) _cancelSubTimer();
+    if (_openSub != null && _openSub != index) _dropSub();
+    if (!row.enabled) return _rest();
+    if (_active != index) _setActive(index, glide: true);
+    if (!_rowNode(index).hasPrimaryFocus) _rowNode(index).requestFocus();
+    if (row.sub == null) return;
+    if (_openSub == index) {
+      // Focus is back on the row, so a press moves it into the submenu again.
+      if (_subFocus != _Focus.none) setState(() => _subFocus = _Focus.none);
+      return;
     }
+    if (_subTimer != null) return;
+    _subTimerRow = index;
+    _subTimer = Timer(_subOpenDelay, () {
+      _cancelSubTimer();
+      if (!mounted) return;
+      setState(() {
+        _openSub = index;
+        _subFocus = _Focus.none;
+        _subInstant = false;
+      });
+    });
   }
 
   Offset? _lastPointer;
@@ -1046,9 +1076,11 @@ class _DropdownPanelState extends State<_DropdownPanel> {
     // Picking a row with the pointer moves the highlight onto it, as hover does.
     if (!keyboard && _active != index) _setActive(index, glide: true);
     if (row.sub != null) {
+      _cancelSubTimer();
       setState(() {
         _openSub = index;
-        _subFocus = keyboard ? _Focus.first : _Focus.none;
+        _subFocus = _Focus.first;
+        _subInstant = keyboard;
       });
       return;
     }
@@ -1064,7 +1096,6 @@ class _DropdownPanelState extends State<_DropdownPanel> {
     final enabled = [for (final r in _rows) r.enabled];
 
     if (key == LogicalKeyboardKey.tab) {
-      widget.onTab?.call();
       widget.onClose(instant: true);
       return KeyEventResult.handled;
     }
@@ -1099,7 +1130,8 @@ class _DropdownPanelState extends State<_DropdownPanel> {
             key == LogicalKeyboardKey.numpadEnter ||
             key == LogicalKeyboardKey.space)) {
       _viaKeyboard = true;
-      _activate(index, keyboard: true);
+      // Not on a repeat: the Enter that opened the menu may still be down.
+      if (event is KeyDownEvent) _activate(index, keyboard: true);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowRight &&
@@ -1173,12 +1205,14 @@ class _DropdownPanelState extends State<_DropdownPanel> {
     final body = Focus(
       focusNode: widget.node,
       onKeyEvent: _onKey,
+      // The rows say what they are. From here it would be a nameless stop.
+      includeSemantics: false,
       child: MouseRegion(
         onHover: (event) => _lastPointer = event.position,
         onExit: (event) {
           _lastPointer = event.position;
-          if (widget.sub) return;
-          if (_openSub == null) _setActive(null, glide: true);
+          // Unless the pointer is heading into the submenu it opened.
+          if (_openSub == null && widget.present) _rest();
         },
         child: Semantics(
           container: true,
@@ -1206,13 +1240,19 @@ class _DropdownPanelState extends State<_DropdownPanel> {
       animation: widget.animation,
       builder: (context, child) {
         final a = widget.animation.value.clamp(0.0, 1.0);
+        final leaving = widget.animation.status == AnimationStatus.reverse;
+        // Leaves less far than it came, on its own ease-out (source `gone`).
+        final gone = leaving ? beuiEaseOut.transform(1 - a) : 0.0;
         if (widget.reduce) {
-          return Opacity(opacity: a, child: child);
+          return Opacity(
+            opacity: leaving ? 1 - gone : beuiEaseOut.transform(a),
+            child: child,
+          );
         }
         // Grows from its trigger: scale and travel ease out, opacity lands
         // in the first 120ms of the 200ms open.
         final t = beuiEaseOut.transform(a);
-        final travel = (1 - t) * _openTravel;
+        final travel = leaving ? gone * _openTravel / 2 : (1 - t) * _openTravel;
         // Read the placement the layout actually chose, so a flipped panel
         // grows from the edge that touches its trigger.
         final edge = widget.report.edge;
@@ -1224,13 +1264,17 @@ class _DropdownPanelState extends State<_DropdownPanel> {
           _Edge.left => 1.0,
         };
         return Opacity(
-          opacity: (a / 0.6).clamp(0.0, 1.0),
+          opacity: leaving
+              ? 1 - gone
+              : beuiEaseOut.transform((a / 0.6).clamp(0.0, 1.0)),
           child: Transform.translate(
             offset: vertical
                 ? Offset(0, travel * toward)
                 : Offset(travel * toward, 0),
             child: Transform.scale(
-              scale: lerpDouble(_openScale, 1, t)!,
+              scale: leaving
+                  ? lerpDouble(1, _closeScale, gone)!
+                  : lerpDouble(_openScale, 1, t)!,
               alignment: widget.report.alignment,
               child: child,
             ),
@@ -1444,9 +1488,14 @@ class _DropdownPanelState extends State<_DropdownPanel> {
               ),
               if (row.shortcut != null) ...[
                 const SizedBox(width: 16),
-                Text(
-                  row.shortcut!,
-                  style: TextStyle(fontSize: 12, color: colors.mutedForeground),
+                ExcludeSemantics(
+                  child: Text(
+                    row.shortcut!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.mutedForeground,
+                    ),
+                  ),
                 ),
               ],
               // The mark sits at the end of the row, never before the label.
@@ -1484,9 +1533,10 @@ class _DropdownPanelState extends State<_DropdownPanel> {
       focusNode: _rowNode(index),
       canRequestFocus: row.enabled,
       onFocusChange: (has) {
-        if (has && _active != index && row.enabled) {
-          _setActive(index, glide: !_viaKeyboard);
-        }
+        if (!has || !row.enabled) return;
+        if (_active != index) _setActive(index, glide: !_viaKeyboard);
+        // Moving to another row closes a submenu it does not own.
+        if (_openSub != null && _openSub != index) _dropSub();
       },
       child: MouseRegion(
         onHover: (event) {
@@ -1494,6 +1544,7 @@ class _DropdownPanelState extends State<_DropdownPanel> {
           _pointerHover(index);
         },
         onExit: (event) {
+          if (_subTimerRow == index) _cancelSubTimer();
           // Leaving an open submenu's row toward it starts the grace corridor.
           if (row.sub == null || _openSub != index) return;
           _graceFrom = event.position;
@@ -1506,7 +1557,11 @@ class _DropdownPanelState extends State<_DropdownPanel> {
             button: true,
             enabled: row.enabled,
             checked: row.checked,
-            label: row.label,
+            inMutuallyExclusiveGroup: row.isRadio ? true : null,
+            expanded: row.sub == null
+                ? null
+                : _openSub == index && widget.present,
+            // The row's own texts name it.
             child: content,
           ),
         ),
@@ -1518,17 +1573,23 @@ class _DropdownPanelState extends State<_DropdownPanel> {
 
     final subRowKey = _subRowKeys.putIfAbsent(index, GlobalKey.new);
     final subPanelKey = _subPanelKeys.putIfAbsent(index, GlobalKey.new);
+    final subOpen = _openSub == index && widget.present;
     return BeuiOverlay(
-      open: _openSub == index,
-      onDismiss: () => _closeSub(index, restoreFocus: true),
+      open: subOpen,
+      onDismiss: () => _closeSub(index),
       barrier: false,
       trapFocus: false,
-      enterDuration: _openDuration,
-      exitDuration: _closeDuration,
+      enterDuration: _subInstant
+          ? Duration.zero
+          : (widget.reduce ? _reducedDuration : _openDuration),
+      exitDuration: (widget.present ? _subInstant : widget.instant)
+          ? Duration.zero
+          : _closeDuration,
       overlayBuilder: (context, animation, _) => _PanelLayer(
         animation: animation,
         reduce: MediaQuery.disableAnimationsOf(context),
-        instant: _subFocus == _Focus.first,
+        instant: widget.present ? _subInstant : widget.instant,
+        present: subOpen,
         anchor: () => _globalRect(subRowKey),
         relayout: widget.relayout,
         side: BeuiMenuSide.bottom,
@@ -1543,19 +1604,21 @@ class _DropdownPanelState extends State<_DropdownPanel> {
         panelKey: subPanelKey,
         report: _subReports.putIfAbsent(index, _Placement.new),
         rtl: Directionality.of(context) == TextDirection.rtl,
-        onClose: ({bool instant = false, bool restoreFocus = true}) =>
-            _closeSub(index, restoreFocus: restoreFocus),
-        onTab: () => widget.onClose(instant: true),
-        onBack: () => _closeSub(index, restoreFocus: true),
+        // A pick or Tab in a submenu closes the whole menu.
+        onClose: widget.onClose,
+        onBack: () => _closeSub(index),
       ),
       child: KeyedSubtree(key: subRowKey, child: rowBody),
     );
   }
 
-  void _closeSub(int index, {required bool restoreFocus}) {
+  /// Closes the submenu from the keyboard: at once, and back onto its row.
+  void _closeSub(int index) {
     if (!mounted) return;
-    setState(() => _openSub = null);
-    if (!restoreFocus) return;
+    setState(() {
+      _openSub = null;
+      _subInstant = true;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _rowNode(index).requestFocus();
     });
