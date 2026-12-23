@@ -3,6 +3,7 @@
 // keyboard input.
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/_focus_ring.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,7 +108,8 @@ void main() {
       width: 600,
       BeuiCardDealer<_Card>(
         cards: [
-          const _Card('ace', BeuiCardDealerZone.hand, 'Ace of spades'),
+          // Alone in the hand, so no neighbour takes the hover over.
+          const _Card('ace', BeuiCardDealerZone.deck, 'Ace of spades'),
           _Card('two', zone, 'Two of hearts'),
         ],
         renderFace: (card) => Text(card.id),
@@ -119,14 +121,18 @@ void main() {
 
     await tester.pumpWidget(table(BeuiCardDealerZone.hand));
     final resting = top();
-    // Focus lifts a card as hovering does.
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(
+      tester.getCenter(find.bySemanticsLabel('Two of hearts')),
+    );
     await tester.pumpAndSettle();
     expect(top(), lessThan(resting - 10));
 
     await tester.pumpWidget(table(BeuiCardDealerZone.pile));
     await tester.pumpAndSettle();
+    await mouse.moveTo(Offset.zero);
     await tester.pumpWidget(table(BeuiCardDealerZone.hand));
     await tester.pumpAndSettle();
     expect(top(), closeTo(resting, 0.5));
