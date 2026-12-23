@@ -1042,6 +1042,7 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
     );
     return Focus(
       focusNode: _scrollFocus,
+      includeSemantics: false,
       onKeyEvent: (_, event) {
         if (event is! KeyDownEvent || !_vScroll.hasClients) {
           return KeyEventResult.ignored;
@@ -1119,12 +1120,13 @@ class _DataRowState<T> extends State<_DataRow<T>> {
           SizedBox(
             width: w.resolved.selectionWidth,
             child: Center(
-              child: Semantics(
-                container: true,
-                label: w.state.translator('selectRow', {'row': w.index + 1}),
-                child: BeuiCheckbox(
-                  value: w.selected,
-                  onChanged: (_) => w.state._toggleRow(w.entry.id),
+              child: MergeSemantics(
+                child: Semantics(
+                  label: w.state.translator('selectRow', {'row': w.index + 1}),
+                  child: BeuiCheckbox(
+                    value: w.selected,
+                    onChanged: (_) => w.state._toggleRow(w.entry.id),
+                  ),
                 ),
               ),
             ),

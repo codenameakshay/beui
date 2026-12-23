@@ -113,21 +113,23 @@ class _BookshelfDemoState extends State<_BookshelfDemo> {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  BeuiSwitch(
-                    value: _sound,
-                    onChanged: (value) => setState(() => _sound = value),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Sound',
-                    style: base.merge(
-                      TextStyle(fontSize: 14, color: colors.foreground),
+              MergeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BeuiSwitch(
+                      value: _sound,
+                      onChanged: (value) => setState(() => _sound = value),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Text(
+                      'Sound',
+                      style: base.merge(
+                        TextStyle(fontSize: 14, color: colors.foreground),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

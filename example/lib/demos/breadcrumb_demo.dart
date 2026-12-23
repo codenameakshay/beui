@@ -70,11 +70,13 @@ class _BreadcrumbDemoState extends State<_BreadcrumbDemo> {
                             children: [
                               if (index > 0) const BeuiBreadcrumbSeparator(),
                               if (index == _depth)
-                                Focus(
-                                  focusNode: _currentFocus,
-                                  skipTraversal: true,
-                                  child: BeuiBreadcrumbPage(
-                                    child: _crumbLabel(index),
+                                MergeSemantics(
+                                  child: Focus(
+                                    focusNode: _currentFocus,
+                                    skipTraversal: true,
+                                    child: BeuiBreadcrumbPage(
+                                      child: _crumbLabel(index),
+                                    ),
                                   ),
                                 )
                               else

@@ -1077,6 +1077,7 @@ class _ScrollerFocusState extends State<_ScrollerFocus> {
       focusable: true,
       focused: _focused,
       child: Focus(
+        includeSemantics: false,
         onKeyEvent: widget.onKey,
         onFocusChange: (v) {
           if (_focused == v) return;

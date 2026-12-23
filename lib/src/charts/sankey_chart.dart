@@ -810,7 +810,10 @@ class _NodeTargetState extends State<_NodeTarget> {
       n.label,
       s.format(n.value),
       if (n.inValue != 0 && n.outValue != 0)
-        'in ${s.format(n.inValue)}, out ${s.format(n.outValue)}',
+        s.translate(context)('nodeFlows', {
+          'in': s.format(n.inValue),
+          'out': s.format(n.outValue),
+        }),
       if (n.description != null) n.description!,
     ].join('. ');
     final focus = s.focusNode(n.id)..skipTraversal = s.tabStop != n.id;

@@ -134,13 +134,14 @@ class _TableHeader<T> extends StatelessWidget {
                 widthFactor: 1,
                 heightFactor: 1,
                 alignment: Alignment.centerLeft,
-                child: Semantics(
-                  container: true,
-                  label: state.translator('selectAll'),
-                  child: BeuiCheckbox(
-                    value: allSelected,
-                    indeterminate: !allSelected && someSelected,
-                    onChanged: (_) => onToggleAll(),
+                child: MergeSemantics(
+                  child: Semantics(
+                    label: state.translator('selectAll'),
+                    child: BeuiCheckbox(
+                      value: allSelected,
+                      indeterminate: !allSelected && someSelected,
+                      onChanged: (_) => onToggleAll(),
+                    ),
                   ),
                 ),
               ),

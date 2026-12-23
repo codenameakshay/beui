@@ -513,18 +513,23 @@ class BeuiOrderBookSide extends StatelessWidget {
         ),
       );
     }
-    return Column(
-      children: [
-        for (var i = 0; i < rows.length; i++)
-          _OrderBookDepthRow(
-            key: ValueKey('${side.name}:${rows[i].price}'),
-            row: rows[i],
-            side: side,
-            index: i,
-            scope: s,
-            tint: tint,
-          ),
-      ],
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: s.t(side == BeuiOrderBookSideKind.ask ? 'asksTable' : 'bidsTable'),
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++)
+            _OrderBookDepthRow(
+              key: ValueKey('${side.name}:${rows[i].price}'),
+              row: rows[i],
+              side: side,
+              index: i,
+              scope: s,
+              tint: tint,
+            ),
+        ],
+      ),
     );
   }
 }
@@ -597,7 +602,7 @@ class _OrderBookDepthRowState extends State<_OrderBookDepthRow>
     return Semantics(
       container: true,
       label:
-          '${side.name}, ${s.formatPrice(row.price)}, size ${s.formatSize(row.size)}, total ${s.formatSize(row.total)}',
+          '${s.t('price')} ${s.formatPrice(row.price)}, ${s.t('size')} ${s.formatSize(row.size)}, ${s.t('cumulativeTotal')} ${s.formatSize(row.total)}',
       child: MouseRegion(
         onEnter: (_) => inspect(true),
         onExit: (_) => inspect(false),
@@ -786,12 +791,17 @@ class BeuiOrderBookSpread extends StatelessWidget {
           Expanded(
             child: s.price == null
                 ? const Text('–')
-                : BeuiChartTicker(
-                    value: s.price!,
-                    format: (value) => s.formatPrice(value.toDouble()),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                : MergeSemantics(
+                    child: Semantics(
+                      label: s.t('referencePrice'),
+                      child: BeuiChartTicker(
+                        value: s.price!,
+                        format: (value) => s.formatPrice(value.toDouble()),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ),
           ),

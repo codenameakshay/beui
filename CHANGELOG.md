@@ -35,6 +35,9 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * Many more controls work from the keyboard. Expandable Tabs, the 404 pages, Theme Toggle and most of the multi-chain swap card took only taps before.
 * Focus rings show for the keyboard only, and no longer stay on something you clicked. Hover styles keep working after a touch, on devices that have both.
 * Screen readers can now read pop-up windows that have no anchor, such as modals and the command palette. They were missing from the accessibility tree.
+* Every control a screen reader stops on has a name. Many had a second, silent stop around them.
+* Table checkboxes, chart legends, the order book, the resend cooldown and the sidebar rename field say what the source says.
+* The veil behind a Crash result is a real button: Enter or Space hides the result.
 * Status changes are announced. Several live regions wrapped an empty box, which Flutter drops.
 * Labels grow with the system text size in many more places instead of being cut off.
 

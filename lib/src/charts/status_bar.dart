@@ -351,6 +351,7 @@ class BeuiStatusBarPlot extends StatelessWidget {
       children: [
         Focus(
           focusNode: state._inspectorFocusNode,
+          includeSemantics: false,
           onFocusChange: state.inspectorFocusChanged,
           onKeyEvent: (node, event) {
             return state.handleInspectorKey(event)
@@ -360,6 +361,9 @@ class BeuiStatusBarPlot extends StatelessWidget {
           child: Semantics(
             container: true,
             slider: true,
+            focusable: true,
+            focused: state._inspectorFocusNode.hasFocus,
+            onFocus: state._inspectorFocusNode.requestFocus,
             label: state.translate(context)('inspect', {
               'label': state.widget.label ?? state.translate(context)('label'),
             }),

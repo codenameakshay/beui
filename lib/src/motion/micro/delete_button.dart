@@ -358,6 +358,7 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
 
     return Focus(
       focusNode: _pill,
+      includeSemantics: false,
       canRequestFocus: true,
       skipTraversal: true,
       onFocusChange: (hasFocus) {

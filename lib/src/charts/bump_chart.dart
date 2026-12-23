@@ -9,6 +9,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
+import '../motion/_title_hint.dart';
 import '../motion/_engine.dart';
 import '../tokens/motion.dart';
 
@@ -1359,18 +1360,29 @@ class _BumpLegendButtonState extends State<_BumpLegendButton> {
                               style: const TextStyle(fontFamily: 'monospace'),
                             ),
                             const SizedBox(width: 8),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(minWidth: 20),
-                              child: Text(
-                                gain == null || gain == 0
-                                    ? '–'
-                                    : '${gain > 0 ? '↑' : '↓'}${gain.abs()}',
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 11,
-                                  height: 1.5,
-                                  color: colors.mutedForeground,
+                            BeuiTitleHint(
+                              title: gain == null
+                                  ? scope.t('changeUnavailable')
+                                  : gain == 0
+                                  ? scope.t('unchanged')
+                                  : gain.abs() == 1
+                                  ? scope.t(gain > 0 ? 'upOne' : 'downOne')
+                                  : scope.t(gain > 0 ? 'up' : 'down', {
+                                      'count': gain.abs(),
+                                    }),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(minWidth: 20),
+                                child: Text(
+                                  gain == null || gain == 0
+                                      ? '–'
+                                      : '${gain > 0 ? '↑' : '↓'}${gain.abs()}',
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    height: 1.5,
+                                    color: colors.mutedForeground,
+                                  ),
                                 ),
                               ),
                             ),

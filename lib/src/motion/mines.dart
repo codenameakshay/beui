@@ -683,6 +683,8 @@ class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
           child: SizedBox(
             width: boardSize,
             child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
               onKeyEvent: _onGameKey,
               child: FocusScope(
                 node: _sectionFocus,

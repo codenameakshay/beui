@@ -649,6 +649,7 @@ class _TriggerState extends State<_Trigger> with BeuiInputModalityAware {
       maintainState: true,
       child: Focus(
         focusNode: widget.focusNode,
+        includeSemantics: false,
         canRequestFocus: !widget.hidden,
         skipTraversal: widget.hidden,
         onKeyEvent: widget.onKeyEvent,
@@ -660,6 +661,7 @@ class _TriggerState extends State<_Trigger> with BeuiInputModalityAware {
           button: true,
           focusable: true,
           focused: widget.focusNode.hasFocus,
+          onFocus: widget.focusNode.requestFocus,
           expanded: widget.expanded,
           label: widget.label,
           onTap: widget.onPressed,

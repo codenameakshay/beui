@@ -446,9 +446,12 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
           // The slides keep their own names.
           explicitChildNodes: true,
           focusable: true,
+          focused: _focusNode.hasFocus,
+          onFocus: _focusNode.requestFocus,
           label: t('roleDescription'),
           child: Focus(
             focusNode: _focusNode,
+            includeSemantics: false,
             onKeyEvent: _onKey,
             child: MouseRegion(
               cursor: SystemMouseCursors.grab,

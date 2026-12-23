@@ -366,6 +366,7 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
       children: [
         MicroPressable(
           label: t('resend'),
+          hint: cooling ? t('wait', {'time': time}) : null,
           borderRadius: BorderRadius.circular(999),
           // Only a ready button presses; the others hold still.
           pressScale: ready ? 0.95 : 1,

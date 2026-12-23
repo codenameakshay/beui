@@ -25,6 +25,8 @@ import '../_announcer.dart';
 import '../_svg_path.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_focus_ring.dart';
+import '../_focusable_detector.dart';
 import '../button/base.dart';
 import '../select.dart';
 import '_game_parts.dart';
@@ -1282,13 +1284,10 @@ class BeuiCrashTicket extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onDismiss,
-            child: ColoredBox(
-              color: colors.background.withValues(alpha: 0.55),
-              child: const SizedBox.expand(),
-            ),
+          child: _HideResult(
+            label: text('hideResult'),
+            color: colors.background.withValues(alpha: 0.55),
+            onHide: onDismiss,
           ),
         ),
         Center(
@@ -1866,4 +1865,56 @@ double beuiCrashNiceAtLeast(double min) {
     }
   }
   return double.parse((10 * power).toStringAsPrecision(12));
+}
+
+/// The veil behind the ticket: one big button that puts the flight back.
+class _HideResult extends StatefulWidget {
+  const _HideResult({
+    required this.label,
+    required this.color,
+    required this.onHide,
+  });
+
+  final String label;
+  final Color color;
+  final VoidCallback onHide;
+
+  @override
+  State<_HideResult> createState() => _HideResultState();
+}
+
+class _HideResultState extends State<_HideResult> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => BeuiFocusableDetector(
+    onShowFocusHighlight: (value) => setState(() => _focused = value),
+    shortcuts: const {
+      SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+      SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+    },
+    actions: {
+      ActivateIntent: CallbackAction<ActivateIntent>(
+        onInvoke: (_) {
+          widget.onHide();
+          return null;
+        },
+      ),
+    },
+    child: Semantics(
+      button: true,
+      label: widget.label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onHide,
+        child: BeuiFocusRing(
+          focused: _focused,
+          child: ColoredBox(
+            color: widget.color,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    ),
+  );
 }

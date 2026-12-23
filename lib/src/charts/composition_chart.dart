@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
+import '../motion/_title_hint.dart';
 import '../motion/tooltip.dart';
 import '../motion/_engine.dart';
 import '_shared.dart';
@@ -429,6 +430,7 @@ class BeuiCompositionPlot extends StatelessWidget {
                 offset: 4,
                 child: Focus(
                   focusNode: state._inspectorFocusNode,
+                  includeSemantics: false,
                   onFocusChange: (focus) {
                     if (!focus) {
                       state._pointerFocus = false;
@@ -514,6 +516,9 @@ class BeuiCompositionPlot extends StatelessWidget {
                         child: Semantics(
                           container: true,
                           slider: true,
+                          focusable: true,
+                          focused: state._inspectorFocusNode.hasFocus,
+                          onFocus: state._inspectorFocusNode.requestFocus,
                           label:
                               '${state.widget.label ?? state.translate(context)('label')}, ${column.period}, ${column.segments.where((segment) => segment.value != null).map((segment) => '${segment.series.name}: ${format(segment.value!)} (${segment.share.toStringAsFixed(1)}%)').join(', ')}',
                           value: column.period,
@@ -1069,16 +1074,26 @@ class BeuiCompositionLegend extends StatelessWidget {
                                           ),
                                         ),
                                         const SizedBox(height: 2),
-                                        Text(
-                                          column.valid
-                                              ? '${segment.share.toStringAsFixed(1)}%'
-                                              : '–',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            height: 16 / 12,
-                                            fontWeight: FontWeight.w400,
-                                            fontFamily: 'monospace',
-                                            color: colors.foreground,
+                                        BeuiTitleHint(
+                                          title: segment.value == null
+                                              ? state.translate(context)(
+                                                  'missingValue',
+                                                )
+                                              : (state.widget.formatValue ??
+                                                    beuiChartFormatNumber)(
+                                                  segment.value!,
+                                                ),
+                                          child: Text(
+                                            column.valid
+                                                ? '${segment.share.toStringAsFixed(1)}%'
+                                                : '–',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              height: 16 / 12,
+                                              fontWeight: FontWeight.w400,
+                                              fontFamily: 'monospace',
+                                              color: colors.foreground,
+                                            ),
                                           ),
                                         ),
                                       ],

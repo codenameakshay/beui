@@ -155,6 +155,10 @@ class _BeuiPopoverState extends State<BeuiPopover> {
   /// mounted across the whole open/close cycle — see the note in [build].
   final FocusNode _focusNode = FocusNode(debugLabel: 'BeuiPopover');
 
+  /// Around a hover trigger. It is a Tab stop of its own only when the trigger
+  /// has none.
+  final FocusNode _hoverFocus = FocusNode(debugLabel: 'BeuiPopover hover');
+
   /// Pending hover-intent open. Cancelled by a close, a focus open, or dispose.
   Timer? _openTimer;
 
@@ -194,6 +198,7 @@ class _BeuiPopoverState extends State<BeuiPopover> {
     _closeTimer?.cancel();
     _openTimer?.cancel();
     _focusNode.dispose();
+    _hoverFocus.dispose();
     super.dispose();
   }
 
@@ -272,6 +277,7 @@ class _BeuiPopoverState extends State<BeuiPopover> {
       if (!mounted) return;
       _measure();
       _syncFocus();
+      _hoverFocus.skipTraversal = _hoverFocus.traversalDescendants.isNotEmpty;
     });
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
@@ -298,6 +304,8 @@ class _BeuiPopoverState extends State<BeuiPopover> {
             child: trigger,
           )
         : BeuiFocusableDetector(
+            focusNode: _hoverFocus,
+            includeFocusSemantics: false,
             // A pointer waits a beat; keyboard focus is deliberate and opens at once.
             onShowHoverHighlight: (h) => h ? _scheduleOpen() : _scheduleClose(),
             onFocusChange: (f) => f ? _setOpen(true) : _scheduleClose(),

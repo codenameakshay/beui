@@ -752,49 +752,51 @@ class _TapState extends State<_Tap> {
 
   @override
   Widget build(BuildContext context) {
-    return BeuiFocusableDetector(
-      enabled: widget.enabled,
-      focusNode: widget.focusNode,
-      mouseCursor: widget.enabled
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.basic,
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-      },
-      actions: <Type, Action<Intent>>{
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            _activate();
-            return null;
-          },
-        ),
-      },
-      onShowFocusHighlight: (value) {
-        if (mounted) setState(() => _focused = value);
-      },
-      child: Semantics(
-        // Its own node, or its bounds would be the whole menu's.
-        container: true,
-        button: true,
+    return MergeSemantics(
+      child: BeuiFocusableDetector(
         enabled: widget.enabled,
-        expanded: widget.expanded,
-        label: widget.label,
-        onTap: widget.enabled ? _activate : null,
-        excludeSemantics: true,
-        child: Listener(
-          onPointerDown: (_) {
-            if (widget.enabled && !_pressed) setState(() => _pressed = true);
-          },
-          onPointerUp: (_) => _release(),
-          onPointerCancel: (_) => _release(),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.enabled ? _activate : null,
-            child: BeuiFocusRing(
-              focused: _focused,
-              borderRadius: widget.borderRadius,
-              child: widget.builder(context, _pressed && widget.enabled),
+        focusNode: widget.focusNode,
+        mouseCursor: widget.enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _activate();
+              return null;
+            },
+          ),
+        },
+        onShowFocusHighlight: (value) {
+          if (mounted) setState(() => _focused = value);
+        },
+        child: Semantics(
+          // Its own node, or its bounds would be the whole menu's.
+          container: true,
+          button: true,
+          enabled: widget.enabled,
+          expanded: widget.expanded,
+          label: widget.label,
+          onTap: widget.enabled ? _activate : null,
+          excludeSemantics: true,
+          child: Listener(
+            onPointerDown: (_) {
+              if (widget.enabled && !_pressed) setState(() => _pressed = true);
+            },
+            onPointerUp: (_) => _release(),
+            onPointerCancel: (_) => _release(),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.enabled ? _activate : null,
+              child: BeuiFocusRing(
+                focused: _focused,
+                borderRadius: widget.borderRadius,
+                child: widget.builder(context, _pressed && widget.enabled),
+              ),
             ),
           ),
         ),

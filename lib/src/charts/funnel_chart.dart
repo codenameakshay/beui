@@ -287,35 +287,58 @@ class BeuiFunnelPlot extends StatelessWidget {
                           color: _stageColor(rows[i], i, colors),
                         ),
                       ),
-                    for (var i = 0; i < rows.length; i++)
-                      Positioned(
-                        key: ValueKey('funnel-button-${rows[i].stage.id}'),
-                        left: horizontal ? width * i / rows.length : 0,
-                        top: horizontal ? 0 : plotHeight * i / rows.length,
-                        width: horizontal ? width / rows.length : width,
-                        height: horizontal
-                            ? plotHeight
-                            : plotHeight / rows.length,
-                        child: BeuiTooltip(
-                          content: _funnelTooltip(rows, i, chart, colors, t),
-                          child: Semantics(
-                            key: ValueKey(
-                              'funnel-stage-${rows[i].stage.id}-semantics',
-                            ),
-                            button: true,
-                            label: t('stage', {
-                              'stage': rows[i].stage.label,
-                              'value': chart.format(rows[i].stage.value),
-                              'unit': chart.unit ?? t('unit'),
-                              'percent': _percent(rows[i].conversion),
-                            }),
-                            child: _FunnelStageButton(
-                              value: chart.format(rows[i].stage.value),
-                              colors: colors,
-                            ),
-                          ),
+                    Positioned.fill(
+                      child: Semantics(
+                        container: true,
+                        explicitChildNodes: true,
+                        label: t('stages'),
+                        child: Stack(
+                          children: [
+                            for (var i = 0; i < rows.length; i++)
+                              Positioned(
+                                key: ValueKey(
+                                  'funnel-button-${rows[i].stage.id}',
+                                ),
+                                left: horizontal ? width * i / rows.length : 0,
+                                top: horizontal
+                                    ? 0
+                                    : plotHeight * i / rows.length,
+                                width: horizontal ? width / rows.length : width,
+                                height: horizontal
+                                    ? plotHeight
+                                    : plotHeight / rows.length,
+                                child: BeuiTooltip(
+                                  content: _funnelTooltip(
+                                    rows,
+                                    i,
+                                    chart,
+                                    colors,
+                                    t,
+                                  ),
+                                  child: Semantics(
+                                    key: ValueKey(
+                                      'funnel-stage-${rows[i].stage.id}-semantics',
+                                    ),
+                                    button: true,
+                                    label: t('stage', {
+                                      'stage': rows[i].stage.label,
+                                      'value': chart.format(
+                                        rows[i].stage.value,
+                                      ),
+                                      'unit': chart.unit ?? t('unit'),
+                                      'percent': _percent(rows[i].conversion),
+                                    }),
+                                    child: _FunnelStageButton(
+                                      value: chart.format(rows[i].stage.value),
+                                      colors: colors,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
+                    ),
                   ],
                 ),
               ),

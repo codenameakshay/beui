@@ -586,6 +586,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   Widget _interactive(int count, Widget child) {
     return Focus(
       focusNode: _focusNode,
+      includeSemantics: false,
       onFocusChange: _onFocusChange,
       onKeyEvent: _onKey,
       child: child,
@@ -602,6 +603,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
       expanded: _expanded,
       focusable: true,
       focused: _hasFocus,
+      onFocus: _focusNode.requestFocus,
       label: label,
       excludeSemantics: true,
       child: TapRegion(

@@ -127,6 +127,7 @@ class MicroPressable extends StatefulWidget {
     required this.child,
     required this.onActivate,
     required this.label,
+    this.hint,
     this.enabled = true,
     this.available = true,
     this.toggled,
@@ -150,6 +151,9 @@ class MicroPressable extends StatefulWidget {
 
   /// Accessible name.
   final String label;
+
+  /// Accessible description, read after [label].
+  final String? hint;
 
   /// Whether the button responds to input. Disabled dims it to 50%.
   final bool enabled;
@@ -230,6 +234,7 @@ class _MicroPressableState extends State<MicroPressable> {
         enabled: live,
         toggled: widget.toggled,
         label: widget.label,
+        hint: widget.hint,
         onTap: live ? _activate : null,
         excludeSemantics: true,
         child: MouseRegion(

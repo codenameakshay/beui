@@ -1463,38 +1463,40 @@ class _RowActionState extends State<_RowAction> {
     return BeuiTooltip(
       content: Text(widget.tooltip),
       child: BeuiMinHitTarget(
-        child: Semantics(
-          button: true,
-          label: widget.label,
-          onTap: widget.onTap,
-          child: BeuiFocusableDetector(
-            mouseCursor: SystemMouseCursors.click,
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-            },
-            actions: <Type, Action<Intent>>{
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  widget.onTap();
-                  return null;
-                },
-              ),
-            },
-            onShowFocusHighlight: (value) =>
-                setState(() => _focusVisible = value),
-            // Not onShowHoverHighlight: it goes quiet after a touch, on devices
-            // that have both.
-            child: MouseRegion(
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => setState(() => _pressed = true),
-                onTapUp: (_) => setState(() => _pressed = false),
-                onTapCancel: () => setState(() => _pressed = false),
-                onTap: widget.onTap,
-                child: pressed,
+        child: MergeSemantics(
+          child: Semantics(
+            button: true,
+            label: widget.label,
+            onTap: widget.onTap,
+            child: BeuiFocusableDetector(
+              mouseCursor: SystemMouseCursors.click,
+              shortcuts: const <ShortcutActivator, Intent>{
+                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+              },
+              actions: <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    widget.onTap();
+                    return null;
+                  },
+                ),
+              },
+              onShowFocusHighlight: (value) =>
+                  setState(() => _focusVisible = value),
+              // Not onShowHoverHighlight: it goes quiet after a touch, on devices
+              // that have both.
+              child: MouseRegion(
+                onEnter: (_) => setState(() => _hovered = true),
+                onExit: (_) => setState(() => _hovered = false),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => setState(() => _pressed = true),
+                  onTapUp: (_) => setState(() => _pressed = false),
+                  onTapCancel: () => setState(() => _pressed = false),
+                  onTap: widget.onTap,
+                  child: pressed,
+                ),
               ),
             ),
           ),

@@ -1700,41 +1700,44 @@ class _ResourceRowState extends State<_ResourceRow> {
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: SizedBox(
             height: 28,
-            child: TextField(
-              key: beuiAiSidebarRenameKey(item.id),
-              controller: _renameCtrl,
-              focusNode: _renameFocus,
-              style: TextStyle(fontSize: 14, color: colors.foreground),
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+            child: Semantics(
+              label: widget.t('renameItem', {'item': item.label}),
+              child: TextField(
+                key: beuiAiSidebarRenameKey(item.id),
+                controller: _renameCtrl,
+                focusNode: _renameFocus,
+                style: TextStyle(fontSize: 14, color: colors.foreground),
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  filled: true,
+                  fillColor: colors.background,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: colors.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: colors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    // focusRing, not ring: `ring` is the 6-12% hairline token
+                    // for borders and composites to 1.3:1.
+                    borderSide: BorderSide(color: colors.focusRing, width: 2),
+                  ),
                 ),
-                filled: true,
-                fillColor: colors.background,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  // focusRing, not ring: `ring` is the 6-12% hairline token
-                  // for borders and composites to 1.3:1.
-                  borderSide: BorderSide(color: colors.focusRing, width: 2),
-                ),
+                onSubmitted: (v) {
+                  _skipRenameBlur = true;
+                  widget.onRenameCommit(v);
+                },
+                onTapOutside: (_) {
+                  if (!_skipRenameBlur) widget.onRenameCommit(_renameCtrl.text);
+                },
               ),
-              onSubmitted: (v) {
-                _skipRenameBlur = true;
-                widget.onRenameCommit(v);
-              },
-              onTapOutside: (_) {
-                if (!_skipRenameBlur) widget.onRenameCommit(_renameCtrl.text);
-              },
             ),
           ),
         ),

@@ -880,7 +880,10 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
             ),
           ),
         ),
+        // Listens for keys only; the button inside is the stop.
         child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
           onKeyEvent: (node, event) {
             if (event is KeyDownEvent &&
                 event.logicalKey == LogicalKeyboardKey.arrowDown) {

@@ -773,6 +773,8 @@ class _ResultRowState extends State<_ResultRow> {
     final colors = widget.colors;
     return FocusableActionDetector(
       focusNode: _focus,
+      // The row's own node says it; here it would be a second, silent stop.
+      includeFocusSemantics: false,
       mouseCursor: SystemMouseCursors.click,
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -793,6 +795,9 @@ class _ResultRowState extends State<_ResultRow> {
       child: Semantics(
         container: true,
         button: true,
+        focusable: true,
+        focused: _focus.hasFocus,
+        onFocus: _focus.requestFocus,
         selected: widget.active,
         label: [item.title, ?item.description].join(', '),
         onTap: widget.onTap,
