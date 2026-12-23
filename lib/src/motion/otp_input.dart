@@ -506,9 +506,15 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
         .floor()
         .clamp(0, widget.length - 1);
     // Clamp to the first empty slot so a click can't jump ahead of progress.
+    _enter(slot);
+  }
+
+  /// Focuses the field with the caret on [slot], or on the first empty one,
+  /// which is where a screen reader's tap goes.
+  void _enter([int? slot]) {
     final firstEmpty = _slots.indexWhere((c) => c.isEmpty);
     final cap = firstEmpty == -1 ? widget.length - 1 : firstEmpty;
-    setState(() => _active = slot < cap ? slot : cap);
+    setState(() => _active = slot != null && slot < cap ? slot : cap);
     _focusNode.requestFocus();
   }
 
@@ -623,11 +629,17 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
       container: true,
       textField: true,
       label: widget.semanticLabel ?? t('label'),
-      value: _joined,
+      // A masked code is not read out.
+      value: widget.mask ? '•' * _joined.length : _joined,
+      obscured: widget.mask,
       enabled: !widget.disabled,
+      focusable: !widget.disabled,
+      focused: widget.disabled ? null : _focused,
+      onTap: widget.disabled ? null : _enter,
       child: Focus(
         onKeyEvent: _onKey,
         skipTraversal: true,
+        includeSemantics: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -647,7 +659,13 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
             Stack(
               clipBehavior: Clip.none,
               children: [
-                ExcludeSemantics(child: grid),
+                // The whole row shrinks where it is wider than its parent.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  clipBehavior: Clip.none,
+                  child: ExcludeSemantics(child: grid),
+                ),
                 // The spoken status. Positioned, so it takes no room.
                 Positioned(
                   left: 0,

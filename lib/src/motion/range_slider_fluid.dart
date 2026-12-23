@@ -349,7 +349,7 @@ class _BeuiFluidSliderState extends State<BeuiFluidSlider>
       child: Semantics(
         container: true,
         enabled: enabled,
-        label: widget.label,
+        label: widget.label ?? widget.labelText,
         slider: true,
         value: sliderValueText(widget.formatValueText, _format),
         increasedValue: sliderStepUpText(widget.formatValueText ?? _format),
@@ -375,7 +375,8 @@ class _BeuiFluidSliderState extends State<BeuiFluidSlider>
                 motion: motionFor(context, beuiSpringPress, isMovement: true),
                 builder: (context, scale, child) =>
                     Transform.scale(scale: scale, child: child),
-                child: slider,
+                // The drawn label and value are the slider's own.
+                child: ExcludeSemantics(child: slider),
               ),
             ),
           ),

@@ -436,6 +436,8 @@ class _LabelFade extends StatelessWidget {
     curve: beuiEaseOut,
     builder: (context, p, child) => Opacity(
       opacity: 1 - p,
+      // The label is the button's name, seen or not.
+      alwaysIncludeSemantics: true,
       child: Transform.translate(
         offset: Offset(reduce ? 0 : 6 * p, 0),
         child: child,
@@ -732,129 +734,127 @@ class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
                 borderRadius: BorderRadius.circular(32),
                 offset: 2,
                 color: colors.primary,
-                child: SizedBox(
-                  // `h-16`, taller where large text needs it.
-                  height: math.max(
-                    64,
-                    MediaQuery.textScalerOf(context).scale(16) * 1.5 + 16,
+                // `h-16`, taller where large text needs it.
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 288,
+                    minHeight: 64,
                   ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 288),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: bg,
-                        // rounded-[9999px] on a 64px box: a full pill.
-                        borderRadius: BorderRadius.circular(32),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(32),
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            // Liquid fill. `Positioned.fill` keeps this layer
-                            // out of the Stack's sizing, so the button hugs its
-                            // label (source `min-w-72`) instead of stretching.
-                            Positioned.fill(
-                              child: AnimatedBuilder(
-                                animation: _fill,
-                                builder: (context, _) {
-                                  if (reduce) {
-                                    // Source fades the fill in over the hold.
-                                    return Opacity(
-                                      opacity: _fill.value,
-                                      child: ColoredBox(color: fill),
-                                    );
-                                  }
-                                  final isH =
-                                      widget.direction ==
-                                      BeuiHoldActionDirection.horizontal;
-                                  final t = _fill.value;
-                                  return FractionalTranslation(
-                                    translation: isH
-                                        ? Offset(t - 1, 0)
-                                        : Offset(0, 1.15 * (1 - t)),
-                                    child: LayoutBuilder(
-                                      builder: (context, box) => Stack(
-                                        // The wave deliberately overhangs the
-                                        // fill (source `-top-5` / `-right-5`);
-                                        // the button's ClipRRect trims it.
-                                        clipBehavior: Clip.none,
-                                        fit: StackFit.expand,
-                                        children: [
-                                          ColoredBox(color: fill),
-                                          if (isH)
-                                            // `absolute -right-5 top-0 h-[200%] w-6`
-                                            Positioned(
-                                              top: 0,
-                                              right: -20,
-                                              width: 24,
-                                              height: box.maxHeight * 2,
-                                              child: _HoldWave(
-                                                horizontal: true,
-                                                color: fill,
-                                                active: active,
-                                              ),
-                                            )
-                                          else
-                                            // `absolute -top-5 left-0 h-6 w-[200%]`
-                                            Positioned(
-                                              top: -20,
-                                              left: 0,
-                                              width: box.maxWidth * 2,
-                                              height: 24,
-                                              child: _HoldWave(
-                                                horizontal: false,
-                                                color: fill,
-                                                active: active,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: bg,
+                      // rounded-[9999px] on a 64px box: a full pill.
+                      borderRadius: BorderRadius.circular(32),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(32),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // Liquid fill. `Positioned.fill` keeps this layer
+                          // out of the Stack's sizing, so the button hugs its
+                          // label (source `min-w-72`) instead of stretching.
+                          Positioned.fill(
+                            child: AnimatedBuilder(
+                              animation: _fill,
+                              builder: (context, _) {
+                                if (reduce) {
+                                  // Source fades the fill in over the hold.
+                                  return Opacity(
+                                    opacity: _fill.value,
+                                    child: ColoredBox(color: fill),
                                   );
-                                },
+                                }
+                                final isH =
+                                    widget.direction ==
+                                    BeuiHoldActionDirection.horizontal;
+                                final t = _fill.value;
+                                return FractionalTranslation(
+                                  translation: isH
+                                      ? Offset(t - 1, 0)
+                                      : Offset(0, 1.15 * (1 - t)),
+                                  child: LayoutBuilder(
+                                    builder: (context, box) => Stack(
+                                      // The wave deliberately overhangs the
+                                      // fill (source `-top-5` / `-right-5`);
+                                      // the button's ClipRRect trims it.
+                                      clipBehavior: Clip.none,
+                                      fit: StackFit.expand,
+                                      children: [
+                                        ColoredBox(color: fill),
+                                        if (isH)
+                                          // `absolute -right-5 top-0 h-[200%] w-6`
+                                          Positioned(
+                                            top: 0,
+                                            right: -20,
+                                            width: 24,
+                                            height: box.maxHeight * 2,
+                                            child: _HoldWave(
+                                              horizontal: true,
+                                              color: fill,
+                                              active: active,
+                                            ),
+                                          )
+                                        else
+                                          // `absolute -top-5 left-0 h-6 w-[200%]`
+                                          Positioned(
+                                            top: -20,
+                                            left: 0,
+                                            width: box.maxWidth * 2,
+                                            height: 24,
+                                            child: _HoldWave(
+                                              horizontal: false,
+                                              color: fill,
+                                              active: active,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          // Labels: `px-8` gutter, `text-base font-medium`.
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 32,
+                              vertical: 8,
+                            ),
+                            child: DefaultTextStyle.merge(
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: -0.16,
+                                color: fg,
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  _CrossFadeLabel(
+                                    visible: !active,
+                                    reduce: reduce,
+                                    child: child,
+                                  ),
+                                  _CrossFadeLabel(
+                                    visible: _holding && !_completed,
+                                    reduce: reduce,
+                                    child:
+                                        widget.holdingLabel ??
+                                        Text(t('holding')),
+                                  ),
+                                  _CrossFadeLabel(
+                                    visible: _completed,
+                                    reduce: reduce,
+                                    child:
+                                        widget.completeLabel ??
+                                        Text(t('complete')),
+                                  ),
+                                ],
                               ),
                             ),
-                            // Labels: `px-8` gutter, `text-base font-medium`.
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 32,
-                              ),
-                              child: DefaultTextStyle.merge(
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: -0.16,
-                                  color: fg,
-                                ),
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    _CrossFadeLabel(
-                                      visible: !active,
-                                      reduce: reduce,
-                                      child: child,
-                                    ),
-                                    _CrossFadeLabel(
-                                      visible: _holding && !_completed,
-                                      reduce: reduce,
-                                      child:
-                                          widget.holdingLabel ??
-                                          Text(t('holding')),
-                                    ),
-                                    _CrossFadeLabel(
-                                      visible: _completed,
-                                      reduce: reduce,
-                                      child:
-                                          widget.completeLabel ??
-                                          Text(t('complete')),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

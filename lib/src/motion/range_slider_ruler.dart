@@ -557,9 +557,12 @@ class _BeuiRulerSliderState extends State<BeuiRulerSlider>
                     // overflow).
                     ClipRRect(
                       borderRadius: BorderRadius.circular(_focusRadius),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [readoutRow, scale],
+                      // The slider says its value; the marks would all join it.
+                      child: ExcludeSemantics(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [readoutRow, scale],
+                        ),
                       ),
                     ),
                     if (_focus.hasFocus && focusFromKeyboard)

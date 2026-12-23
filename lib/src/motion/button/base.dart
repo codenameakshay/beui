@@ -197,12 +197,17 @@ class _BeuiButtonState extends State<BeuiButton> {
       ),
     );
 
-    // Size is static (SizedBox); only the surface colour transitions. Animating
+    // Size is static; only the surface colour transitions. Animating
     // width/height on AnimatedContainer would assert when the size prop changes
     // (lerp between a finite and an unbounded constraint).
-    Widget box = SizedBox(
-      height: spec.height,
-      width: widget.width ?? (isIcon ? spec.height : null),
+    final width = widget.width ?? (isIcon ? spec.height : null);
+    Widget box = ConstrainedBox(
+      // The height is a minimum: large text makes the button taller.
+      constraints: BoxConstraints(
+        minHeight: spec.height,
+        minWidth: width ?? 0,
+        maxWidth: width ?? double.infinity,
+      ),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         curve: Curves.ease,
@@ -219,7 +224,7 @@ class _BeuiButtonState extends State<BeuiButton> {
         // widthFactor: 1 hugs the content width (no `alignment` — that would
         // make the button greedily fill its parent's width); the content is
         // still centred vertically within the fixed height.
-        child: Center(widthFactor: 1, child: content),
+        child: Center(widthFactor: 1, heightFactor: 1, child: content),
       ),
     );
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -266,7 +267,8 @@ class _BeuiPaginationState extends State<BeuiPagination> {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final compact = MediaQuery.sizeOf(context).width < 640;
-    final size = compact ? 32.0 : 36.0;
+    // Wider cells for large text, whose numbers would not fit.
+    final size = _cellSize(context, compact: compact);
     final current = _current;
     final entries = beuiPaginationRange(
       current,
@@ -372,30 +374,41 @@ class _BeuiPaginationState extends State<BeuiPagination> {
       label: widget.semanticLabel ?? t('label'),
       child: DecoratedBox(
         decoration: widget.style ?? const BoxDecoration(),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            previous,
-            SizedBox(width: compact ? 2 : 4),
-            _PaginationWindow(
-              key: const ValueKey('pagination-window'),
-              entries: entries,
-              current: current,
-              jump: widget.jump,
-              compact: compact,
-              reduce: reduce,
-              colors: colors,
-              strings: t,
-              makeButton: button,
-            ),
-            SizedBox(width: compact ? 2 : 4),
-            next,
-          ],
+        // Shrinks as a whole where a phone has no room for every page.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              previous,
+              SizedBox(width: compact ? 2 : 4),
+              _PaginationWindow(
+                key: const ValueKey('pagination-window'),
+                entries: entries,
+                current: current,
+                jump: widget.jump,
+                compact: compact,
+                reduce: reduce,
+                colors: colors,
+                strings: t,
+                makeButton: button,
+              ),
+              SizedBox(width: compact ? 2 : 4),
+              next,
+            ],
+          ),
         ),
       ),
     );
   }
 }
+
+/// A page button's side: 32px on a phone, 36px above, and more once the text
+/// scale would push two digits past it.
+double _cellSize(BuildContext context, {required bool compact}) => math.max(
+  compact ? 32.0 : 36.0,
+  MediaQuery.textScalerOf(context).scale(14) * 1.8,
+);
 
 /// A button with native focus traversal and keyboard activation.
 class _PaginationControl extends StatefulWidget {
@@ -713,7 +726,8 @@ class _PaginationWindowState extends State<_PaginationWindow> {
       final oldPosition = oldPositions[item];
       if (oldPosition != null) {
         final newExtent =
-            (widget.compact ? 32.0 : 36.0) + (widget.compact ? 2.0 : 4.0);
+            _cellSize(context, compact: widget.compact) +
+            (widget.compact ? 2.0 : 4.0);
         final targetPosition = _targetLeft(
           index,
           extent: newExtent,
@@ -839,7 +853,7 @@ class _PaginationWindowState extends State<_PaginationWindow> {
       (entry) => entry is BeuiPaginationPage && entry.page == widget.current,
     );
     if (index < 0) return;
-    final size = widget.compact ? 32.0 : 36.0;
+    final size = _cellSize(context, compact: widget.compact);
     final extent = size + (widget.compact ? 2.0 : 4.0);
     final next = Rect.fromLTWH(
       _targetLeft(index, extent: extent, entryCount: widget.entries.length),

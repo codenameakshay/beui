@@ -224,12 +224,25 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
       } else {
         _position.animateTo(target.toDouble());
       }
+      return;
     }
-    if (oldWidget.options != widget.options &&
-        _selectedIndex >= widget.options.length) {
-      _selectedIndex = _indexFor(widget.value ?? widget.defaultValue);
-      _position.value = _selectedIndex.toDouble();
-    }
+    if (oldWidget.options == widget.options) return;
+    // Options may move or go: the choice follows its value, or takes the
+    // nearest place that is left.
+    final held =
+        widget.value ??
+        oldWidget.options.elementAtOrNull(_selectedIndex)?.value;
+    final index = widget.options.indexWhere((option) => option.value == held);
+    final next = index >= 0
+        ? index
+        : math.max(0, math.min(_selectedIndex, widget.options.length - 1));
+    if (next == _selectedIndex) return;
+    _interaction++;
+    _tracking = false;
+    _selectedIndex = next;
+    _lastPublished = next;
+    if (widget.value == null) _internalIndex = next;
+    _position.value = next.toDouble();
   }
 
   @override
@@ -564,9 +577,13 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
       label: widget.semanticLabel ?? t('label'),
       hint: t(_horizontal ? 'instructionsHorizontal' : 'instructionsVertical'),
       enabled: !widget.disabled,
+      focusable: !widget.disabled,
+      focused: widget.disabled ? null : _focused,
       child: Focus(
         focusNode: _focusNode,
         canRequestFocus: !widget.disabled,
+        // The picker around it is the named stop.
+        includeSemantics: false,
         onKeyEvent: (node, event) {
           final old = _selectedIndex;
           _onKey(event);
@@ -683,7 +700,6 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                                         enabled:
                                             !widget.disabled &&
                                             !option.disabled,
-                                        label: option.label,
                                         child: GestureDetector(
                                           behavior: HitTestBehavior.opaque,
                                           onTap:
@@ -774,26 +790,28 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                             left: _horizontal ? 0 : x,
                             right: _horizontal ? 0 : null,
                             top: verticalCenter - lineHeight / 2,
-                            child: IgnorePointer(
-                              child: Opacity(
-                                opacity: text == null ? 0 : 0.85,
-                                // A label as wide as the picker pushes the brackets
-                                // past its edge, where they are clipped.
-                                child: OverflowBox(
-                                  fit: OverflowBoxFit.deferToChild,
-                                  maxWidth: double.infinity,
-                                  alignment: _horizontal
-                                      ? Alignment.center
-                                      : Alignment.centerLeft,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      bracket('['),
-                                      SizedBox(width: gap),
-                                      SizedBox(width: animatedTextWidth),
-                                      SizedBox(width: gap),
-                                      bracket(']'),
-                                    ],
+                            child: ExcludeSemantics(
+                              child: IgnorePointer(
+                                child: Opacity(
+                                  opacity: text == null ? 0 : 0.85,
+                                  // A label as wide as the picker pushes the brackets
+                                  // past its edge, where they are clipped.
+                                  child: OverflowBox(
+                                    fit: OverflowBoxFit.deferToChild,
+                                    maxWidth: double.infinity,
+                                    alignment: _horizontal
+                                        ? Alignment.center
+                                        : Alignment.centerLeft,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        bracket('['),
+                                        SizedBox(width: gap),
+                                        SizedBox(width: animatedTextWidth),
+                                        SizedBox(width: gap),
+                                        bracket(']'),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),

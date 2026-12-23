@@ -348,45 +348,52 @@ class BeuiAdaptiveStepperValue extends StatelessWidget {
             ExcludeSemantics(
               child: valueBuilder == null
                   ? Center(
-                      child: AnimatedSwitcher(
-                        duration: Duration(milliseconds: reduce ? 0 : 180),
-                        reverseDuration: Duration(
-                          milliseconds: reduce ? 0 : 120,
-                        ),
-                        switchInCurve: beuiEaseOut,
-                        switchOutCurve: beuiEaseOut,
-                        transitionBuilder: (child, animation) {
-                          final distance = reduce
-                              ? 0.0
-                              : scope.direction * 0.32;
-                          final exiting =
-                              animation.status == AnimationStatus.reverse;
-                          return FadeTransition(
-                            opacity: animation,
-                            child: SlideTransition(
-                              position: Tween<Offset>(
-                                begin: exiting
-                                    ? Offset.zero
-                                    : Offset(0, distance),
-                                end: exiting
-                                    ? Offset(0, -distance)
-                                    : Offset.zero,
-                              ).animate(animation),
-                              child: child,
+                      // The buttons fix the height, so very large text shrinks to
+                      // it rather than losing its top and bottom.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: AnimatedSwitcher(
+                          duration: Duration(milliseconds: reduce ? 0 : 180),
+                          reverseDuration: Duration(
+                            milliseconds: reduce ? 0 : 120,
+                          ),
+                          switchInCurve: beuiEaseOut,
+                          switchOutCurve: beuiEaseOut,
+                          transitionBuilder: (child, animation) {
+                            final distance = reduce
+                                ? 0.0
+                                : scope.direction * 0.32;
+                            final exiting =
+                                animation.status == AnimationStatus.reverse;
+                            return FadeTransition(
+                              opacity: animation,
+                              child: SlideTransition(
+                                position: Tween<Offset>(
+                                  begin: exiting
+                                      ? Offset.zero
+                                      : Offset(0, distance),
+                                  end: exiting
+                                      ? Offset(0, -distance)
+                                      : Offset.zero,
+                                ).animate(animation),
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Text(
+                            scope.displayValue,
+                            key: ValueKey<String>(scope.displayValue),
+                            maxLines: 1,
+                            overflow: TextOverflow.fade,
+                            softWrap: false,
+                            style: TextStyle(
+                              color: colors.foreground,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w500,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
-                          );
-                        },
-                        child: Text(
-                          scope.displayValue,
-                          key: ValueKey<String>(scope.displayValue),
-                          maxLines: 1,
-                          overflow: TextOverflow.fade,
-                          softWrap: false,
-                          style: TextStyle(
-                            color: colors.foreground,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w500,
-                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
