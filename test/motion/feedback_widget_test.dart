@@ -151,7 +151,7 @@ void main() {
 
         await tester.tap(_trigger());
         await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
         expect(
           tester
               .widget<BeuiStatefulButton>(find.byType(BeuiStatefulButton))
@@ -414,7 +414,7 @@ void main() {
 
         await tester.tap(_trigger());
         await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
         await tester.enterText(find.byType(TextField), 'Broken');
         await tester.pump();
 
