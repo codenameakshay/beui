@@ -3,14 +3,15 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../locale/beui_locale.dart';
+import '../../overlay/beui_overlay.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '../_format.dart';
+import '../_press_target.dart';
 import '../_spinner.dart';
 import '../tooltip.dart';
 import '_swap_text.dart';
@@ -123,6 +124,12 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
   BeuiTokenSide? _picking;
   bool _showDest = false;
   final TextEditingController _dest = TextEditingController();
+  final FocusNode _destFocus = FocusNode();
+
+  /// The two token buttons: the picker gives focus back to the one it came from.
+  final Map<BeuiTokenSide, FocusNode> _tokenFocus = {
+    for (final side in BeuiTokenSide.values) side: FocusNode(),
+  };
 
   BeuiToken _token(String id) => widget.tokens.firstWhere((t) => t.id == id);
   BeuiChain _chain(String id) => widget.chains.firstWhere((c) => c.id == id);
@@ -130,28 +137,35 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
   double get _numericAmount => double.tryParse(_amount.text) ?? 0;
 
   @override
-  void initState() {
-    super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
-  }
-
-  @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
     _quoteTimer?.cancel();
     _amount.dispose();
     _dest.dispose();
+    _destFocus.dispose();
+    for (final node in _tokenFocus.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
-  bool _onKey(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape &&
-        _picking != null) {
-      setState(() => _picking = null);
-      return true;
-    }
-    return false;
+  void _closePicker() {
+    final side = _picking;
+    if (side == null) return;
+    setState(() => _picking = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _tokenFocus[side]!.requestFocus();
+    });
+  }
+
+  void _toggleDest() {
+    setState(() {
+      if (_showDest) _dest.clear();
+      _showDest = !_showDest;
+    });
+    if (!_showDest) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _showDest) _destFocus.requestFocus();
+    });
   }
 
   /// 450ms shimmer while the demo "quote" refreshes (source effect).
@@ -185,8 +199,8 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
         if (id == _fromId) _fromId = _toId;
         _toId = id;
       }
-      _picking = null;
     });
+    _closePicker();
     _requote();
   }
 
@@ -236,19 +250,21 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
                 ),
               ),
               const Spacer(),
-              Semantics(
-                button: true,
+              BeuiPressTarget(
                 label: tr('settings'),
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: Icon(
-                      LucideIcons.settings,
-                      size: 16,
-                      color: colors.mutedForeground,
-                    ),
+                pressScale: 0.97,
+                ringRadius: 16,
+                onActivate: (_) {},
+                builder: (context, state) => _HoverCircle(
+                  hovered: state.hovered,
+                  size: 32,
+                  colors: colors,
+                  child: Icon(
+                    LucideIcons.settings,
+                    size: 16,
+                    color: state.hovered
+                        ? colors.foreground
+                        : colors.mutedForeground,
                   ),
                 ),
               ),
@@ -282,6 +298,7 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
                           setState(() {});
                           _requote();
                         },
+                        pickerFocus: _tokenFocus[BeuiTokenSide.from]!,
                         onOpenPicker: () =>
                             setState(() => _picking = BeuiTokenSide.from),
                       ),
@@ -293,6 +310,7 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
                         quoting: _quoting,
                         reduce: reduce,
                         colors: colors,
+                        pickerFocus: _tokenFocus[BeuiTokenSide.to]!,
                         onOpenPicker: () =>
                             setState(() => _picking = BeuiTokenSide.to),
                       ),
@@ -323,10 +341,8 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
                 controller: _dest,
                 reduce: reduce,
                 colors: colors,
-                onToggle: () => setState(() {
-                  if (_showDest) _dest.clear();
-                  _showDest = !_showDest;
-                }),
+                focusNode: _destFocus,
+                onToggle: _toggleDest,
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 18), // gap-1.5 + mt-3
@@ -359,19 +375,35 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
             ),
             borderRadius: BorderRadius.circular(24), // rounded-3xl
           ),
-          child: Stack(
-            children: [
-              body,
-              BeuiTokenPicker(
-                open: _picking != null,
-                side: _picking,
-                chains: widget.chains,
-                tokens: widget.tokens,
-                selectedId: _picking == BeuiTokenSide.from ? _fromId : _toId,
-                onPick: _pickToken,
-                onClose: () => setState(() => _picking = null),
-              ),
-            ],
+          // Escape goes through the overlay's shared stack, so inside a dialog
+          // it closes the sheet and not the dialog.
+          child: BeuiOverlay(
+            open: _picking != null,
+            barrier: false,
+            trapFocus: false,
+            onDismiss: _closePicker,
+            overlayBuilder: (_, _, _) => const SizedBox.shrink(),
+            child: Stack(
+              children: [
+                // A modal sheet: nothing behind it takes focus or is read out.
+                ExcludeFocus(
+                  excluding: _picking != null,
+                  child: ExcludeSemantics(
+                    excluding: _picking != null,
+                    child: body,
+                  ),
+                ),
+                BeuiTokenPicker(
+                  open: _picking != null,
+                  side: _picking,
+                  chains: widget.chains,
+                  tokens: widget.tokens,
+                  selectedId: _picking == BeuiTokenSide.from ? _fromId : _toId,
+                  onPick: _pickToken,
+                  onClose: _closePicker,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -388,6 +420,7 @@ class _Field extends StatelessWidget {
     required this.reduce,
     required this.colors,
     required this.onOpenPicker,
+    required this.pickerFocus,
     this.amountController,
     this.amountText,
     this.onAmountChanged,
@@ -403,6 +436,7 @@ class _Field extends StatelessWidget {
   final BeuiColors colors;
   final ValueChanged<String>? onAmountChanged;
   final VoidCallback onOpenPicker;
+  final FocusNode pickerFocus;
 
   bool get _editable => amountController != null;
 
@@ -410,10 +444,13 @@ class _Field extends StatelessWidget {
   Widget build(BuildContext context) {
     final amount = _editable ? amountController!.text : (amountText ?? '');
     final usdValue = (double.tryParse(amount) ?? 0) * (token.usd ?? 0);
+    final t = BeuiSwapText.of(context);
+    final name = t(side == BeuiTokenSide.from ? 'youPay' : 'youGet');
     final amountStyle = TextStyle(
-      fontSize: 24, // text-2xl
-      fontWeight: FontWeight.w600,
-      letterSpacing: -0.4,
+      fontSize: 24, // text-2xl font-medium tracking-tight
+      height: 32 / 24,
+      fontWeight: FontWeight.w500,
+      letterSpacing: -0.6,
       fontFeatures: const [FontFeature.tabularFigures()],
       color: colors.foreground,
     );
@@ -432,16 +469,16 @@ class _Field extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            (side == BeuiTokenSide.from
-                    ? BeuiSwapText.of(context)('youPay')
-                    : BeuiSwapText.of(context)('youGet'))
-                .toUpperCase(),
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 0.8, // tracking-wider
-              color: colors.mutedForeground,
+          // The amount carries this name.
+          ExcludeSemantics(
+            child: Text(
+              name.toUpperCase(),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0.55, // tracking-wider
+                color: colors.mutedForeground,
+              ),
             ),
           ),
           const SizedBox(height: 8), // mb-2
@@ -454,56 +491,85 @@ class _Field extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (_editable)
-                      TextField(
-                        controller: amountController,
-                        onChanged: (v) {
-                          final sanitized = _sanitizeAmount(v);
-                          if (sanitized != v) {
-                            amountController!.value = TextEditingValue(
-                              text: sanitized,
-                              selection: TextSelection.collapsed(
-                                offset: sanitized.length,
+                      Semantics(
+                        label: name,
+                        child: TextField(
+                          controller: amountController,
+                          onChanged: (v) {
+                            final sanitized = _sanitizeAmount(v);
+                            if (sanitized != v) {
+                              amountController!.value = TextEditingValue(
+                                text: sanitized,
+                                selection: TextSelection.collapsed(
+                                  offset: sanitized.length,
+                                ),
+                              );
+                            }
+                            onAmountChanged?.call(sanitized);
+                          },
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          style: amountStyle,
+                          cursorColor: colors.foreground,
+                          decoration: InputDecoration(
+                            isCollapsed: true,
+                            border: InputBorder.none,
+                            hintText: '0',
+                            hintStyle: amountStyle.copyWith(
+                              color: colors.mutedForeground.withValues(
+                                alpha: 0.6,
                               ),
-                            );
-                          }
-                          onAmountChanged?.call(sanitized);
-                        },
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        style: amountStyle,
-                        cursorColor: colors.foreground,
-                        decoration: InputDecoration(
-                          isCollapsed: true,
-                          border: InputBorder.none,
-                          hintText: '0',
-                          hintStyle: amountStyle.copyWith(
-                            color: colors.mutedForeground.withValues(
-                              alpha: 0.6,
                             ),
                           ),
                         ),
                       )
                     else
-                      SizedBox(
-                        height: 36, // h-9
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 36), // h-9
                         child: Row(
                           spacing: 8,
                           children: [
                             // Quote shimmer: dim + 2px blur while refreshing.
-                            _QuoteShimmer(
-                              quoting: quoting,
-                              reduce: reduce,
-                              child: Text(
-                                amount.isEmpty ? '0' : amount,
-                                style: amountStyle,
+                            Flexible(
+                              child: _QuoteShimmer(
+                                quoting: quoting,
+                                reduce: reduce,
+                                child: Semantics(
+                                  label: name,
+                                  child: Text(
+                                    amount.isEmpty ? '0' : amount,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: amountStyle,
+                                  ),
+                                ),
                               ),
                             ),
-                            if (quoting)
-                              BeuiSpinner(
-                                size: 16,
-                                color: colors.mutedForeground,
-                              ),
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 140),
+                              switchInCurve: beuiEaseOut,
+                              switchOutCurve: beuiEaseOut,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: reduce
+                                        ? child
+                                        : ScaleTransition(
+                                            scale: Tween<double>(
+                                              begin: 0.85,
+                                              end: 1,
+                                            ).animate(animation),
+                                            child: child,
+                                          ),
+                                  ),
+                              child: quoting
+                                  ? BeuiSpinner(
+                                      size: 16,
+                                      color: colors.mutedForeground,
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
                           ],
                         ),
                       ),
@@ -523,6 +589,7 @@ class _Field extends StatelessWidget {
                 token: token,
                 chain: chain,
                 colors: colors,
+                focusNode: pickerFocus,
                 onPressed: onOpenPicker,
               ),
             ],
@@ -532,43 +599,48 @@ class _Field extends StatelessWidget {
             children: [
               Icon(LucideIcons.wallet, size: 12, color: colors.mutedForeground),
               const SizedBox(width: 4),
-              Text(
-                '${token.balance != null ? formatAmount(token.balance!) : '0.00'}'
-                ' · ${chain.name}',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: colors.mutedForeground,
+              Expanded(
+                child: Text(
+                  '${(token.balance ?? 0) > 0 ? formatAmount(token.balance!) : '0.00'}'
+                  ' · ${chain.name}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: colors.mutedForeground,
+                  ),
                 ),
               ),
-              const Spacer(),
               if (side == BeuiTokenSide.from && (token.balance ?? 0) > 0)
-                Semantics(
-                  button: true,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: () {
-                        // Source sets `String(token.balance)` — the raw,
-                        // ungrouped number so it re-parses. formatAmount()
-                        // thousands-groups (e.g. "4,521") which breaks
-                        // double.tryParse → the amount would read 0; run the
-                        // raw value through the same _sanitizeAmount path the
-                        // manual input uses.
-                        final text = _sanitizeAmount(
-                          _rawAmount(token.balance!),
-                        );
-                        amountController?.text = text;
-                        onAmountChanged?.call(text);
-                      },
-                      child: Text(
-                        BeuiSwapText.of(context)('max').toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.8,
-                          color: colors.mutedForeground,
-                        ),
+                BeuiPressTarget(
+                  label: t('max'),
+                  ringRadius: 999,
+                  onActivate: (_) {
+                    // Source sets `String(token.balance)`: the raw number, as
+                    // a grouped "4,521" would not parse again.
+                    final text = _sanitizeAmount(_rawAmount(token.balance!));
+                    amountController?.text = text;
+                    onAmountChanged?.call(text);
+                  },
+                  builder: (context, state) => Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: state.hovered
+                          ? colors.muted.withValues(alpha: colors.muted.a * 0.6)
+                          : null,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      t('max').toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.55,
+                        color: state.hovered
+                            ? colors.foreground
+                            : colors.mutedForeground,
                       ),
                     ),
                   ),
@@ -596,23 +668,53 @@ class _QuoteShimmer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget body = AnimatedOpacity(
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: quoting ? 1 : 0),
       duration: const Duration(milliseconds: 180),
       curve: beuiEaseOut,
-      opacity: quoting ? 0.55 : 1,
       child: child,
+      builder: (context, v, child) {
+        final sigma = reduce ? 0.0 : beuiBlurSigma(2) * v;
+        return Opacity(
+          opacity: 1 - 0.45 * v,
+          child: ImageFiltered(
+            enabled: sigma > 0.05,
+            imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            child: child,
+          ),
+        );
+      },
     );
-    if (quoting && !reduce) {
-      body = ImageFiltered(
-        imageFilter: ImageFilter.blur(
-          sigmaX: beuiBlurSigma(2),
-          sigmaY: beuiBlurSigma(2),
-        ),
-        child: body,
-      );
-    }
-    return body;
   }
+}
+
+/// A round button face with the header's hover tint (`hover:bg-muted/60`).
+class _HoverCircle extends StatelessWidget {
+  const _HoverCircle({
+    required this.hovered,
+    required this.size,
+    required this.colors,
+    required this.child,
+  });
+
+  final bool hovered;
+  final double size;
+  final BeuiColors colors;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: hovered
+          ? colors.muted.withValues(alpha: colors.muted.a * 0.6)
+          : null,
+    ),
+    child: child,
+  );
 }
 
 class _TokenButton extends StatelessWidget {
@@ -620,60 +722,58 @@ class _TokenButton extends StatelessWidget {
     required this.token,
     required this.chain,
     required this.colors,
+    required this.focusNode,
     required this.onPressed,
   });
 
   final BeuiToken token;
   final BeuiChain chain;
   final BeuiColors colors;
+  final FocusNode focusNode;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Select token',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: Container(
-            height: 40, // h-10
-            padding: const EdgeInsets.only(left: 4, right: 10),
-            decoration: BoxDecoration(
-              color: colors.card,
-              border: Border.all(color: colors.border),
-              borderRadius: BorderRadius.circular(999),
+    return BeuiPressTarget(
+      label: token.symbol,
+      pressScale: 0.97,
+      ringRadius: 20,
+      focusNode: focusNode,
+      onActivate: (_) => onPressed(),
+      builder: (context, _) => Container(
+        constraints: const BoxConstraints(minHeight: 40), // h-10
+        padding: const EdgeInsets.only(left: 4, right: 10),
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border.all(color: colors.border),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8, // gap-2
+          children: [
+            SwapTokenDot(token: token, chain: chain, colors: colors),
+            Text(
+              token.symbol,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: colors.foreground,
+              ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8, // gap-2
-              children: [
-                SwapTokenDot(token: token, chain: chain, colors: colors),
-                Text(
-                  token.symbol,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: colors.foreground,
-                  ),
-                ),
-                Icon(
-                  LucideIcons.chevron_down,
-                  size: 14,
-                  color: colors.mutedForeground,
-                ),
-              ],
+            Icon(
+              LucideIcons.chevron_down,
+              size: 14,
+              color: colors.mutedForeground,
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _FlipButton extends StatefulWidget {
+class _FlipButton extends StatelessWidget {
   const _FlipButton({
     required this.rotation,
     required this.reduce,
@@ -687,72 +787,40 @@ class _FlipButton extends StatefulWidget {
   final VoidCallback onPressed;
 
   @override
-  State<_FlipButton> createState() => _FlipButtonState();
-}
-
-class _FlipButtonState extends State<_FlipButton> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = widget.colors;
-    Widget body = Container(
-      width: 36, // h-9 w-9
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(
-          colors.primary.withValues(alpha: 0.1),
-          colors.card,
-        ),
-        border: Border.all(color: colors.card, width: 3), // border-[3px] card
-        shape: BoxShape.circle,
-      ),
-      child: Icon(
-        LucideIcons.arrow_down_up,
-        size: 14,
-        color: colors.foreground,
-      ),
-    );
-
-    // Accumulating 180° spins on a 380/26/0.6 spring; tap dips to 0.9.
-    final flipMotion = motionFor(context, _flipSpring, isMovement: true);
-    body = SingleMotionBuilder(
-      value: widget.reduce ? 0.0 : widget.rotation,
-      motion: flipMotion,
-      // Inactive under reduced motion so the controller snaps straight to 0
-      // instead of NoMotion's freeze-in-place.
-      active: flipMotion is! NoMotion,
-      builder: (context, deg, child) =>
-          Transform.rotate(angle: deg * math.pi / 180, child: child),
-      child: body,
-    );
-    // Source's `whileTap` shares the flip's own transition (380/26/0.6), not a
-    // separate press spring.
-    body = SingleMotionBuilder(
-      value: _pressed && !widget.reduce ? 0.9 : 1.0,
-      motion: _flipSpring,
-      builder: (context, scale, child) =>
-          Transform.scale(scale: scale, child: child),
-      child: body,
-    );
-
     final reverse = BeuiSwapText.of(context)('reverse');
-    return Semantics(
-      button: true,
-      label: reverse,
-      child: BeuiTooltip(
-        content: Text(reverse),
-        side: BeuiTooltipSide.right,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (_) => setState(() => _pressed = true),
-            onTapUp: (_) => setState(() => _pressed = false),
-            onTapCancel: () => setState(() => _pressed = false),
-            onTap: widget.onPressed,
-            child: body,
+    final flipMotion = motionFor(context, _flipSpring, isMovement: true);
+    return BeuiTooltip(
+      content: Text(reverse),
+      side: BeuiTooltipSide.right,
+      child: BeuiPressTarget(
+        label: reverse,
+        pressScale: 0.9,
+        ringRadius: 18,
+        onActivate: (_) => onPressed(),
+        builder: (context, _) => SingleMotionBuilder(
+          value: reduce ? 0.0 : rotation,
+          motion: flipMotion,
+          // Inactive under reduced motion so the controller snaps straight to 0
+          // instead of NoMotion's freeze-in-place.
+          active: flipMotion is! NoMotion,
+          builder: (context, deg, child) =>
+              Transform.rotate(angle: deg * math.pi / 180, child: child),
+          child: Container(
+            width: 36, // h-9 w-9
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              // `bg-muted`, over the card so the seam does not show through.
+              color: Color.alphaBlend(colors.muted, colors.card),
+              border: Border.all(color: colors.card, width: 3),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              LucideIcons.arrow_down_up,
+              size: 14,
+              color: colors.foreground,
+            ),
           ),
         ),
       ),
@@ -795,9 +863,16 @@ class _QuoteRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Text(name, style: label),
-          const Spacer(),
-          trailing,
+          Expanded(child: Text(name, style: label)),
+          const SizedBox(width: 16),
+          Flexible(
+            flex: 2,
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              heightFactor: 1,
+              child: trailing,
+            ),
+          ),
         ],
       ),
     );
@@ -839,6 +914,7 @@ class _DestinationRow extends StatelessWidget {
     required this.controller,
     required this.reduce,
     required this.colors,
+    required this.focusNode,
     required this.onToggle,
     required this.onChanged,
   });
@@ -847,6 +923,7 @@ class _DestinationRow extends StatelessWidget {
   final TextEditingController controller;
   final bool reduce;
   final BeuiColors colors;
+  final FocusNode focusNode;
   final VoidCallback onToggle;
   final ValueChanged<String> onChanged;
 
@@ -856,6 +933,9 @@ class _DestinationRow extends StatelessWidget {
     final address = controller.text;
     final hasAddress = address.isNotEmpty;
     final valid = _isValidAddress(address);
+    final caption = show && hasAddress && valid
+        ? t('sendTo', {'address': beuiTruncateAddress(address)})
+        : t('sendToOther');
     final heightMotion = motionFor(
       context,
       const CurvedMotion(Duration(milliseconds: 220), beuiEaseOut),
@@ -874,54 +954,44 @@ class _DestinationRow extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Semantics(
-            button: true,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onToggle,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        LucideIcons.send,
-                        size: 14,
-                        color: colors.mutedForeground,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          show && hasAddress && valid
-                              ? t('sendTo', {
-                                  'address': beuiTruncateAddress(address),
-                                })
-                              : t('sendToOther'),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.mutedForeground,
-                          ),
-                        ),
-                      ),
-                      AnimatedRotation(
-                        turns: !reduce && show ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 200),
-                        curve: beuiEaseOut,
-                        child: Icon(
-                          LucideIcons.chevron_down,
-                          size: 14,
-                          color: colors.mutedForeground,
-                        ),
-                      ),
-                    ],
-                  ),
+          BeuiPressTarget(
+            label: caption,
+            expanded: show,
+            ringRadius: 15,
+            onActivate: (_) => onToggle(),
+            builder: (context, state) {
+              final ink = state.hovered
+                  ? colors.foreground
+                  : colors.mutedForeground;
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
                 ),
-              ),
-            ),
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.send, size: 14, color: ink),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        caption,
+                        style: TextStyle(fontSize: 12, color: ink),
+                      ),
+                    ),
+                    AnimatedRotation(
+                      turns: !reduce && show ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      curve: beuiEaseOut,
+                      child: Icon(
+                        LucideIcons.chevron_down,
+                        size: 14,
+                        color: ink,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           // Height auto expand, 220ms EASE_OUT (fade-only under reduce).
           SingleMotionBuilder(
@@ -956,7 +1026,7 @@ class _DestinationRow extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
               child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
+                  horizontal: 12, // px-3 py-2
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
@@ -974,6 +1044,9 @@ class _DestinationRow extends StatelessWidget {
                     Expanded(
                       child: TextField(
                         controller: controller,
+                        focusNode: focusNode,
+                        autocorrect: false,
+                        enableSuggestions: false,
                         onChanged: (v) => onChanged(v.trim()),
                         style: TextStyle(
                           fontSize: 12,
@@ -995,28 +1068,49 @@ class _DestinationRow extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (hasAddress)
-                      valid
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 140),
+                      switchInCurve: beuiEaseOut,
+                      switchOutCurve: beuiEaseOut,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: reduce
+                            ? child
+                            : ScaleTransition(
+                                scale: Tween<double>(
+                                  begin: 0.7,
+                                  end: 1,
+                                ).animate(animation),
+                                child: child,
+                              ),
+                      ),
+                      child: !hasAddress
+                          ? const SizedBox.shrink()
+                          : valid
                           ? Icon(
                               LucideIcons.check,
+                              key: const ValueKey('check'),
                               size: 14,
                               color: colors.primary,
                             )
-                          : Semantics(
-                              button: true,
+                          : BeuiPressTarget(
+                              key: const ValueKey('clear'),
                               label: t('clearAddress'),
-                              child: GestureDetector(
-                                onTap: () {
-                                  controller.clear();
-                                  onChanged('');
-                                },
-                                child: Icon(
-                                  LucideIcons.x,
-                                  size: 14,
-                                  color: colors.mutedForeground,
-                                ),
+                              ringRadius: 7,
+                              onActivate: (_) {
+                                controller.clear();
+                                onChanged('');
+                                focusNode.requestFocus();
+                              },
+                              builder: (context, state) => Icon(
+                                LucideIcons.x,
+                                size: 14,
+                                color: state.hovered
+                                    ? colors.foreground
+                                    : colors.mutedForeground,
                               ),
                             ),
+                    ),
                   ],
                 ),
               ),
@@ -1064,42 +1158,44 @@ class _ActionButton extends StatelessWidget {
     };
     final disabled = noAmount || overBalance;
 
-    return Semantics(
-      button: true,
-      enabled: !disabled,
-      child: MouseRegion(
-        cursor: disabled
-            ? SystemMouseCursors.forbidden
-            : SystemMouseCursors.click,
-        child: Container(
-          height: 48, // h-12
-          width: double.infinity,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: disabled
-                ? colors.primary.withValues(alpha: 0.1)
-                : colors.primary,
-            // Source `rounded-full`.
-            borderRadius: BorderRadius.circular(999),
+    return BeuiPressTarget(
+      label: label,
+      available: !disabled,
+      pressScale: 0.97,
+      ringRadius: 24,
+      onActivate: (_) {},
+      builder: (context, state) => Container(
+        constraints: const BoxConstraints(minHeight: 48), // h-12
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        width: double.infinity,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: disabled
+              ? colors.muted
+              : state.hovered
+              ? colors.primary.withValues(alpha: 0.9)
+              : colors.primary,
+          // Source `rounded-full`.
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 140), // label cross-fade
+          switchInCurve: beuiEaseOut,
+          switchOutCurve: beuiEaseOut,
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.center,
+            children: [...previous, ?current],
           ),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 140), // label cross-fade
-            switchInCurve: beuiEaseOut,
-            switchOutCurve: beuiEaseOut,
-            layoutBuilder: (current, previous) => Stack(
-              alignment: Alignment.center,
-              children: [...previous, ?current],
-            ),
-            child: Text(
-              label,
-              key: ValueKey(label),
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: disabled
-                    ? colors.mutedForeground
-                    : colors.primaryForeground,
-              ),
+          child: Text(
+            label,
+            key: ValueKey(label),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: disabled
+                  ? colors.mutedForeground
+                  : colors.primaryForeground,
             ),
           ),
         ),
@@ -1154,7 +1250,7 @@ class SwapTokenDot extends StatelessWidget {
                   ? token.symbol.substring(0, 2)
                   : token.symbol,
               style: TextStyle(
-                fontSize: size * 0.36,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: colors.foreground,
               ),

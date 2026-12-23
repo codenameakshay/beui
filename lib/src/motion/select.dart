@@ -15,7 +15,6 @@ import '../tokens/shadows.dart';
 import '_engine.dart'
     show
         CurvedMotion,
-        NoMotion,
         SingleMotionBuilder,
         SingleMotionController,
         SpringMotion;
@@ -1217,42 +1216,22 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
     with _SelectStateMixin<BeuiMorphSelect> {
   bool _open = false;
 
-  /// The closed trigger's focus, so a Tab out of the panel can return to it and
-  /// then move on from there.
+  /// The closed trigger's focus. The panel gives it back when it closes.
   final FocusNode _morphTriggerFocus = FocusNode(
     debugLabel: 'beui_morph_select_trigger',
   );
 
-  /// Moves focus on once the panel has left: until then its own focus node is
-  /// still in the traversal order, so a move now would land back on the trigger.
-  Timer? _moveOnTimer;
-
   @override
   void dispose() {
-    _moveOnTimer?.cancel();
     _morphTriggerFocus.dispose();
     super.dispose();
   }
 
-  /// Tab closes the panel at once and moves focus on from the trigger, as the
-  /// source's list does (it prevents the default and closes). Every other key is
-  /// the shared list's.
+  /// Tab closes the panel at once and gives focus back to the trigger, as the
+  /// source does. Every other key is the shared list's.
   KeyEventResult _onMorphPanelKey(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.tab) {
-      final backwards = HardwareKeyboard.instance.isShiftPressed;
       _setOpen(false, instant: true);
-      _morphTriggerFocus.requestFocus();
-      // The overlay's exit is 400ms (120ms under reduced motion); allow for the
-      // longer of the two so the panel is gone before focus moves on.
-      _moveOnTimer?.cancel();
-      _moveOnTimer = Timer(const Duration(milliseconds: 420), () {
-        if (!mounted) return;
-        if (backwards) {
-          _morphTriggerFocus.previousFocus();
-        } else {
-          _morphTriggerFocus.nextFocus();
-        }
-      });
       return KeyEventResult.handled;
     }
     return _onPanelKey(node, event);
@@ -1300,6 +1279,8 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _panelFocus.requestFocus(),
       );
+    } else if (_panelFocus.hasFocus) {
+      _morphTriggerFocus.requestFocus();
     }
   }
 
@@ -1322,9 +1303,17 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
       barrierColor: const Color(0x00000000),
       barrierDismissible: true,
       trapFocus: false,
-      onDismiss: () => _setOpen(false),
+      // Escape closes at once; an outside press folds the panel back.
+      onDismiss: () => _setOpen(
+        false,
+        instant: HardwareKeyboard.instance.logicalKeysPressed.contains(
+          LogicalKeyboardKey.escape,
+        ),
+      ),
       enterDuration: Duration(milliseconds: reduce ? 160 : 560),
-      exitDuration: Duration(milliseconds: reduce ? 120 : 400),
+      exitDuration: _instant
+          ? Duration.zero
+          : Duration(milliseconds: reduce ? 120 : 400),
       overlayBuilder: (context, animation, link) =>
           _buildPanel(context, animation, link, colors, reduce),
       child: Stack(
@@ -1439,15 +1428,13 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
               final t = animation.value.clamp(0.0, 1.0);
               if (reduce) return surface(t, t);
               // The panel springs open from 0 and folds back on the close
-              // spring. An instant change from the keyboard has no motion.
+              // spring. An instant change from the keyboard has no motion: it
+              // starts at its end, as NoMotion would hold it at its start.
               return SingleMotionBuilder(
                 value: _open ? 1.0 : 0.0,
-                from: 0.0,
-                motion: _instant
-                    ? const NoMotion()
-                    : _open
-                    ? beuiSpringMorph
-                    : _morphCloseSpring,
+                from: _instant ? 1.0 : 0.0,
+                active: !_instant,
+                motion: _open ? beuiSpringMorph : _morphCloseSpring,
                 builder: (context, p, _) => surface(p.clamp(0.0, 1.0), p),
               );
             },

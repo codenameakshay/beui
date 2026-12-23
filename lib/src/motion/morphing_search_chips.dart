@@ -12,6 +12,9 @@ import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_announcer.dart';
 import '_engine.dart';
+import '_title_hint.dart';
+import '_spinner.dart';
+import '_press_target.dart';
 import 'search_recents_storage.dart';
 
 /// English strings of [BeuiMorphingSearchChips], under the
@@ -47,19 +50,29 @@ class _SearchRow extends StatelessWidget {
   const _SearchRow({
     required this.title,
     required this.label,
-    required this.icon,
+    required this.recent,
     required this.active,
     required this.colors,
     required this.onTap,
+    required this.onHover,
+    required this.onRemove,
     super.key,
   });
 
   final TextSpan title;
   final String label;
-  final IconData icon;
+
+  /// A recent search: a clock, and a cross that forgets it.
+  final bool recent;
   final bool active;
   final BeuiColors colors;
   final VoidCallback onTap;
+  final VoidCallback onHover;
+  final VoidCallback onRemove;
+
+  /// `h-10`, and taller for large text.
+  static double extentOf(BuildContext context) =>
+      math.max(40, MediaQuery.textScalerOf(context).scale(20) + 12);
 
   @override
   Widget build(BuildContext context) {
@@ -72,28 +85,35 @@ class _SearchRow extends StatelessWidget {
       onTap: onTap,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
+        onHover: (_) => onHover(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: Container(
-            height: 40,
+            height: extentOf(context),
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: active ? colors.foreground.withValues(alpha: .06) : null,
-              borderRadius: BorderRadius.circular(999),
-            ),
             child: Row(
               children: [
-                Icon(icon, size: 16, color: colors.mutedForeground),
+                Icon(
+                  recent ? LucideIcons.clock : LucideIcons.search,
+                  size: 16,
+                  color: colors.mutedForeground,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text.rich(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, color: colors.foreground),
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 20 / 14,
+                      color: colors.foreground,
+                    ),
                   ),
                 ),
+                // For the pointer only: Delete does this from the keyboard.
+                if (recent) _RemoveRecent(colors: colors, onRemove: onRemove),
               ],
             ),
           ),
@@ -101,6 +121,60 @@ class _SearchRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RemoveRecent extends StatefulWidget {
+  const _RemoveRecent({required this.colors, required this.onRemove});
+  final BeuiColors colors;
+  final VoidCallback onRemove;
+  @override
+  State<_RemoveRecent> createState() => _RemoveRecentState();
+}
+
+class _RemoveRecentState extends State<_RemoveRecent> {
+  bool _hovered = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _hovered = true),
+    onExit: (_) => setState(() => _hovered = false),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onRemove,
+      child: _RemoveFace(hovered: _hovered, colors: widget.colors),
+    ),
+  );
+}
+
+/// The round cross on a filter and on a recent search.
+class _RemoveFace extends StatelessWidget {
+  const _RemoveFace({required this.hovered, required this.colors});
+  final bool hovered;
+  final BeuiColors colors;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 28,
+    height: 28,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: hovered ? colors.foreground.withValues(alpha: .1) : null,
+    ),
+    child: Icon(
+      LucideIcons.x,
+      size: 14,
+      color: hovered ? colors.foreground : colors.mutedForeground,
+    ),
+  );
+}
+
+/// One filter in the bar. Not exported: tests find filters by it.
+class BeuiSearchChipPill extends StatelessWidget {
+  /// Wraps the pill.
+  const BeuiSearchChipPill({required this.child, super.key});
+
+  /// The pill.
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 /// A docked search field with removable filters and recent/suggested terms.
@@ -246,10 +320,14 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
   late final _focus = FocusNode(onKeyEvent: _onKey);
   final _barKey = GlobalKey();
   final _rowsScroll = ScrollController();
+  final _chipsScroll = ScrollController();
   final _activeRowKey = GlobalKey();
   bool _revealActiveRow = false;
   Rect _barRect = const Rect.fromLTWH(0, 0, 0, 56);
   bool _measurementScheduled = false;
+
+  /// The tallest the panel has been since it opened.
+  double _panelFloor = 0;
   int _active = 0;
   int? _markedChip;
 
@@ -326,6 +404,7 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
     _controller.dispose();
     _focus.dispose();
     _rowsScroll.dispose();
+    _chipsScroll.dispose();
     super.dispose();
   }
 
@@ -362,7 +441,10 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
     if (value == _isOpen) return;
     setState(() {
       if (widget.open == null) _internalOpen = value;
-      if (value) _resetActiveRow();
+      if (value) {
+        _panelFloor = 0;
+        _resetActiveRow();
+      }
     });
     widget.onOpenChange?.call(value);
   }
@@ -435,18 +517,60 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
     return [query, ...matches.take(widget.maxSuggestions)];
   }
 
-  Widget _chipPill(String chip, int index, BeuiColors colors) => Chip(
-    label: Text(chip),
-    deleteIcon: const Icon(LucideIcons.x, size: 14),
-    deleteButtonTooltipMessage: _tr('removeFilter', {'term': chip}),
-    onDeleted: widget.disabled ? null : () => _remove(chip),
-    backgroundColor: colors.foreground.withValues(
-      alpha: _markedChip == index ? .12 : .07,
-    ),
-    side: BorderSide.none,
-    visualDensity: VisualDensity.compact,
-    labelStyle: TextStyle(color: colors.foreground, fontSize: 13),
-  );
+  Widget _chipPill(String chip, int index, BeuiColors colors) {
+    final marked = _markedChip == index;
+    return BeuiSearchChipPill(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        constraints: const BoxConstraints(minHeight: 36), // h-9
+        padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
+        decoration: BoxDecoration(
+          color: colors.foreground.withValues(alpha: marked ? .12 : .07),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        // Drawn inside: the chip fills its scrolling row, which clips the rest.
+        foregroundDecoration: marked
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: colors.foreground.withValues(alpha: .4),
+                  width: 2,
+                ),
+              )
+            : null,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: BeuiTitleHint(
+                title: chip,
+                child: Text(
+                  chip,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 20 / 14,
+                    color: colors.foreground,
+                  ),
+                ),
+              ),
+            ),
+            BeuiPressTarget(
+              label: _tr('removeFilter', {'term': chip}),
+              available: !widget.disabled,
+              ringRadius: 14,
+              onActivate: (_) => _remove(chip),
+              builder: (context, state) =>
+                  _RemoveFace(hovered: state.hovered, colors: colors),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _searchField(BeuiColors colors) => TextField(
     controller: _controller,
@@ -502,6 +626,7 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
     }
     if (!exists) {
       _setChips([..._currentChips, term]);
+      _revealLastChip();
       _announce(_tr('filterAdded', {'term': term}));
     }
     _setRecents([
@@ -516,6 +641,35 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
     _announce(_tr('filterRemoved', {'term': term}));
     _focus.requestFocus();
   }
+
+  /// A filter added past the edge of a crowded row scrolls into view.
+  void _revealLastChip() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_chipsScroll.hasClients) return;
+      final end = _chipsScroll.position.maxScrollExtent;
+      if (end <= 0) return;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _chipsScroll.jumpTo(end);
+      } else {
+        _chipsScroll.animateTo(
+          end,
+          duration: const Duration(milliseconds: 280),
+          curve: beuiEaseOut,
+        );
+      }
+    });
+  }
+
+  void _removeRecent(String term) {
+    _setRecents(_currentRecents.where((recent) => recent != term).toList());
+    _announce(_tr('recentRemoved', {'term': term}));
+  }
+
+  /// Whether the row at [index] is a recent search: every row with no query, and
+  /// the matching recents under a typed one.
+  bool _isRecentRow(int index, String row) =>
+      _currentQuery.trim().isEmpty ||
+      index > 0 && _currentRecents.contains(row);
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -588,12 +742,7 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
         _currentQuery.isEmpty &&
         _currentRecents.isNotEmpty) {
       final index = _active.clamp(0, _currentRecents.length - 1);
-      final removed = _currentRecents[index];
-      _setRecents([
-        ..._currentRecents.take(index),
-        ..._currentRecents.skip(index + 1),
-      ]);
-      _announce(_tr('recentRemoved', {'term': removed}));
+      _removeRecent(_currentRecents[index]);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -641,49 +790,66 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
         children: [
           Icon(LucideIcons.search, size: 20, color: colors.mutedForeground),
           const SizedBox(width: 8),
-          if (chips.isNotEmpty)
-            Flexible(
-              fit: FlexFit.loose,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final (index, chip) in chips.indexed)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: reduce
-                            ? _chipPill(chip, index, colors)
-                            : SingleMotionBuilder(
-                                value: 1,
-                                from: 0,
-                                motion: motionFor(
-                                  context,
-                                  beuiSpringSwap,
-                                  isMovement: true,
-                                ),
-                                builder: (context, progress, child) => Opacity(
-                                  opacity: progress.clamp(0, 1),
-                                  child: Transform.scale(
-                                    scale: .6 + .4 * progress.clamp(0, 1),
-                                    child: child,
-                                  ),
-                                ),
-                                child: _chipPill(chip, index, colors),
-                              ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+          // The filters take what room they need and scroll once the field is
+          // down to `min-w-24`.
           Expanded(
-            child: Semantics(
-              textField: true,
-              label: _label,
-              hint: _tr('hint'),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 0),
-                child: _searchField(colors),
+            child: LayoutBuilder(
+              builder: (context, room) => Row(
+                children: [
+                  if (chips.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: math.max(0, room.maxWidth - 96 - 2),
+                      ),
+                      child: SingleChildScrollView(
+                        controller: _chipsScroll,
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final (index, chip) in chips.indexed)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: reduce
+                                    ? _chipPill(chip, index, colors)
+                                    : SingleMotionBuilder(
+                                        value: 1,
+                                        from: 0,
+                                        motion: motionFor(
+                                          context,
+                                          beuiSpringSwap,
+                                          isMovement: true,
+                                        ),
+                                        builder: (context, progress, child) =>
+                                            Opacity(
+                                              opacity: progress.clamp(0, 1),
+                                              child: Transform.scale(
+                                                scale:
+                                                    .6 +
+                                                    .4 * progress.clamp(0, 1),
+                                                child: child,
+                                              ),
+                                            ),
+                                        child: _chipPill(chip, index, colors),
+                                      ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (chips.isNotEmpty) const SizedBox(width: 2),
+                  Expanded(
+                    child: Semantics(
+                      textField: true,
+                      label: _label,
+                      hint: _tr('hint'),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 0),
+                        child: _searchField(colors),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -733,14 +899,21 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
               ? above - 8
               : media.height - above - barSize.height - 16,
         );
-        final naturalPanelHeight =
-            88.0 +
-            rows.length * 40 +
-            (widget.loading ? 40 : 0) +
-            (rows.isEmpty && widget.emptyState != null ? 80 : 0);
+        // 1px borders, p-2, the h-9 heading and the rows. It never shrinks while
+        // the panel is open, so narrowing a search leaves empty glass instead of
+        // pulling the card down.
+        final extent = _SearchRow.extentOf(context);
+        final naturalPanelHeight = _panelFloor = math.max(
+          _panelFloor,
+          2 +
+              16 +
+              math.max(36.0, extent - 4) +
+              (rows.length + (widget.loading ? 1 : 0)) * extent +
+              (rows.isEmpty && widget.emptyState != null ? 80 : 0),
+        );
         final panelHeight = math.min(naturalPanelHeight, availableHeight);
         final surface = ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(28),
           child: BackdropFilter(
             filter: ImageFilter.blur(
               sigmaX: beuiBlurSigma(20),
@@ -757,7 +930,7 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
                 border: Border.all(
                   color: colors.foreground.withValues(alpha: .08),
                 ),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(28),
               ),
               child: SingleChildScrollView(
                 controller: _rowsScroll,
@@ -773,75 +946,138 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _currentQuery.isEmpty
-                                    ? _tr('recent')
-                                    : _tr('suggestions'),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colors.mutedForeground,
-                                ),
-                              ),
-                            ),
-                            if (_currentQuery.isEmpty &&
-                                _currentRecents.isNotEmpty)
-                              TextButton(
-                                onPressed: () {
-                                  _setRecents(const []);
-                                  _announce(_tr('recentsCleared'));
-                                },
-                                // Source `rounded-full px-2 py-0.5 text-xs`.
-                                style: TextButton.styleFrom(
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: math.max(36, extent - 4),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _currentQuery.isEmpty
+                                      ? _tr('recent')
+                                      : _tr('suggestions'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: colors.mutedForeground,
                                   ),
-                                  shape: const StadiumBorder(),
                                 ),
-                                child: Text(_tr('clear')),
                               ),
-                          ],
+                              if (_currentQuery.isEmpty &&
+                                  _currentRecents.isNotEmpty)
+                                BeuiPressTarget(
+                                  label: _tr('clear'),
+                                  ringRadius: 999,
+                                  onActivate: (_) {
+                                    _setRecents(const []);
+                                    _announce(_tr('recentsCleared'));
+                                    _focus.requestFocus();
+                                  },
+                                  builder: (context, state) => Padding(
+                                    // `rounded-full px-2 py-0.5 text-xs`.
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    child: Text(
+                                      _tr('clear'),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: state.hovered
+                                            ? colors.foreground
+                                            : colors.mutedForeground,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                       if (rows.isEmpty && widget.emptyState != null)
                         widget.emptyState!,
-                      for (final (index, row) in rows.indexed)
-                        _SearchRow(
-                          key: index == _active ? _activeRowKey : null,
-                          title: _suggestionTitle(row, colors),
-                          label: row,
-                          icon: _currentQuery.isEmpty
-                              ? LucideIcons.clock
-                              : LucideIcons.search,
-                          active: index == _active,
-                          colors: colors,
-                          onTap: () => _add(row),
-                        ),
+                      Stack(
+                        children: [
+                          // One highlight for the list: it glides to the row.
+                          if (rows.isNotEmpty)
+                            SingleMotionBuilder(
+                              value:
+                                  math.min(_active, rows.length - 1) * extent,
+                              motion: motionFor(
+                                context,
+                                beuiSpringLayout,
+                                isMovement: true,
+                              ),
+                              active: !reduce,
+                              builder: (context, top, child) => Positioned(
+                                left: 0,
+                                right: 0,
+                                top: reduce
+                                    ? math.min(_active, rows.length - 1) *
+                                          extent
+                                    : top,
+                                height: extent,
+                                child: child!,
+                              ),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: colors.foreground.withValues(
+                                    alpha: .06,
+                                  ),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                            ),
+                          Column(
+                            children: [
+                              for (final (index, row) in rows.indexed)
+                                _SearchRow(
+                                  key: index == _active ? _activeRowKey : null,
+                                  title: _suggestionTitle(row, colors),
+                                  label: row,
+                                  recent: _isRecentRow(index, row),
+                                  active: index == _active,
+                                  colors: colors,
+                                  onTap: () => _add(row),
+                                  onHover: () {
+                                    if (_active != index) {
+                                      setState(() => _active = index);
+                                    }
+                                  },
+                                  onRemove: () => _removeRecent(row),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                       if (widget.loading)
                         SizedBox(
-                          height: 40,
+                          height: extent,
                           child: Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
                               ),
-                              child: Text(
-                                _tr('searching'),
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: colors.mutedForeground,
-                                ),
+                              child: Row(
+                                spacing: 12,
+                                children: [
+                                  BeuiSpinner(
+                                    size: 16,
+                                    color: colors.mutedForeground,
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      _tr('searching'),
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: colors.mutedForeground,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -853,10 +1089,8 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
             ),
           ),
         );
-        final panelWidth = math.max(
-          0.0,
-          math.min(560.0, MediaQuery.sizeOf(context).width - 32),
-        );
+        // As wide as the bar it grows from.
+        final panelWidth = barSize.width;
         final seed = const Size(112, 40);
         final target = Size(panelWidth, panelHeight);
         final animated = reduce

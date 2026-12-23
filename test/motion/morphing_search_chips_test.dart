@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beui/beui.dart';
+import 'package:beui/src/motion/morphing_search_chips.dart'
+    show BeuiSearchChipPill;
 import '../support.dart';
 
 void main() {
@@ -208,11 +210,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(find.byType(Chip), findsOneWidget);
+    expect(find.byType(BeuiSearchChipPill), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
     expect(chips, isEmpty);
-    expect(find.byType(Chip), findsNothing);
+    expect(find.byType(BeuiSearchChipPill), findsNothing);
   });
 
   testWidgets('controlled query updates retain and clamp the caret', (
@@ -267,9 +269,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(tester.widget<Chip>(find.byType(Chip)).label, isA<Text>());
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('first')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('first'),
+      ),
       findsOneWidget,
     );
   });
@@ -299,7 +303,10 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('first')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('first'),
+      ),
       findsOneWidget,
     );
   });
@@ -332,7 +339,8 @@ void main() {
     expect(find.text('Recent'), findsOneWidget);
     expect(find.text('Retry').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
+    // The spinner keeps turning, so there is nothing to settle.
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Searching…'), findsOneWidget);
     expect(find.byType(TextField).hitTestable(), findsOneWidget);
     update(() {
@@ -345,7 +353,10 @@ void main() {
     await tester.tap(find.text('recovered'));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('recovered')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('recovered'),
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -389,7 +400,10 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('first')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('first'),
+      ),
       findsOneWidget,
     );
   });
@@ -487,7 +501,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
-    expect(find.byType(Chip), findsNothing);
+    expect(find.byType(BeuiSearchChipPill), findsNothing);
   });
 
   testWidgets('docked field stays hittable while recents are open', (
@@ -585,7 +599,10 @@ void main() {
       <String>['result7'],
     ]);
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('result7')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('result7'),
+      ),
       findsOneWidget,
     );
   });
@@ -695,7 +712,7 @@ void main() {
     );
     await tester.tap(find.text('dark mode'));
     await tester.pump();
-    expect(find.byType(Chip), findsOneWidget);
+    expect(find.byType(BeuiSearchChipPill), findsOneWidget);
   });
 
   testWidgets('recent terms persist in process by storageKey', (tester) async {
@@ -732,6 +749,6 @@ void main() {
     expect(find.text('empty states'), findsOneWidget);
     await tester.tap(find.text('empty states'));
     await tester.pump();
-    expect(find.byType(Chip), findsOneWidget);
+    expect(find.byType(BeuiSearchChipPill), findsOneWidget);
   });
 }

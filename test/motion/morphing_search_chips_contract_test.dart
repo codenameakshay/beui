@@ -61,4 +61,33 @@ void main() {
       semantics.dispose();
     });
   });
+
+  testWidgets('the panel is as wide as the bar, and recents can be removed', (
+    tester,
+  ) async {
+    var recents = <String>[];
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiMorphingSearchChips(
+          defaultRecents: const ['one', 'two'],
+          onRecentsChange: (value) => recents = value,
+          side: BeuiMorphingSearchChipsSide.bottom,
+        ),
+        width: 380,
+      ),
+    );
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    final row = tester.getRect(
+      find.byKey(const ValueKey('beui-search-row-one')),
+    );
+    expect(row.width, 380 - 2 - 16);
+    final cross = find.descendant(
+      of: find.byKey(const ValueKey('beui-search-row-one')),
+      matching: find.byIcon(LucideIcons.x),
+    );
+    await tester.tap(cross);
+    await tester.pumpAndSettle();
+    expect(recents, ['two']);
+  });
 }

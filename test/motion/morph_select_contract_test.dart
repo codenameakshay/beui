@@ -40,4 +40,33 @@ void main() {
       // the trigger in this layout, which is an open gap in the port.
     });
   });
+
+  for (final key in [LogicalKeyboardKey.escape, LogicalKeyboardKey.tab]) {
+    testWidgets('${key.keyLabel} closes at once and focuses the trigger', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          const BeuiMorphSelect(
+            options: [
+              BeuiSelectOption(value: 'a', label: 'Alpha'),
+              BeuiSelectOption(value: 'b', label: 'Beta'),
+            ],
+          ),
+          width: 240,
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final trigger = FocusManager.instance.primaryFocus;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Beta').hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.text('Beta').hitTestable(), findsNothing);
+      expect(FocusManager.instance.primaryFocus, trigger);
+    });
+  }
 }
