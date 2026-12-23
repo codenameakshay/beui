@@ -503,7 +503,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final foreground = BeuiColors.light().foreground;
+    final foreground =
+        BeuiColors.light().primary; // bg-primary, as upstream 2a02046
     final indicator = find.byWidgetPredicate(
       (widget) =>
           widget is DecoratedBox &&
@@ -531,7 +532,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final foreground = BeuiColors.light().foreground;
+    final foreground =
+        BeuiColors.light().primary; // bg-primary, as upstream 2a02046
     final indicator = find.byWidgetPredicate(
       (widget) =>
           widget is DecoratedBox &&

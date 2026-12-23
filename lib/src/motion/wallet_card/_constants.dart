@@ -44,6 +44,7 @@ const EdgeInsets kHeadPadding = EdgeInsets.symmetric(
 );
 const double kHeadGap = 8;
 
-/// Corner radius of the morphing trigger/panel surface (source `borderRadius:
-/// 16`).
-const double kPanelRadius = 16;
+/// Corner radius of the open panel (source `borderRadius: 24`). A trigger that
+/// is shorter than this rounds to its own half-height, which is the source's
+/// `rounded-full` trigger (account 20, search 16).
+const double kPanelRadius = 24;

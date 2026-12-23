@@ -5,10 +5,27 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart'
     show NoMotion, SingleMotionBuilder, SingleMotionController, SpringMotion;
+import '_input_modality.dart';
+
+/// English defaults for [BeuiArcPicker]. Every key is used.
+///
+/// `instructionsHorizontal` and `instructionsVertical` are the screen-reader
+/// hint for the side the picker bows toward. Override one string per picker
+/// with `labels`, or app-wide with `BeuiLocaleProvider` under the `arcPicker`
+/// namespace.
+const Map<String, String> beuiArcPickerMessages = {
+  'label': 'Choose an option',
+  'instructionsHorizontal':
+      'Drag horizontally or scroll to choose. Use arrow keys to move, Home and End to jump.',
+  'instructionsVertical':
+      'Drag vertically or scroll to choose. Use arrow keys to move, Home and End to jump.',
+  'empty': 'No options',
+};
 
 // The source's SPRING_GLIDE (700 / 50 / 0.5) follows wheel and pointer input
 // without lag; SPRING_LAYOUT settles the final detent and bracket frame.
@@ -60,7 +77,8 @@ class BeuiArcPicker extends StatefulWidget {
     this.visibleCount = 7,
     this.itemHeight = 48,
     this.disabled = false,
-    this.semanticLabel = 'Choose an option',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -91,8 +109,12 @@ class BeuiArcPicker extends StatefulWidget {
   /// Whether the entire picker is disabled.
   final bool disabled;
 
-  /// Accessible label for the radio group.
+  /// Accessible label for the radio group. Null uses [labels], then the English
+  /// default `Choose an option`.
   final String? semanticLabel;
+
+  /// Overrides any built-in string (see [beuiArcPickerMessages]).
+  final Map<String, String>? labels;
 
   @override
   State<BeuiArcPicker> createState() => _BeuiArcPickerState();
@@ -117,7 +139,14 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
   bool _dragging = false;
   bool _tracking = false;
   bool _reduce = false;
-  bool _focusVisible = false;
+  bool _focused = false;
+
+  /// Focus ring only for keyboard focus, read through [BeuiInputModality].
+  bool get _focusVisible => _focused && BeuiInputModality.keyboard.value;
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
 
   bool get _horizontal =>
       widget.side == BeuiArcPickerSide.top ||
@@ -165,6 +194,8 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
   @override
   void initState() {
     super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
     _selectedIndex = _indexFor(widget.value ?? widget.defaultValue);
     _internalIndex = widget.value == null ? _selectedIndex : null;
     _lastPublished = _selectedIndex;
@@ -217,6 +248,8 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
     _expansion
       ..removeListener(_onExpansionChanged)
       ..dispose();
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _focusNode.dispose();
     super.dispose();
   }
@@ -487,12 +520,17 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
       fontWeight: FontWeight.w300,
       color: colors.mutedForeground,
     );
+    final t = BeuiTranslator.of(
+      context,
+      'arcPicker',
+      beuiArcPickerMessages,
+      widget.labels,
+    );
     final picker = Semantics(
       container: true,
       explicitChildNodes: true,
-      label: widget.semanticLabel,
-      hint:
-          'Drag ${_horizontal ? 'horizontally' : 'vertically'} or scroll to choose. Use arrow keys to move, Home and End to jump.',
+      label: widget.semanticLabel ?? t('label'),
+      hint: t(_horizontal ? 'instructionsHorizontal' : 'instructionsVertical'),
       enabled: !widget.disabled,
       child: Focus(
         focusNode: _focusNode,
@@ -504,7 +542,7 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
               ? KeyEventResult.handled
               : KeyEventResult.ignored;
         },
-        onFocusChange: (value) => setState(() => _focusVisible = value),
+        onFocusChange: (value) => setState(() => _focused = value),
         child: Listener(
           onPointerSignal: _onPointerSignal,
           onPointerDown: _onPointerDown,
@@ -607,20 +645,28 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                                               widget.disabled || option.disabled
                                               ? null
                                               : () => _moveTo(index),
-                                          child: Text(
-                                            option.label,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            textAlign: _horizontal
-                                                ? TextAlign.center
-                                                : widget.side ==
-                                                      BeuiArcPickerSide.left
-                                                ? TextAlign.right
-                                                : TextAlign.left,
-                                            style: textStyle.copyWith(
-                                              color: selected
-                                                  ? colors.primary
-                                                  : colors.mutedForeground,
+                                          // The source option is `px-3 py-1`: the
+                                          // padding is the tap area around the text.
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 4,
+                                            ),
+                                            child: Text(
+                                              option.label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              textAlign: _horizontal
+                                                  ? TextAlign.center
+                                                  : widget.side ==
+                                                        BeuiArcPickerSide.left
+                                                  ? TextAlign.right
+                                                  : TextAlign.left,
+                                              style: textStyle.copyWith(
+                                                color: selected
+                                                    ? colors.primary
+                                                    : colors.mutedForeground,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -715,7 +761,7 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                     if (widget.options.isEmpty)
                       Center(
                         child: Text(
-                          'No options',
+                          t('empty'),
                           style: TextStyle(color: colors.mutedForeground),
                         ),
                       ),

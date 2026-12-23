@@ -1,21 +1,23 @@
 import 'package:flutter/material.dart';
 
+import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
-import '../../tokens/motion.dart';
-import '../_engine.dart' show SingleMotionBuilder;
 import '../_format.dart';
+import '../_press_target.dart';
 import '../action_swap.dart';
 import '_morph.dart';
 import '_types.dart';
 import 'account_switcher.dart';
 import 'actions.dart';
 import 'balance_delta.dart';
+import 'messages.dart';
 import 'search_bar.dart';
 
 export '_types.dart' show BeuiWalletAccount;
+export 'messages.dart' show beuiWalletCardMessages;
 
-/// A composed wallet overview card — the Flutter port of beUI's `wallet-card`
+/// A composed wallet overview card - the Flutter port of beUI's `wallet-card`
 /// block.
 ///
 /// Combines four motion pieces on one surface:
@@ -30,7 +32,7 @@ export '_types.dart' show BeuiWalletAccount;
 /// Mirrors the source's controlled + uncontrolled account selection: pass
 /// [accountId] + [onAccountChange] to control it, or omit [accountId] for
 /// internal state seeded from [defaultAccountId]. Actions and search are plain
-/// callbacks — the resulting flow is left to the consumer.
+/// callbacks - the resulting flow is left to the consumer.
 class BeuiWalletCard extends StatefulWidget {
   /// Creates a wallet card.
   const BeuiWalletCard({
@@ -46,12 +48,13 @@ class BeuiWalletCard extends StatefulWidget {
     this.onDeposit,
     this.onSwap,
     this.onBuy,
-    this.searchPlaceholder = 'Search',
+    this.searchPlaceholder,
     this.searchRecent = const [],
     this.onSearchChange,
     this.onSearchSubmit,
     this.hasNotifications = false,
     this.onNotifications,
+    this.labels,
     super.key,
   });
 
@@ -79,20 +82,20 @@ class BeuiWalletCard extends StatefulWidget {
   /// Start with the balance masked behind dots.
   final bool defaultBalanceHidden;
 
-  /// Action callbacks.
+  /// Called when the Send action is pressed.
   final VoidCallback? onSend;
 
-  /// Action callbacks.
+  /// Called when the Deposit action is pressed.
   final VoidCallback? onDeposit;
 
-  /// Action callbacks.
+  /// Called when the Swap action is pressed.
   final VoidCallback? onSwap;
 
-  /// Action callbacks.
+  /// Called when the Buy action is pressed.
   final VoidCallback? onBuy;
 
-  /// Search input placeholder.
-  final String searchPlaceholder;
+  /// Search input placeholder. Null uses the `searchPlaceholder` message.
+  final String? searchPlaceholder;
 
   /// Recent searches shown in the expanded search panel.
   final List<String> searchRecent;
@@ -108,6 +111,9 @@ class BeuiWalletCard extends StatefulWidget {
 
   /// Called when the bell is tapped.
   final VoidCallback? onNotifications;
+
+  /// Overrides any built-in string (see [beuiWalletCardMessages]).
+  final Map<String, String>? labels;
 
   @override
   State<BeuiWalletCard> createState() => _BeuiWalletCardState();
@@ -149,6 +155,12 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final t = BeuiTranslator.of(
+      context,
+      'walletCard',
+      beuiWalletCardMessages,
+      widget.labels,
+    );
 
     final shown = _formatBalance();
     const masked = '*******'; // 7 dots, source `"*".repeat(7)`
@@ -167,7 +179,7 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
         children: [
           // Header row: account switcher + search + bell. Shared morph anchor
           // (each panel follows its own trigger; this scope only exposes the
-          // header's width for measurement — see WalletHeaderScope).
+          // header's width for measurement - see WalletHeaderScope).
           WalletHeaderScope(
             headerKey: _headerKey,
             child: SizedBox(
@@ -181,6 +193,7 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
                         accounts: widget.accounts,
                         activeAccount: _active,
                         onSelect: _handleAccountChange,
+                        labels: widget.labels,
                       ),
                     ),
                   ),
@@ -190,9 +203,11 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
                     recent: widget.searchRecent,
                     onChanged: widget.onSearchChange,
                     onSubmitted: widget.onSearchSubmit,
+                    labels: widget.labels,
                   ),
                   const SizedBox(width: 4),
                   _BellButton(
+                    label: t('notifications'),
                     hasNotifications: widget.hasNotifications,
                     onTap: widget.onNotifications,
                   ),
@@ -210,7 +225,7 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    'Balance',
+                    t('balance'),
                     style: TextStyle(
                       fontSize: 12, // text-xs
                       height: 16 / 12, // …/16
@@ -219,6 +234,7 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
                   ),
                   const SizedBox(width: 6),
                   _EyeToggle(
+                    label: t(_balanceHidden ? 'showBalance' : 'hideBalance'),
                     hidden: _balanceHidden,
                     onTap: () =>
                         setState(() => _balanceHidden = !_balanceHidden),
@@ -240,7 +256,7 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
               ),
               if (_balanceHidden)
                 Container(
-                  // `mt-2 flex h-7` — same row box as the delta it replaces.
+                  // `mt-2 flex h-7` - same row box as the delta it replaces.
                   margin: const EdgeInsets.only(top: 8),
                   height: 28,
                   child: Center(
@@ -249,7 +265,7 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
                       style: TextStyle(
                         fontSize: 14,
                         height: 1,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500, // font-medium
                         color: colors.mutedForeground,
                         letterSpacing: 4.2, // tracking-[0.3em]
                       ),
@@ -260,6 +276,7 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
                 WalletBalanceDelta(
                   balance: widget.balance,
                   initialChange: widget.defaultChange,
+                  prefix: widget.balancePrefix,
                 ),
             ],
           ),
@@ -271,6 +288,7 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
             onDeposit: widget.onDeposit,
             onSwap: widget.onSwap,
             onBuy: widget.onBuy,
+            labels: widget.labels,
           ),
         ],
       ),
@@ -278,48 +296,47 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
   }
 }
 
-/// The show/hide-balance toggle (source's inline eye button).
-class _EyeToggle extends StatefulWidget {
-  const _EyeToggle({required this.hidden, required this.onTap});
+/// The show/hide-balance toggle (source's inline eye button). Keyboard and
+/// screen-reader users reach it as a button named for the action it takes.
+class _EyeToggle extends StatelessWidget {
+  const _EyeToggle({
+    required this.label,
+    required this.hidden,
+    required this.onTap,
+  });
+
+  final String label;
   final bool hidden;
   final VoidCallback onTap;
-
-  @override
-  State<_EyeToggle> createState() => _EyeToggleState();
-}
-
-class _EyeToggleState extends State<_EyeToggle> {
-  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
 
-    return Semantics(
-      button: true,
-      label: widget.hidden ? 'Show balance' : 'Hide balance',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: Icon(
-            widget.hidden ? LucideIcons.eye_off : LucideIcons.eye,
-            size: 14,
-            color: _hovered ? colors.foreground : colors.mutedForeground,
-          ),
-        ),
+    return BeuiPressTarget(
+      label: label,
+      toggled: hidden,
+      ringRadius: 4,
+      onActivate: (_) => onTap(),
+      builder: (context, state) => Icon(
+        hidden ? LucideIcons.eye_off : LucideIcons.eye,
+        size: 14,
+        color: state.hovered ? colors.foreground : colors.mutedForeground,
       ),
     );
   }
 }
 
-/// The notifications bell with a spring press and an optional unread pulse
-/// (source `animate-ping` dot).
+/// The notifications bell: a 32px ghost icon button with a spring press and an
+/// optional unread pulse (source `animate-ping` dot).
 class _BellButton extends StatefulWidget {
-  const _BellButton({required this.hasNotifications, this.onTap});
+  const _BellButton({
+    required this.label,
+    required this.hasNotifications,
+    this.onTap,
+  });
+
+  final String label;
   final bool hasNotifications;
   final VoidCallback? onTap;
 
@@ -329,8 +346,6 @@ class _BellButton extends StatefulWidget {
 
 class _BellButtonState extends State<_BellButton>
     with SingleTickerProviderStateMixin {
-  bool _pressed = false;
-  bool _hovered = false;
   AnimationController? _ping;
 
   @override
@@ -354,51 +369,31 @@ class _BellButtonState extends State<_BellButton>
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    final target = (_pressed && !reduce) ? 0.9 : 1.0;
 
-    return Semantics(
-      button: true,
-      label: 'Notifications',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: Listener(
-          onPointerDown: (_) => setState(() => _pressed = true),
-          onPointerUp: (_) => setState(() => _pressed = false),
-          onPointerCancel: (_) => setState(() => _pressed = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: SingleMotionBuilder(
-              value: target,
-              motion: beuiSpringPress,
-              builder: (context, scale, child) =>
-                  Transform.scale(scale: scale, child: child),
-              child: Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: _hovered ? colors.muted : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(LucideIcons.bell, size: 16, color: colors.foreground),
-                    if (widget.hasNotifications)
-                      Positioned(
-                        top: -2,
-                        right: -2,
-                        child: _PulseDot(color: colors.primary, ping: _ping),
-                      ),
-                  ],
-                ),
+    return BeuiPressTarget(
+      label: widget.label,
+      pressScale: 0.97, // the ghost icon Button's default press
+      ringRadius: 16,
+      onActivate: (_) => widget.onTap?.call(),
+      builder: (context, state) => Container(
+        width: 32, // h-8 w-8
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: state.hovered ? colors.muted : Colors.transparent,
+          shape: BoxShape.circle, // rounded-full
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(LucideIcons.bell, size: 16, color: colors.foreground),
+            if (widget.hasNotifications)
+              Positioned(
+                top: -2,
+                right: -2,
+                child: _PulseDot(color: colors.primary, ping: _ping),
               ),
-            ),
-          ),
+          ],
         ),
       ),
     );

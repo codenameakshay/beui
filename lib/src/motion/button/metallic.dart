@@ -4,9 +4,12 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../sound/sound_provider.dart';
+import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_input_modality.dart';
 import 'base.dart';
 
 /// Chrome rim stops used by [BeuiMetallicButton] — the source's 105° silver
@@ -28,17 +31,19 @@ const _silverPositions = [0.0, 0.14, 0.26, 0.38, 0.50, 0.64, 0.75, 0.87, 1.0];
 /// A neutral button framed by a chrome rim with a traveling reflection — the
 /// Flutter port of beUI's `MetallicButton`.
 ///
-/// The silver sweep drifts slowly (`8s` [beuiEaseInOut], looping). On hover a
-/// 2.4s highlight slides across the face. [paused] (and reduced motion) freeze
-/// both layers while keeping the rim. Press scale uses [beuiSpringPress].
+/// The silver sweep drifts slowly (`8s` [beuiEaseInOut], looping). On hover one
+/// 0.9s highlight sweeps across the face on [beuiEaseOut]; leaving resets it at
+/// once, since both ends sit outside the button. [paused] (and reduced motion)
+/// freeze both layers while keeping the rim. Press scale uses [beuiSpringPress].
 class BeuiMetallicButton extends StatefulWidget {
   /// Creates a metallic button.
   const BeuiMetallicButton({
     required this.child,
     this.onPressed,
     this.size = BeuiButtonSize.md,
-    this.pressScale = 0.93,
+    this.pressScale = 0.97,
     this.paused = false,
+    this.sound = false,
     this.focusNode,
     super.key,
   });
@@ -52,11 +57,14 @@ class BeuiMetallicButton extends StatefulWidget {
   /// Size — same four values as [BeuiButtonSize].
   final BeuiButtonSize size;
 
-  /// Scale applied while pressed. Default 0.93.
+  /// Scale applied while pressed. Default 0.97, the same as [BeuiButton].
   final double pressScale;
 
   /// Stops the traveling reflection while preserving the chrome rim.
   final bool paused;
+
+  /// Play a soft press sound, as [BeuiButton.sound]. Off by default.
+  final bool sound;
 
   /// Optional external focus node.
   final FocusNode? focusNode;
@@ -78,9 +86,23 @@ class _BeuiMetallicButtonState extends State<BeuiMetallicButton>
 
   bool _pressed = false;
   bool _hovered = false;
-  bool _focusVisible = false;
+  bool _focused = false;
 
   bool get _enabled => widget.onPressed != null;
+
+  /// Focus ring only for keyboard focus, read through [BeuiInputModality].
+  bool get _focusVisible => _focused && BeuiInputModality.keyboard.value;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
 
   bool get _still => widget.paused || MediaQuery.disableAnimationsOf(context);
 
@@ -107,6 +129,8 @@ class _BeuiMetallicButtonState extends State<BeuiMetallicButton>
 
   @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _drift.dispose();
     _shimmer.dispose();
     super.dispose();
@@ -127,12 +151,11 @@ class _BeuiMetallicButtonState extends State<BeuiMetallicButton>
     final isIcon = widget.size == BeuiButtonSize.icon;
     final (height, padX, textSize) = _spec;
     final radius = BorderRadius.circular(isIcon ? height / 2 : height / 2);
+    // No hover lift: the source's base Button dropped its `whileHover` scale.
     final scaleTarget = !_enabled || reduce
         ? 1.0
         : _pressed
         ? widget.pressScale
-        : _hovered
-        ? 1.02
         : 1.0;
     final inherited = DefaultTextStyle.of(context).style;
     final still = _still;
@@ -281,7 +304,8 @@ class _BeuiMetallicButtonState extends State<BeuiMetallicButton>
             blurRadius: 22,
             offset: Offset(0, 8),
           ),
-          if (_focusVisible) BoxShadow(color: colors.ring, spreadRadius: 3),
+          if (_focusVisible)
+            BoxShadow(color: colors.focusRing, spreadRadius: 3),
         ],
       ),
       child: box,
@@ -293,7 +317,12 @@ class _BeuiMetallicButtonState extends State<BeuiMetallicButton>
       builder: (context, scale, child) =>
           Transform.scale(scale: scale, child: child),
       child: Listener(
-        onPointerDown: _enabled ? (_) => setState(() => _pressed = true) : null,
+        onPointerDown: _enabled
+            ? (_) {
+                beuiPlaySound(context, BeuiSounds.press, enabled: widget.sound);
+                setState(() => _pressed = true);
+              }
+            : null,
         onPointerUp: (_) {
           if (_pressed) setState(() => _pressed = false);
         },
@@ -324,26 +353,39 @@ class _BeuiMetallicButtonState extends State<BeuiMetallicButton>
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
-              widget.onPressed?.call();
+              if (_enabled) {
+                beuiPlaySound(context, BeuiSounds.press, enabled: widget.sound);
+                widget.onPressed?.call();
+              }
               return null;
             },
           ),
         },
-        onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
-        onShowHoverHighlight: (v) {
-          setState(() => _hovered = v);
-          if (!still) {
-            _shimmer.animateTo(
-              v ? 1 : 0,
-              duration: const Duration(milliseconds: 2400),
-              curve: beuiEaseInOut,
-            );
-          }
-        },
-        child: AnimatedOpacity(
-          opacity: _enabled ? 1.0 : 0.5,
-          duration: const Duration(milliseconds: 150),
-          child: scaled,
+        onFocusChange: (v) => setState(() => _focused = v),
+        child: MouseRegion(
+          onEnter: (_) {
+            setState(() => _hovered = true);
+            if (!still) {
+              _shimmer.animateTo(
+                1,
+                duration: const Duration(milliseconds: 900),
+                curve: beuiEaseOut,
+              );
+            }
+          },
+          onExit: (_) {
+            setState(() => _hovered = false);
+            // The reset is instant: the sweep's start and end both sit outside
+            // the button, so the jump is invisible and no reverse sweep plays.
+            _shimmer
+              ..stop()
+              ..value = 0;
+          },
+          child: AnimatedOpacity(
+            opacity: _enabled ? 1.0 : 0.5,
+            duration: const Duration(milliseconds: 150),
+            child: scaled,
+          ),
         ),
       ),
     );
