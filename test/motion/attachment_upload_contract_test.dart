@@ -1,6 +1,4 @@
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/attachment_upload.dart'
-    show beuiAttachmentUploadMessages;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -704,5 +702,30 @@ void main() {
         findsWidgets,
       );
     });
+  });
+
+  testWidgets('a one-line row is centred on its action', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiAttachmentUpload(
+          value: [
+            BeuiAttachmentUploadItem(
+              id: 'a',
+              name: 'brief.pdf',
+              kind: BeuiAttachmentKind.file,
+            ),
+          ],
+        ),
+        width: 400,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      tester.getCenter(find.text('brief.pdf')).dy,
+      moreOrLessEquals(
+        tester.getCenter(find.byIcon(LucideIcons.x)).dy,
+        epsilon: 0.6,
+      ),
+    );
   });
 }

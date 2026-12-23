@@ -158,9 +158,6 @@ class _BeuiPressTargetState extends State<BeuiPressTarget> {
               },
             ),
           },
-          onShowHoverHighlight: (value) {
-            if (mounted) setState(() => _hovered = value);
-          },
           onShowFocusHighlight: (value) {
             if (mounted) setState(() => _focused = value);
           },
@@ -174,14 +171,20 @@ class _BeuiPressTargetState extends State<BeuiPressTarget> {
             label: widget.label,
             onTap: _live ? () => _activate(true) : null,
             excludeSemantics: true,
-            child: Listener(
-              onPointerDown: (_) => _setPressed(true),
-              onPointerUp: (_) => _setPressed(false),
-              onPointerCancel: (_) => _setPressed(false),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _activate(false),
-                child: visual,
+            // Not onShowHoverHighlight: it goes quiet after a touch, on devices
+            // that have both a screen to touch and a pointer.
+            child: MouseRegion(
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() => _hovered = false),
+              child: Listener(
+                onPointerDown: (_) => _setPressed(true),
+                onPointerUp: (_) => _setPressed(false),
+                onPointerCancel: (_) => _setPressed(false),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _activate(false),
+                  child: visual,
+                ),
               ),
             ),
           ),

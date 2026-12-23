@@ -1714,6 +1714,8 @@ class _RowBody extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(color: colors.background),
           child: Stack(
+            // `items-center`: one line of text sits in the middle of the 48px.
+            alignment: AlignmentDirectional.centerStart,
             children: [
               if (failed)
                 Positioned.fill(

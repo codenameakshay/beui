@@ -162,7 +162,8 @@ export 'src/motion/file_upload.dart'
         BeuiFileUploadItem,
         BeuiFileUploadStatus,
         BeuiFileUploadVariant,
-        beuiFormatBytes;
+        beuiFormatBytes,
+        beuiFileUploadMessages;
 export 'src/motion/infinite_masonry.dart'
     show
         BeuiInfiniteMasonry,
@@ -409,7 +410,8 @@ export 'src/motion/attachment_upload.dart'
         BeuiAttachmentStatus,
         BeuiAttachmentUpload,
         BeuiAttachmentUploadController,
-        BeuiAttachmentUploadItem;
+        BeuiAttachmentUploadItem,
+        beuiAttachmentUploadMessages;
 export 'src/motion/chat_app.dart' show BeuiChatApp;
 export 'src/motion/chromatic_text_reveal.dart' show BeuiChromaticTextReveal;
 export 'src/motion/citations.dart'

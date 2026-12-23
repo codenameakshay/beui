@@ -969,16 +969,21 @@ class _DropzoneState extends State<_Dropzone> {
           ),
         },
         onShowFocusHighlight: (value) => setState(() => _focusVisible = value),
-        onShowHoverHighlight: (value) => setState(() => _hovered = value),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: widget.enabled
-              ? (_) => setState(() => _pressed = true)
-              : null,
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTap: widget.enabled ? widget.onBrowse : null,
-          child: zone,
+        // Not onShowHoverHighlight: it goes quiet after a touch, on devices
+        // that have both.
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: widget.enabled
+                ? (_) => setState(() => _pressed = true)
+                : null,
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            onTap: widget.enabled ? widget.onBrowse : null,
+            child: zone,
+          ),
         ),
       ),
     );
@@ -1477,14 +1482,19 @@ class _RowActionState extends State<_RowAction> {
             },
             onShowFocusHighlight: (value) =>
                 setState(() => _focusVisible = value),
-            onShowHoverHighlight: (value) => setState(() => _hovered = value),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => setState(() => _pressed = true),
-              onTapUp: (_) => setState(() => _pressed = false),
-              onTapCancel: () => setState(() => _pressed = false),
-              onTap: widget.onTap,
-              child: pressed,
+            // Not onShowHoverHighlight: it goes quiet after a touch, on devices
+            // that have both.
+            child: MouseRegion(
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() => _hovered = false),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) => setState(() => _pressed = true),
+                onTapUp: (_) => setState(() => _pressed = false),
+                onTapCancel: () => setState(() => _pressed = false),
+                onTap: widget.onTap,
+                child: pressed,
+              ),
             ),
           ),
         ),

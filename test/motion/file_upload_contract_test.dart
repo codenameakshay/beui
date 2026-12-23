@@ -1,6 +1,5 @@
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/_dashed_border.dart';
-import 'package:beui/src/motion/file_upload.dart' show beuiFileUploadMessages;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -577,6 +576,44 @@ void main() {
       await _run(tester, 400);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets('the drop zone answers a hover, and a row button a press', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(_list(value: _items, onRetry: (_) {}), width: 400),
+    );
+    await _run(tester, 400);
+    final colors = BeuiColors.light();
+    Color dashes() => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.foregroundPainter)
+        .whereType<BeuiDashedFramePainter>()
+        .first
+        .color;
+    expect(dashes(), colors.border);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('Drop files here')));
+    await _run(tester, 200);
+    expect(dashes(), colors.foreground.withValues(alpha: 0.4));
+
+    final icon = find.byIcon(LucideIcons.rotate_ccw);
+    double scale() => tester
+        .widgetList<Transform>(
+          find.ancestor(of: icon, matching: find.byType(Transform)),
+        )
+        .map((t) => t.transform.entry(0, 0))
+        .reduce((a, b) => a * b);
+    expect(scale(), 1);
+    final finger = await tester.startGesture(tester.getCenter(icon));
+    await _run(tester, 200);
+    expect(scale(), 0.95);
+    await finger.up();
+    await _run(tester, 200);
+    expect(find.byType(BeuiFileUpload), findsOneWidget);
   });
 }
 
