@@ -905,6 +905,9 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
                 PointerDeviceKind.stylus,
                 PointerDeviceKind.invertedStylus,
               },
+              // A reader already has the text from the node below. Here the long
+              // press would be a target of its own, with nothing to say.
+              excludeFromSemantics: true,
               onLongPressStart: (_) => _show(immediate: true),
               onLongPressEnd: (_) {
                 _touchStart = null;

@@ -155,4 +155,106 @@ void main() {
       greaterThan(tester.getRect(find.text('Engineering')).bottom),
     );
   });
+
+  testWidgets('a scroll-to trigger works from the keyboard and has a name', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      beuiTestApp(
+        reduce: true,
+        width: 300,
+        SizedBox(
+          height: 300,
+          child: BeuiSmoothScroll(
+            child: ListView(
+              controller: controller,
+              children: [
+                const BeuiScrollTo(
+                  to: 400,
+                  semanticLabel: 'Further down',
+                  child: SizedBox.square(dimension: 36),
+                ),
+                for (var i = 0; i < 20; i++) const SizedBox(height: 100),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Further down')),
+      isSemantics(isButton: true, isFocusable: true, hasTapAction: true),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 400);
+    handle.dispose();
+  });
+
+  testWidgets('dock items and overflow actions work from the keyboard', (
+    tester,
+  ) async {
+    final pressed = <String>[];
+    await tester.pumpWidget(
+      beuiTestApp(
+        width: 600,
+        Column(
+          children: [
+            BeuiDock(
+              items: [
+                BeuiDockItem(
+                  icon: LucideIcons.house,
+                  tooltip: 'Home',
+                  onTap: () => pressed.add('home'),
+                ),
+                BeuiDockItem(
+                  icon: LucideIcons.mail,
+                  tooltip: 'Mail',
+                  onTap: () => pressed.add('mail'),
+                ),
+              ],
+            ),
+            BeuiOverflowActions(
+              primaryActions: [
+                for (final name in ['Reply'])
+                  BeuiOverflowActionItem(
+                    id: name,
+                    label: name,
+                    onPressed: () => pressed.add(name),
+                  ),
+              ],
+              overflowActions: [
+                for (final name in ['Forward', 'Archive'])
+                  BeuiOverflowActionItem(
+                    id: name,
+                    label: name,
+                    onPressed: () => pressed.add(name),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    Future<void> press(int tabs) async {
+      for (var i = 0; i < tabs; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    await press(1);
+    await press(1);
+    await press(1);
+    expect(pressed, ['home', 'mail', 'Reply']);
+    // The next stop is the toggle, not an action that is still folded away.
+    await press(1);
+    expect(find.text('Archive'), findsOneWidget);
+    expect(pressed, hasLength(3));
+  });
 }

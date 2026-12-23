@@ -9,13 +9,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Focusable nodes with nothing to say.
+/// Focusable or pressable nodes with nothing to say.
 List<String> _nameless(SemanticsNode root) {
   final found = <String>[];
   void visit(SemanticsNode node) {
     final data = node.getSemanticsData();
     if (!node.isMergedIntoParent &&
-        data.flagsCollection.isFocused != Tristate.none &&
+        (data.flagsCollection.isFocused != Tristate.none ||
+            data.hasAction(SemanticsAction.tap) ||
+            data.hasAction(SemanticsAction.longPress)) &&
         !data.flagsCollection.isTextField &&
         data.label.isEmpty &&
         data.value.isEmpty &&
@@ -58,7 +60,9 @@ List<String> _nameless(SemanticsNode root) {
 }
 
 void main() {
-  testWidgets('no gallery demo has a nameless focus stop', (tester) async {
+  testWidgets('no gallery demo has a nameless focus stop or tap target', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(760, 2000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);

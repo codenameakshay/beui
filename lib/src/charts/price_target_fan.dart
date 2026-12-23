@@ -707,6 +707,8 @@ class BeuiPriceTargetSvg extends StatelessWidget {
             if (event.kind != PointerDeviceKind.touch) state.setActiveId(null);
           },
           child: GestureDetector(
+            // The points say themselves; the plot is only where to press.
+            excludeFromSemantics: true,
             onHorizontalDragUpdate: (event) =>
                 state._moveTo(event.localPosition),
             child: Stack(
@@ -715,6 +717,7 @@ class BeuiPriceTargetSvg extends StatelessWidget {
                 Positioned.fill(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
                     onTapDown: (event) => state._moveTo(event.localPosition),
                     onHorizontalDragUpdate: (event) =>
                         state._moveTo(event.localPosition),

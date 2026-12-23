@@ -7,6 +7,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_key_button.dart';
 import '_title_hint.dart';
 
 /// English strings of [BeuiOverflowActions], under the `overflowActions`
@@ -360,10 +361,12 @@ class _ActionButtonState extends State<_ActionButton> {
 
     if (item.disabled) body = Opacity(opacity: 0.45, child: body);
 
-    return Semantics(
-      button: true,
+    return BeuiKeyButton(
       enabled: !item.disabled,
       label: item.semanticLabel ?? item.label,
+      onPressed: widget.onAction,
+      borderRadius: BorderRadius.circular(999),
+      ringOffset: 2,
       child: MouseRegion(
         cursor: item.disabled
             ? SystemMouseCursors.basic
@@ -476,9 +479,11 @@ class _ToggleState extends State<_Toggle> {
       child: body,
     );
 
-    return Semantics(
-      button: true,
+    return BeuiKeyButton(
       label: widget.label,
+      onPressed: widget.onPressed,
+      borderRadius: BorderRadius.circular(999),
+      ringOffset: 2,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),

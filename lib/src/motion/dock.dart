@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_key_button.dart';
 
 /// One entry in a [BeuiDock] — an action, or a [BeuiDockItem.separator].
 ///
@@ -412,19 +413,23 @@ class _DockItemView extends StatelessWidget {
       child: Center(child: glyph),
     );
 
-    if (item.tooltip != null) {
-      content = Semantics(
+    final onTap = item.onTap;
+    if (onTap != null) {
+      content = BeuiKeyButton(
         label: item.tooltip,
-        button: item.onTap != null,
-        child: content,
+        // `aria-pressed`, said only of the active one.
+        toggled: item.active ? true : null,
+        onPressed: onTap,
+        borderRadius: BorderRadius.circular(12),
+        ringOffset: 2,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: MouseRegion(cursor: SystemMouseCursors.click, child: content),
+        ),
       );
-    }
-    if (item.onTap != null) {
-      content = GestureDetector(
-        onTap: item.onTap,
-        behavior: HitTestBehavior.opaque,
-        child: MouseRegion(cursor: SystemMouseCursors.click, child: content),
-      );
+    } else if (item.tooltip != null) {
+      content = Semantics(label: item.tooltip, child: content);
     }
 
     // Faithful (no magnification) → fixed-size item, no scaling at all.

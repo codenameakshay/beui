@@ -343,10 +343,17 @@ class _BeuiPopoverState extends State<BeuiPopover> {
     final trigger = KeyedSubtree(key: _triggerKey, child: widget.child);
 
     Widget triggerWrapped = widget.trigger == BeuiPopoverTrigger.click
-        ? GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _setOpen(!_open),
-            child: trigger,
+        // One node with the trigger's own name, that says whether it is open.
+        ? MergeSemantics(
+            child: Semantics(
+              button: true,
+              expanded: _open,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _setOpen(!_open),
+                child: trigger,
+              ),
+            ),
           )
         : BeuiFocusableDetector(
             focusNode: _hoverFocus,

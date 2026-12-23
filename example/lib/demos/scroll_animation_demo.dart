@@ -111,6 +111,7 @@ class _SmoothScrollPreview extends StatelessWidget {
                   bottom: 12,
                   child: BeuiScrollTo(
                     to: 0,
+                    semanticLabel: 'Back to top',
                     child: Container(
                       width: 36,
                       height: 36,

@@ -30,25 +30,31 @@ class _ClickBurstDemoState extends State<_ClickBurstDemo> {
           origin: BeuiBurstOrigin.center,
           count: 14,
           spread: 44,
-          child: GestureDetector(
-            onTap: () => setState(() => _done = !_done),
-            child: Container(
-              width: 56,
-              height: 56,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: _done ? const Color(0xFF10B981) : null,
-                border: Border.all(
-                  color: _done ? const Color(0xFF10B981) : colors.border,
-                  width: 1,
-                ),
-              ),
-              child: CustomPaint(
-                size: const Size.square(24),
-                painter: _TickPainter(
-                  done: _done,
-                  muted: colors.mutedForeground,
+          child: MergeSemantics(
+            child: Semantics(
+              checked: _done,
+              label: 'Done',
+              child: GestureDetector(
+                onTap: () => setState(() => _done = !_done),
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _done ? const Color(0xFF10B981) : null,
+                    border: Border.all(
+                      color: _done ? const Color(0xFF10B981) : colors.border,
+                      width: 1,
+                    ),
+                  ),
+                  child: CustomPaint(
+                    size: const Size.square(24),
+                    painter: _TickPainter(
+                      done: _done,
+                      muted: colors.mutedForeground,
+                    ),
+                  ),
                 ),
               ),
             ),
