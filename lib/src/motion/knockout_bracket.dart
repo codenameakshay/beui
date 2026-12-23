@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_input_modality.dart';
+import 'tooltip.dart';
 
 // ── Data model ───────────────────────────────────────────────────────────────
 // One-to-one with the source `Team` / `MatchSide` / `Match` / `Round` types.
@@ -158,6 +162,24 @@ double _colX(int r, int page) => _padX + (r - page) * _colW;
 bool _isInWindow(int r, int page, int visibleCols) =>
     r >= page && r < page + visibleCols;
 
+/// English defaults for [BeuiKnockoutBracket]. Pass its `labels` to override one,
+/// or a [BeuiLocaleProvider] to translate the whole app.
+const Map<String, String> beuiKnockoutBracketMessages = {
+  'label': 'Tournament bracket',
+  'previousRound': 'Previous round',
+  'nextRound': 'Next round',
+  'showing': 'Showing {rounds}',
+  'thirdPlace': 'Third place play-off',
+  'tbd': 'TBD',
+  'fullTime': 'FT',
+  'fullTimePenalties': 'FT (P)',
+  'sideScore': '{team} {score}',
+  'sideScorePenalties': '{team} {score} ({penalties} on penalties)',
+  'matchResult': '{round}: {home}, {away}',
+  'matchVersus': '{round}: {home} versus {away}',
+  'winner': '{team} won',
+};
+
 /// A tournament knockout bracket that pages between rounds — the Flutter port of
 /// beUI's `knockout-bracket`.
 ///
@@ -195,7 +217,8 @@ class BeuiKnockoutBracket extends StatefulWidget {
     required this.rounds,
     this.initialRound = 1,
     this.thirdPlace,
-    this.thirdPlaceLabel = 'Third place play-off',
+    this.thirdPlaceLabel,
+    this.labels,
     this.onRoundChanged,
     this.flagBuilder,
     super.key,
@@ -215,9 +238,14 @@ class BeuiKnockoutBracket extends StatefulWidget {
   /// unaffected by [initialRound].
   final BeuiMatch? thirdPlace;
 
-  /// Heading over [thirdPlace]. Defaults to `"Third place play-off"`; rename it
-  /// when a tournament calls the fixture something else ("Bronze match").
-  final String thirdPlaceLabel;
+  /// Heading over [thirdPlace]. Null uses the translated `thirdPlace` string,
+  /// "Third place play-off" in English; rename it when a tournament calls the
+  /// fixture something else ("Bronze match").
+  final String? thirdPlaceLabel;
+
+  /// Overrides for the built-in strings, over [BeuiLocaleProvider] and the
+  /// English defaults in [beuiKnockoutBracketMessages].
+  final Map<String, String>? labels;
 
   /// Called with the new leftmost-round index whenever the user pages.
   final ValueChanged<int>? onRoundChanged;
@@ -236,6 +264,9 @@ class BeuiKnockoutBracket extends StatefulWidget {
 
 class _BeuiKnockoutBracketState extends State<BeuiKnockoutBracket> {
   late int _page;
+  BeuiTranslator? _translator;
+
+  BeuiTranslator get _t => _translator!;
 
   int get _maxPage =>
       (widget.rounds.length - (widget.rounds.length < 2 ? 1 : 2)).clamp(
@@ -266,171 +297,237 @@ class _BeuiKnockoutBracketState extends State<BeuiKnockoutBracket> {
 
   @override
   Widget build(BuildContext context) {
+    _translator = BeuiTranslator.of(
+      context,
+      'knockoutBracket',
+      beuiKnockoutBracketMessages,
+      widget.labels,
+    );
+    final rounds = widget.rounds;
+    // An empty draw draws nothing. The page is held inside the rounds that are
+    // left, so a shrinking draw never reads past its last column.
+    if (rounds.isEmpty) return const SizedBox.shrink();
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
-    final rounds = widget.rounds;
-    final page = _page;
+    final page = _page.clamp(0, _maxPage);
+    final thirdPlaceLabel = widget.thirdPlaceLabel ?? _t('thirdPlace');
     final visibleCols = rounds.length < _visibleColsMax
         ? rounds.length
         : _visibleColsMax;
+    // Spoken, not drawn: the live region announces each page change.
+    final pageStatus = _t('showing', {
+      'rounds': _joinRoundNames([
+        for (var r = page; r < rounds.length && r < page + visibleCols; r++)
+          rounds[r].name,
+      ]),
+    });
 
     final layout = _computeLayout(rounds, page, visibleCols);
     final containerWidth =
         visibleCols * _cardW + (visibleCols - 1) * _gapX + 2 * _padX;
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SizedBox(
-        width: containerWidth,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header — gliding round titles (clipped at the canvas edge) plus
-            // the chevron buttons, which sit outside that clip.
-            SizedBox(
-              height: _headerH,
-              width: containerWidth,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: ClipRect(
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          for (var r = 0; r < rounds.length; r++)
-                            _ReflowSlot(
-                              key: ValueKey('title-${rounds[r].name}'),
-                              target: Offset(_colX(r, page), 0),
-                              opacity: _isInWindow(r, page, visibleCols)
-                                  ? 1
-                                  : 0,
-                              reduce: reduce,
-                              child: SizedBox(
-                                width: _cardW,
-                                height: _headerH,
-                                child: Center(
-                                  child: Text(
-                                    rounds[r].name,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: colors.foreground,
+    // Cards and connectors are fixed 250x124 and the stage is computed from
+    // them, so text cannot grow the bracket. Text scale is capped at 1.2, the
+    // largest that still fits a card's height; beyond it the text would spill
+    // out of the card.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.2,
+      child: Semantics(
+        container: true,
+        label: _t('label'),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: containerWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                BeuiAnnouncer(pageStatus),
+                // Header — gliding round titles (clipped at the canvas edge) plus
+                // the chevron buttons, which sit outside that clip.
+                SizedBox(
+                  height: _headerH,
+                  width: containerWidth,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: ClipRect(
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              for (var r = 0; r < rounds.length; r++)
+                                _ReflowSlot(
+                                  key: ValueKey('title-${rounds[r].name}'),
+                                  target: Offset(_colX(r, page), 0),
+                                  opacity: _isInWindow(r, page, visibleCols)
+                                      ? 1
+                                      : 0,
+                                  reduce: reduce,
+                                  child: SizedBox(
+                                    width: _cardW,
+                                    height: _headerH,
+                                    child: Center(
+                                      child: Text(
+                                        rounds[r].name,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight:
+                                              FontWeight.w500, // font-medium
+                                          color: colors.foreground,
+                                        ),
+                                      ),
                                     ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (page > 0)
+                        Positioned(
+                          left: _padX,
+                          top: 0,
+                          bottom: 0,
+                          child: Center(
+                            // The name and the tap action live on this node. The
+                            // tooltip's own semantics are excluded: upstream does not
+                            // announce tooltip text, and a merged label would name
+                            // the button twice.
+                            child: Semantics(
+                              button: true,
+                              label: _t('previousRound'),
+                              onTap: () => _goto(page - 1),
+                              child: ExcludeSemantics(
+                                child: BeuiTooltip(
+                                  content: ExcludeSemantics(
+                                    child: Text(_t('previousRound')),
+                                  ),
+                                  side: BeuiTooltipSide.right,
+                                  child: _ChevronButton(
+                                    colors: colors,
+                                    icon: LucideIcons.chevron_left,
+                                    onPressed: () => _goto(page - 1),
                                   ),
                                 ),
                               ),
                             ),
+                          ),
+                        ),
+                      if (page < _maxPage)
+                        Positioned(
+                          right: _padX,
+                          top: 0,
+                          bottom: 0,
+                          child: Center(
+                            child: Semantics(
+                              button: true,
+                              label: _t('nextRound'),
+                              onTap: () => _goto(page + 1),
+                              child: ExcludeSemantics(
+                                child: BeuiTooltip(
+                                  content: ExcludeSemantics(
+                                    child: Text(_t('nextRound')),
+                                  ),
+                                  side: BeuiTooltipSide.left,
+                                  child: _ChevronButton(
+                                    colors: colors,
+                                    icon: LucideIcons.chevron_right,
+                                    onPressed: () => _goto(page + 1),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                // Stage — height springs with REFLOW so the bracket collapses as one
+                // piece with the cards.
+                _ReflowHeight(
+                  height: layout.containerHeight,
+                  width: containerWidth,
+                  reduce: reduce,
+                  child: ClipRect(
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        // Connectors first → drawn behind the cards.
+                        for (final c in layout.connectors)
+                          _ReflowConnector(
+                            key: ValueKey('conn-${c.key}'),
+                            connector: c,
+                            color: colors.border,
+                            reduce: reduce,
+                          ),
+                        for (var r = 0; r < rounds.length; r++)
+                          for (var k = 0; k < rounds[r].matches.length; k++)
+                            _ReflowSlot(
+                              key: ValueKey('card-${rounds[r].matches[k].id}'),
+                              target: Offset(
+                                _colX(r, page),
+                                layout.centers[r][k] - _cardH / 2,
+                              ),
+                              opacity: _isInWindow(r, page, visibleCols)
+                                  ? 1
+                                  : 0,
+                              reduce: reduce,
+                              child: _MatchCard(
+                                match: rounds[r].matches[k],
+                                roundName: rounds[r].name,
+                                colors: colors,
+                                flagBuilder: widget.flagBuilder,
+                                t: _t,
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Outside the bracket stage — the play-off feeds off the
+                // semi-finals rather than into the final, so it gets its own rule
+                // instead of a column and never pages with the tree.
+                if (widget.thirdPlace != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 32),
+                    child: Container(
+                      width: containerWidth,
+                      padding: const EdgeInsets.only(left: _padX, top: 24),
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: colors.border)),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            thirdPlaceLabel,
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 20 / 14,
+                              color: colors.mutedForeground.withValues(
+                                alpha: 0.7,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          _MatchCard(
+                            match: widget.thirdPlace!,
+                            roundName: thirdPlaceLabel,
+                            colors: colors,
+                            flagBuilder: widget.flagBuilder,
+                            t: _t,
+                          ),
                         ],
                       ),
                     ),
                   ),
-                  if (page > 0)
-                    Positioned(
-                      left: _padX,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _ChevronButton(
-                          colors: colors,
-                          icon: LucideIcons.chevron_left,
-                          semanticLabel: 'Previous round',
-                          onPressed: () => _goto(page - 1),
-                        ),
-                      ),
-                    ),
-                  if (page < _maxPage)
-                    Positioned(
-                      right: _padX,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _ChevronButton(
-                          colors: colors,
-                          icon: LucideIcons.chevron_right,
-                          semanticLabel: 'Next round',
-                          onPressed: () => _goto(page + 1),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
-            // Stage — height springs with REFLOW so the bracket collapses as one
-            // piece with the cards.
-            _ReflowHeight(
-              height: layout.containerHeight,
-              width: containerWidth,
-              reduce: reduce,
-              child: ClipRect(
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // Connectors first → drawn behind the cards.
-                    for (final c in layout.connectors)
-                      _ReflowConnector(
-                        key: ValueKey('conn-${c.key}'),
-                        connector: c,
-                        color: colors.border,
-                        reduce: reduce,
-                      ),
-                    for (var r = 0; r < rounds.length; r++)
-                      for (var k = 0; k < rounds[r].matches.length; k++)
-                        _ReflowSlot(
-                          key: ValueKey('card-${rounds[r].matches[k].id}'),
-                          target: Offset(
-                            _colX(r, page),
-                            layout.centers[r][k] - _cardH / 2,
-                          ),
-                          opacity: _isInWindow(r, page, visibleCols) ? 1 : 0,
-                          reduce: reduce,
-                          child: _MatchCard(
-                            match: rounds[r].matches[k],
-                            colors: colors,
-                            flagBuilder: widget.flagBuilder,
-                          ),
-                        ),
-                  ],
-                ),
-              ),
-            ),
-            // Outside the bracket stage — the play-off feeds off the
-            // semi-finals rather than into the final, so it gets its own rule
-            // instead of a column and never pages with the tree.
-            if (widget.thirdPlace != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 32),
-                child: Container(
-                  width: containerWidth,
-                  padding: const EdgeInsets.only(left: _padX, top: 24),
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: colors.border)),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.thirdPlaceLabel,
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 20 / 14,
-                          color: colors.mutedForeground.withValues(alpha: 0.7),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _MatchCard(
-                        match: widget.thirdPlace!,
-                        colors: colors,
-                        flagBuilder: widget.flagBuilder,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
+          ),
         ),
       ),
     );
@@ -718,13 +815,17 @@ class _ConnectorPainter extends CustomPainter {
 class _MatchCard extends StatelessWidget {
   const _MatchCard({
     required this.match,
+    required this.roundName,
     required this.colors,
     required this.flagBuilder,
+    required this.t,
   });
 
   final BeuiMatch match;
+  final String roundName;
   final BeuiColors colors;
   final Widget Function(BuildContext, BeuiTeam)? flagBuilder;
+  final BeuiTranslator t;
 
   @override
   Widget build(BuildContext context) {
@@ -733,11 +834,11 @@ class _MatchCard extends StatelessWidget {
     final shootout =
         match.home.penalties != null || match.away.penalties != null;
     final badge = match.status == BeuiMatchStatus.finished
-        ? (shootout ? 'FT (P)' : 'FT')
+        ? t(shootout ? 'fullTimePenalties' : 'fullTime')
         : null;
 
     return Semantics(
-      label: _matchLabel(match),
+      label: _matchLabel(match, roundName, t),
       container: true,
       child: Container(
         width: _cardW,
@@ -748,64 +849,76 @@ class _MatchCard extends StatelessWidget {
           border: Border.all(color: colors.border),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+        // The card is a fixed box, so its content scales down to fit it rather
+        // than spilling out at large text sizes.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: _cardW - 32,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    [
-                      if (match.date != null) match.date!,
-                      if (match.time != null) match.time!,
-                    ].join(', '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 20 / 14,
-                      color: colors.mutedForeground,
-                    ),
-                  ),
-                ),
-                if (badge != null) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: colors.background,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      badge,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 20 / 12,
-                        fontWeight: FontWeight.w500,
-                        color: colors.mutedForeground,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        [
+                          if (match.date != null) match.date!,
+                          if (match.time != null) match.time!,
+                        ].join(', '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 20 / 14,
+                          color: colors.mutedForeground,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    if (badge != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: colors.background,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          badge,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 20 / 12,
+                            fontWeight: FontWeight.w500,
+                            color: colors.mutedForeground,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _TeamRow(
+                  side: match.home,
+                  decided: decided,
+                  isWinner: decided && match.winner == BeuiMatchWinner.home,
+                  colors: colors,
+                  flagBuilder: flagBuilder,
+                  t: t,
+                ),
+                const SizedBox(height: 10),
+                _TeamRow(
+                  side: match.away,
+                  decided: decided,
+                  isWinner: decided && match.winner == BeuiMatchWinner.away,
+                  colors: colors,
+                  flagBuilder: flagBuilder,
+                  t: t,
+                ),
               ],
             ),
-            const SizedBox(height: 12),
-            _TeamRow(
-              side: match.home,
-              decided: decided,
-              isWinner: decided && match.winner == BeuiMatchWinner.home,
-              colors: colors,
-              flagBuilder: flagBuilder,
-            ),
-            const SizedBox(height: 10),
-            _TeamRow(
-              side: match.away,
-              decided: decided,
-              isWinner: decided && match.winner == BeuiMatchWinner.away,
-              colors: colors,
-              flagBuilder: flagBuilder,
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -819,6 +932,7 @@ class _TeamRow extends StatelessWidget {
     required this.decided,
     required this.colors,
     required this.flagBuilder,
+    required this.t,
   });
 
   final BeuiMatchSide side;
@@ -826,6 +940,7 @@ class _TeamRow extends StatelessWidget {
   final bool decided;
   final BeuiColors colors;
   final Widget Function(BuildContext, BeuiTeam)? flagBuilder;
+  final BeuiTranslator t;
 
   @override
   Widget build(BuildContext context) {
@@ -847,7 +962,7 @@ class _TeamRow extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Text(
-            team?.name ?? 'TBD',
+            team?.name ?? t('tbd'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -936,9 +1051,9 @@ Widget _initialsSlot(BeuiColors colors, String name) => SizedBox(
       child: Text(
         beuiKnockoutInitials(name),
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           height: 1,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w500, // font-medium
           color: colors.foreground,
         ),
       ),
@@ -967,18 +1082,17 @@ class _WinnerMarkerPainter extends CustomPainter {
 }
 
 /// A 44px chevron hit target wrapping a 36px circular affordance whose fill
-/// lights up on hover/focus (source `group-hover:bg-foreground/10`).
+/// lights up on hover (source `group-hover:bg-foreground/10`). Keyboard focus
+/// shows a ring instead.
 class _ChevronButton extends StatefulWidget {
   const _ChevronButton({
     required this.colors,
     required this.icon,
-    required this.semanticLabel,
     required this.onPressed,
   });
 
   final BeuiColors colors;
   final IconData icon;
-  final String semanticLabel;
   final VoidCallback onPressed;
 
   @override
@@ -990,16 +1104,33 @@ class _ChevronButtonState extends State<_ChevronButton> {
   bool _focus = false;
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
-    final active = _hover || _focus;
+    // Named and actioned by the wrapper in the bracket, which excludes this
+    // subtree from semantics. Only the focus and the pointer live here.
     return Semantics(
       button: true,
-      label: widget.semanticLabel,
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hover = v),
-        onShowFocusHighlight: (v) => setState(() => _focus = v),
+        onFocusChange: (v) => setState(() => _focus = v),
         shortcuts: const {
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
           SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
@@ -1012,30 +1143,38 @@ class _ChevronButtonState extends State<_ChevronButton> {
             },
           ),
         },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: BeuiFocusRing(
-                focused: _focus,
-                borderRadius: BorderRadius.circular(18),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: active
-                        ? colors.foreground.withValues(alpha: 0.1)
-                        : Colors.transparent,
-                  ),
-                  child: Icon(
-                    widget.icon,
-                    size: 20,
-                    color: active ? colors.foreground : colors.mutedForeground,
+        // Hover is a MouseRegion, not the focus detector's hover hook, which goes
+        // quiet after any touch. The ring follows keyboard focus only.
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onPressed,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: BeuiFocusRing(
+                  focused: _focus && BeuiInputModality.keyboard.value,
+                  borderRadius: BorderRadius.circular(18),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _hover
+                          ? colors.foreground.withValues(alpha: 0.1)
+                          : Colors.transparent,
+                    ),
+                    child: Icon(
+                      widget.icon,
+                      size: 20,
+                      color: _hover
+                          ? colors.foreground
+                          : colors.mutedForeground,
+                    ),
                   ),
                 ),
               ),
@@ -1047,29 +1186,50 @@ class _ChevronButtonState extends State<_ChevronButton> {
   }
 }
 
-String _sideLabel(BeuiMatchSide side) {
-  final name = side.team?.name ?? 'TBD';
-  if (side.score == null) return name;
-  final pen = side.penalties != null ? ' (${side.penalties} on penalties)' : '';
-  return '$name ${side.score}$pen';
+String _sideLabel(BeuiMatchSide side, BeuiTranslator t) {
+  final team = side.team?.name ?? t('tbd');
+  final score = side.score;
+  if (score == null) return team;
+  final penalties = side.penalties;
+  return penalties != null
+      ? t('sideScorePenalties', {
+          'team': team,
+          'score': score,
+          'penalties': penalties,
+        })
+      : t('sideScore', {'team': team, 'score': score});
 }
 
-String _matchLabel(BeuiMatch m) {
-  final sides = m.status == BeuiMatchStatus.finished
-      ? '${_sideLabel(m.home)}, ${_sideLabel(m.away)}'
-      : '${_sideLabel(m.home)} versus ${_sideLabel(m.away)}';
+/// The card's spoken label, built from whole templates so a translator can
+/// reorder the round, the sides and the winner.
+String _matchLabel(BeuiMatch m, String roundName, BeuiTranslator t) {
+  final finished = m.status == BeuiMatchStatus.finished;
+  final sides = t(finished ? 'matchResult' : 'matchVersus', {
+    'round': roundName,
+    'home': _sideLabel(m.home, t),
+    'away': _sideLabel(m.away, t),
+  });
   final schedule = [
     if (m.date != null) m.date!,
     if (m.time != null) m.time!,
   ].join(', ');
-  final when = m.status == BeuiMatchStatus.upcoming && schedule.isNotEmpty
-      ? ', $schedule'
-      : '';
+  final when = !finished && schedule.isNotEmpty ? ', $schedule' : '';
   final winnerName = switch (m.winner) {
     BeuiMatchWinner.home => m.home.team?.name,
     BeuiMatchWinner.away => m.away.team?.name,
     null => null,
   };
-  final outcome = winnerName != null ? ', $winnerName won' : '';
+  final outcome = winnerName != null
+      ? ', ${t('winner', {'team': winnerName})}'
+      : '';
   return '$sides$when$outcome';
+}
+
+/// Joins round names for the page announcement: "A", "A and B", "A, B, and C".
+/// English for every locale, since this package has no list formatter.
+String _joinRoundNames(List<String> names) {
+  if (names.isEmpty) return '';
+  if (names.length == 1) return names.single;
+  if (names.length == 2) return '${names[0]} and ${names[1]}';
+  return '${names.sublist(0, names.length - 1).join(', ')}, and ${names.last}';
 }

@@ -230,7 +230,9 @@ void main() {
             await tester.pumpAndSettle();
             final origin = tester.getTopLeft(find.byKey(capture));
             final rect = _trigger(tester, 'Open');
-            final inside = rect.topLeft - origin + const Offset(6, 6);
+            // 10px in: the 2px focus ring now sits on the edge of a pill, so a
+            // point 6px into its corner would land on the ring.
+            final inside = rect.topLeft - origin + const Offset(10, 10);
             final edge = Offset(
               (rect.left - origin.dx).ceilToDouble(),
               rect.center.dy - origin.dy,
@@ -247,7 +249,7 @@ void main() {
             expect(await _pixel(tester, capture, inside), surface);
             expect(
               (await _pixel(tester, capture, edge)).toARGB32(),
-              composite(colors.focusRing, surface).toARGB32(),
+              composite(colors.mutedForeground, surface).toARGB32(),
             );
             final pointer = await tester.createGesture(
               kind: PointerDeviceKind.mouse,

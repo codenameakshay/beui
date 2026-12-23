@@ -48,6 +48,7 @@ class _TabsDemoState extends State<_TabsDemo> {
               colors,
               'Pill',
               BeuiTabs<String>(
+                sound: true,
                 variant: BeuiTabsVariant.pill,
                 value: _pill,
                 onChanged: (v) => setState(() => _pill = v),
@@ -79,6 +80,7 @@ class _TabsDemoState extends State<_TabsDemo> {
                 child: SizedBox(
                   width: 320,
                   child: BeuiTabs<String>(
+                    sound: true,
                     variant: BeuiTabsVariant.pill,
                     value: _overflow,
                     onChanged: (v) => setState(() => _overflow = v),
@@ -99,6 +101,7 @@ class _TabsDemoState extends State<_TabsDemo> {
               colors,
               'Segment',
               BeuiTabs<String>(
+                sound: true,
                 variant: BeuiTabsVariant.segment,
                 value: _segment,
                 onChanged: (v) => setState(() => _segment = v),
@@ -114,6 +117,7 @@ class _TabsDemoState extends State<_TabsDemo> {
               colors,
               'Icon on selected',
               BeuiTabs<String>(
+                sound: true,
                 variant: BeuiTabsVariant.pill,
                 icons: BeuiTabsIcons.selected,
                 value: _icons,
@@ -142,6 +146,7 @@ class _TabsDemoState extends State<_TabsDemo> {
               colors,
               'Underline',
               BeuiTabs<String>(
+                sound: true,
                 variant: BeuiTabsVariant.underline,
                 value: _underline,
                 onChanged: (v) => setState(() => _underline = v),

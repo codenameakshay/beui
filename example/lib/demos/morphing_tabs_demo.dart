@@ -100,7 +100,7 @@ class _RoomPanel extends StatelessWidget {
                 style: const TextStyle(
                   color: Color(0x66000000),
                   fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                   letterSpacing: 2.4,
                 ),
               ),
