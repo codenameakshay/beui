@@ -53,10 +53,10 @@ void main() {
       var browsed = 0;
       await tester.pumpWidget(_wrap(BeuiFileUpload(onBrowse: () => browsed++)));
       await tester.pumpAndSettle();
-      expect(find.text('Add files'), findsOneWidget);
-      expect(find.text('Choose files to upload'), findsOneWidget);
-      expect(find.text('Browse files'), findsOneWidget);
-      await tester.tap(find.text('Add files'));
+      expect(find.text('Drop files here'), findsOneWidget);
+      expect(find.text('Add files to the upload queue'), findsOneWidget);
+      expect(find.text('Browse'), findsOneWidget);
+      await tester.tap(find.text('Drop files here'));
       expect(browsed, 1);
     });
 
@@ -149,7 +149,7 @@ void main() {
         _wrap(const BeuiFileUpload(variant: BeuiFileUploadVariant.centered)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Add files'), findsOneWidget);
+      expect(find.text('Drop files here'), findsOneWidget);
       expect(find.byIcon(LucideIcons.cloud_upload), findsOneWidget);
     });
 
@@ -264,9 +264,11 @@ void main() {
       expect(semantics.properties.value, endsWith('%'));
     });
 
-    testWidgets('error row meta renders the error text in destructive color', (
+    testWidgets('error row meta is one muted line with the error appended', (
       tester,
     ) async {
+      // Source: `{kind} · {size}{error ? " · error" : null}` in one
+      // text-muted-foreground line. No destructive colour, no weight.
       await tester.pumpWidget(_wrap(const BeuiFileUpload(value: _items)));
       await tester.pump(const Duration(milliseconds: 400));
       final richText = tester
@@ -280,8 +282,8 @@ void main() {
                 (s) => (s as TextSpan).text?.contains('Network lost') ?? false,
               )
               as TextSpan;
-      expect(errorSpan.style?.color, BeuiColors.light().destructive);
-      expect(errorSpan.style?.fontWeight, FontWeight.w500);
+      expect(errorSpan.style, isNull);
+      expect(span.style?.color, BeuiColors.light().mutedForeground);
     });
 
     testWidgets('dark mode uses colors.success, not a hardcoded hex', (
