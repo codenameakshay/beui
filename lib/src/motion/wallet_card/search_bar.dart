@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart' show SingleMotionBuilder;
+import '../_press_target.dart';
 import '_constants.dart';
 import '_morph.dart';
+import 'messages.dart';
 
 /// Search icon that morphs into a full-width search bar via the shared morph,
-/// growing leftward across the header row — the Flutter port of the source's
+/// growing leftward across the header row - the Flutter port of the source's
 /// `SearchBar`. The recent-searches results render below the bar; filtering
 /// resizes only that list, never re-firing the box morph.
 ///
@@ -18,15 +21,17 @@ import '_morph.dart';
 class WalletSearchBar extends StatefulWidget {
   /// Creates the search bar.
   const WalletSearchBar({
-    this.placeholder = 'Search',
+    this.placeholder,
     this.recent = const [],
     this.onChanged,
     this.onSubmitted,
+    this.labels,
     super.key,
   });
 
-  /// Input hint (source `placeholder`).
-  final String placeholder;
+  /// Input hint (source `placeholder`). Null uses the `searchPlaceholder`
+  /// message.
+  final String? placeholder;
 
   /// Recent searches listed in the open panel.
   final List<String> recent;
@@ -36,6 +41,9 @@ class WalletSearchBar extends StatefulWidget {
 
   /// Called on Enter / recent tap.
   final ValueChanged<String>? onSubmitted;
+
+  /// Overrides any built-in string (see [beuiWalletCardMessages]).
+  final Map<String, String>? labels;
 
   @override
   State<WalletSearchBar> createState() => _WalletSearchBarState();
@@ -81,32 +89,51 @@ class _WalletSearchBarState extends State<WalletSearchBar> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final t = BeuiTranslator.of(
+      context,
+      'walletCard',
+      beuiWalletCardMessages,
+      widget.labels,
+    );
 
     return MorphPanel(
       open: _open,
       onOpen: _openBar,
       onDismiss: _close,
       armDelayMs: 260,
-      trigger: _trigger(colors),
-      panelBuilder: (context, info) => _panel(context, colors, info),
+      trigger: _trigger(colors, t),
+      panelBuilder: (context, info) => _panel(context, colors, info, t),
     );
   }
 
-  Widget _trigger(BeuiColors colors) {
-    return SizedBox(
-      width: 32,
-      height: 32,
-      child: Center(
+  Widget _trigger(BeuiColors colors, BeuiTranslator t) {
+    return BeuiPressTarget(
+      label: t('search'),
+      ringRadius: 16,
+      onActivate: (_) => _openBar(),
+      builder: (context, state) => Container(
+        width: 32, // h-8 w-8
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: state.hovered ? colors.muted : Colors.transparent,
+          shape: BoxShape.circle, // rounded-full
+        ),
         child: Icon(
           LucideIcons.search,
           size: 16,
-          color: colors.mutedForeground,
+          color: state.hovered ? colors.foreground : colors.mutedForeground,
         ),
       ),
     );
   }
 
-  Widget _panel(BuildContext context, BeuiColors colors, WalletMorphInfo info) {
+  Widget _panel(
+    BuildContext context,
+    BeuiColors colors,
+    WalletMorphInfo info,
+    BeuiTranslator t,
+  ) {
     final filtered = _filtered;
     final contentOpacity = ((info.progress - 0.15) / 0.85).clamp(0.0, 1.0);
     // Icon+input glide from where the trigger sat toward their final position.
@@ -129,9 +156,9 @@ class _WalletSearchBarState extends State<WalletSearchBar> {
           builder: (context, dx, child) =>
               Transform.translate(offset: Offset(dx, 0), child: child),
           child: SizedBox(
-            height: 36,
+            height: 40, // h-10
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16), // px-4
               child: Row(
                 children: [
                   Icon(
@@ -139,7 +166,7 @@ class _WalletSearchBarState extends State<WalletSearchBar> {
                     size: 16,
                     color: colors.mutedForeground,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10), // gap-2.5
                   Expanded(
                     child: Opacity(
                       opacity: contentOpacity,
@@ -155,7 +182,8 @@ class _WalletSearchBarState extends State<WalletSearchBar> {
                           isDense: true,
                           contentPadding: EdgeInsets.zero,
                           border: InputBorder.none,
-                          hintText: widget.placeholder,
+                          hintText:
+                              widget.placeholder ?? t('searchPlaceholder'),
                           hintStyle: TextStyle(
                             fontSize: 14,
                             color: colors.mutedForeground,
@@ -189,11 +217,13 @@ class _WalletSearchBarState extends State<WalletSearchBar> {
           child: IgnorePointer(
             ignoring: !info.armed,
             child: filtered.isEmpty
-                ? _empty(colors)
+                ? _empty(colors, t)
                 : ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 224),
+                    constraints: const BoxConstraints(
+                      maxHeight: 224,
+                    ), // max-h-56
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(6),
+                      padding: const EdgeInsets.all(8), // p-2
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -221,7 +251,7 @@ class _WalletSearchBarState extends State<WalletSearchBar> {
     );
   }
 
-  Widget _empty(BeuiColors colors) {
+  Widget _empty(BeuiColors colors, BeuiTranslator t) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
       child: Column(
@@ -234,7 +264,7 @@ class _WalletSearchBarState extends State<WalletSearchBar> {
           ),
           const SizedBox(height: 4),
           Text(
-            _value.trim().isNotEmpty ? 'No matches' : 'No recent searches',
+            t(_value.trim().isNotEmpty ? 'noMatches' : 'noRecent'),
             style: TextStyle(fontSize: 14, color: colors.mutedForeground),
           ),
         ],
@@ -243,7 +273,8 @@ class _WalletSearchBarState extends State<WalletSearchBar> {
   }
 }
 
-class _RecentRow extends StatefulWidget {
+/// One recent search: a 32px full-radius row that is a button of its own.
+class _RecentRow extends StatelessWidget {
   const _RecentRow({
     required this.term,
     required this.armed,
@@ -255,30 +286,22 @@ class _RecentRow extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_RecentRow> createState() => _RecentRowState();
-}
-
-class _RecentRowState extends State<_RecentRow> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
-    final hoverActive = widget.armed && _hovered;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Container(
+    return BeuiPressTarget(
+      label: term,
+      ringRadius: 999,
+      onActivate: (_) => onTap(),
+      builder: (context, state) {
+        final hoverActive = armed && state.hovered;
+        return Container(
+          height: 32, // h-8
+          padding: const EdgeInsets.symmetric(horizontal: 8), // px-2
           decoration: BoxDecoration(
             color: hoverActive ? colors.muted : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(999), // rounded-full
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
             children: [
               Icon(
@@ -286,10 +309,10 @@ class _RecentRowState extends State<_RecentRow> {
                 size: 16,
                 color: hoverActive ? colors.foreground : colors.mutedForeground,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 10), // gap-2.5
               Expanded(
                 child: Text(
-                  widget.term,
+                  term,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -302,8 +325,8 @@ class _RecentRowState extends State<_RecentRow> {
               ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

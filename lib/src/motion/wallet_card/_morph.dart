@@ -237,11 +237,9 @@ class _MorphPanelState extends State<MorphPanel> {
           maintainSize: true,
           maintainAnimation: true,
           maintainState: true,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.open ? null : widget.onOpen,
-            child: KeyedSubtree(key: _triggerKey, child: widget.trigger),
-          ),
+          // The trigger is a button of its own (keyboard, semantics, tap), and
+          // calls `onOpen`; wrapping it again would open the panel twice.
+          child: KeyedSubtree(key: _triggerKey, child: widget.trigger),
         ),
       ],
     );

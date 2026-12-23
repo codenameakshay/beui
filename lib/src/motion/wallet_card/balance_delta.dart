@@ -18,6 +18,7 @@ class WalletBalanceDelta extends StatefulWidget {
   const WalletBalanceDelta({
     required this.balance,
     this.initialChange,
+    this.prefix = r'$',
     super.key,
   });
 
@@ -26,6 +27,9 @@ class WalletBalanceDelta extends StatefulWidget {
 
   /// Initial change shown before any live movement (source `initialChange`).
   final double? initialChange;
+
+  /// Currency text placed after the sign (source `prefix`, default `$`).
+  final String prefix;
 
   @override
   State<WalletBalanceDelta> createState() => _WalletBalanceDeltaState();
@@ -120,11 +124,11 @@ class _WalletBalanceDeltaState extends State<WalletBalanceDelta> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '${up ? '+' : '-'}\$${_formatMoney(delta.amount)}',
+                        '${up ? '+' : '-'}${widget.prefix}${_formatMoney(delta.amount)}',
                         style: TextStyle(
                           fontSize: 12, // text-xs
                           height: 16 / 12, // …/16
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500, // font-medium
                           color: tone,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
