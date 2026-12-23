@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_input_modality.dart';
@@ -998,6 +999,16 @@ class _WavePainter extends CustomPainter {
 // Slide action button
 // ---------------------------------------------------------------------------
 
+/// English strings for [BeuiSlideActionButton]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `slideActionButton`, the same keys as the source's
+/// `slideActionButtonMessages`.
+const Map<String, String> beuiSlideActionButtonMessages = {
+  'complete': 'Complete',
+  'thumbLabel': 'Slide action',
+};
+
 /// Drag-the-thumb-to-confirm control — port of `SlideActionButton`.
 ///
 /// The thumb springs with [beuiSpringLayout] on release; crossing [threshold]
@@ -1006,21 +1017,22 @@ class BeuiSlideActionButton extends StatefulWidget {
   /// Creates a slide-to-confirm control.
   const BeuiSlideActionButton({
     required this.child,
-    this.completeLabel = const Text('Complete'),
+    this.completeLabel,
     this.threshold = 0.82,
     this.resetDelay = const Duration(milliseconds: 1200),
     this.onComplete,
     this.thumbColor,
     this.fillColor,
     this.trackColor,
+    this.labels,
     super.key,
   });
 
   /// Idle track label.
   final Widget child;
 
-  /// Label shown after completion.
-  final Widget completeLabel;
+  /// Label shown after completion. Null uses the `complete` string.
+  final Widget? completeLabel;
 
   /// Fraction of max drag distance required to complete (0–1).
   final double threshold;
@@ -1037,8 +1049,12 @@ class BeuiSlideActionButton extends StatefulWidget {
   /// Fill colour behind the thumb. Defaults to theme primary.
   final Color? fillColor;
 
-  /// Track background. Defaults to primary at 10% alpha.
+  /// Track background. Defaults to theme [BeuiColors.muted].
   final Color? trackColor;
+
+  /// Overrides for the built-in strings, keyed as [beuiSlideActionButtonMessages].
+  /// These win over the nearest `BeuiLocaleProvider`.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiSlideActionButton> createState() => _BeuiSlideActionButtonState();
@@ -1051,14 +1067,28 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
   bool _completed = false;
   bool _completedFired = false;
   bool _pressed = false;
+  bool _focused = false;
   Timer? _resetTimer;
   final GlobalKey _trackKey = GlobalKey();
   final GlobalKey _thumbKey = GlobalKey();
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _resetTimer?.cancel();
     super.dispose();
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
   }
 
   void _measure() {
@@ -1112,17 +1142,29 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
         widget.thumbColor ?? (_completed ? colors.background : colors.primary);
     final thumbFg = _completed ? colors.foreground : colors.primaryForeground;
     final fill = widget.fillColor ?? colors.primary;
-    final track = widget.trackColor ?? colors.primary.withValues(alpha: 0.1);
+    final track = widget.trackColor ?? colors.muted;
+    final t = BeuiTranslator.of(
+      context,
+      'slideActionButton',
+      beuiSlideActionButtonMessages,
+      widget.labels,
+    );
+    final childName = widget.child is Text ? (widget.child as Text).data : null;
+    final completeText = widget.completeLabel is Text
+        ? (widget.completeLabel as Text).data ?? ''
+        : t('complete');
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
     final layoutMotion = motionFor(context, beuiSpringLayout, isMovement: true);
     final pressMotion = motionFor(context, beuiSpringPress, isMovement: true);
     final safeMax = math.max(_maxDistance, 1.0);
     final progress = (_x / safeMax).clamp(0.0, 1.0);
     // Label fades across 0 → 0.35 → 0.65 of travel (source useTransform).
-    final labelOpacityClamped = progress <= 0
-        ? 1.0
+    // Source useTransform(x, [0, .35, .65], [1, .75, 0]).
+    final labelOpacityClamped = progress <= 0.35
+        ? ui.lerpDouble(1.0, 0.75, progress / 0.35)!
         : progress >= 0.65
         ? 0.0
-        : ui.lerpDouble(1.0, 0.0, ((progress - 0.35) / 0.30).clamp(0.0, 1.0))!;
+        : ui.lerpDouble(0.75, 0.0, (progress - 0.35) / 0.30)!;
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
 
@@ -1143,8 +1185,10 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 4,
+              // Tailwind shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05). CSS blur is a
+              // 2 sigma box-shadow radius, so sigma 1 maps to 0.866 here.
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 0.866,
               offset: const Offset(0, 1),
             ),
           ],
@@ -1190,7 +1234,7 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
 
     return Semantics(
       button: true,
-      label: 'Slide action',
+      label: childName ?? t('thumbLabel'),
       child: SizedBox(
         key: _trackKey,
         height: 64,
@@ -1200,6 +1244,13 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
           decoration: BoxDecoration(
             color: track,
             borderRadius: BorderRadius.circular(22),
+            // ring-1 ring-primary/10: a 1px ring just outside the track.
+            boxShadow: [
+              BoxShadow(
+                color: colors.primary.withValues(alpha: 0.1),
+                spreadRadius: 1,
+              ),
+            ],
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(22),
@@ -1217,16 +1268,19 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
                 Positioned.fill(
                   child: Opacity(
                     opacity: _completed ? 0 : labelOpacityClamped,
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 40),
-                        child: DefaultTextStyle(
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: colors.foreground,
+                    // Aria-hidden in the source: the thumb carries the name.
+                    child: ExcludeSemantics(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 40),
+                          child: DefaultTextStyle(
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: colors.foreground,
+                            ),
+                            child: widget.child,
                           ),
-                          child: widget.child,
                         ),
                       ),
                     ),
@@ -1245,12 +1299,15 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
                           fontWeight: FontWeight.w500,
                           color: colors.primaryForeground,
                         ),
-                        child: widget.completeLabel,
+                        child: widget.completeLabel ?? Text(t('complete')),
                       ),
                     ),
                   ),
                 ),
                 // Thumb.
+                // Status speech for the completed label. A live region around
+                // an empty box never speaks, so the announcer carries it.
+                BeuiAnnouncer(_completed ? completeText : ''),
                 Positioned(
                   left: 4,
                   top: 4,
@@ -1284,6 +1341,9 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
                           },
                     child: FocusableActionDetector(
                       enabled: !_completed,
+                      onShowFocusHighlight: (value) {
+                        if (mounted) setState(() => _focused = value);
+                      },
                       actions: <Type, Action<Intent>>{
                         ActivateIntent: CallbackAction<ActivateIntent>(
                           onInvoke: (_) {
@@ -1292,7 +1352,11 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
                           },
                         ),
                       },
-                      child: positionedThumb,
+                      child: BeuiFocusRing(
+                        focused: focusVisible,
+                        borderRadius: BorderRadius.circular(18),
+                        child: positionedThumb,
+                      ),
                     ),
                   ),
                 ),
