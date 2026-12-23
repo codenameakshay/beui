@@ -51,7 +51,13 @@ class _DockDemoState extends State<_DockDemo> {
   @override
   Widget build(BuildContext context) {
     // Mirrors DockPreview: a single, source-faithful dock, centred.
-    return Center(child: BeuiDock(items: _buildItems()));
+    // Seven items are wider than a phone, so there the dock shrinks to fit.
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: BeuiDock(items: _buildItems()),
+      ),
+    );
   }
 }
 

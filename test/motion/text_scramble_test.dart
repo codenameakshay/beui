@@ -104,4 +104,14 @@ void main() {
       matchesGoldenFile('goldens/beui_text_scramble.png'),
     );
   });
+
+  testWidgets('the text can change again and again', (tester) async {
+    for (final text in ['One', 'Two', 'Three', 'Four']) {
+      await tester.pumpWidget(beuiTestApp(BeuiTextScramble(text)));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Four'), findsOneWidget);
+  });
 }

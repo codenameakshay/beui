@@ -358,11 +358,11 @@ class _BeuiTabsState<T> extends State<BeuiTabs<T>> {
         ? list
         : LayoutBuilder(
             builder: (context, constraints) {
+              // With no limit, as in a Row, there is nothing to scroll in and
+              // the list is as wide as its tabs.
+              if (!constraints.hasBoundedWidth) return list;
               return _TabsOverflowHost(
-                maxWidth:
-                    constraints.hasBoundedWidth && constraints.maxWidth.isFinite
-                    ? constraints.maxWidth
-                    : 448,
+                maxWidth: constraints.maxWidth,
                 variant: variant,
                 colors: colors,
                 scrollLeftLabel: t('scrollLeft'),
@@ -830,13 +830,18 @@ class _TabsOverflowHostState extends State<_TabsOverflowHost> {
   void _scroll(double direction) {
     if (!_controller.hasClients) return;
     final delta = direction * _controller.position.viewportDimension * 0.8;
-    final reduce = MediaQuery.disableAnimationsOf(context);
+    final to = (_controller.offset + delta).clamp(
+      0.0,
+      _controller.position.maxScrollExtent,
+    );
+    // Flutter refuses an animation that takes no time.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.jumpTo(to);
+      return;
+    }
     _controller.animateTo(
-      (_controller.offset + delta).clamp(
-        0.0,
-        _controller.position.maxScrollExtent,
-      ),
-      duration: reduce ? Duration.zero : const Duration(milliseconds: 280),
+      to,
+      duration: const Duration(milliseconds: 280),
       curve: beuiEaseOut,
     );
   }

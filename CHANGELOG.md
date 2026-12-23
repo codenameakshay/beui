@@ -13,6 +13,8 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * `BeuiProjectFolder.itemLabel` has no default. Leave it out to get the translatable `{count} files`.
 * `BeuiMorphingSearch` no longer blurs the page behind it, and its panel keeps one height while a query narrows the list.
 * `BeuiTimeline` cards no longer lift on hover, which the source never did.
+* On touch, the first tap on `BeuiExpandableActionBar` now opens its labels and the second one acts, as in the source. Pass `expandOnHover: false` to make every tap act.
+* `BeuiTabs` without a width limit, such as in a `Row`, is as wide as its tabs instead of 448px.
 * Many radii, weights and paddings changed with the source. Update golden images that contain beUI widgets.
 
 ### Translations
@@ -53,6 +55,10 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * The expanding arrow button no longer grows to the width of its parent on hover.
 * The slide button's fill, label and icon travel with the thumb when you let go early.
 * The 404 spotlight follows the pointer.
+* `BeuiTextScramble` no longer crashes when its text changes a second time.
+* The multi-chain swap shows the right dollar value from 1,000 up, and the wallet card no longer prints `$9.999` as `$9.100`.
+* Numbers, tickers and morphing Latin text keep their order in right-to-left layouts.
+* The arrows of a scrolling tab list work under reduced motion.
 * The message scroller lets go when you scroll up during a fast stream, opens at the end of long lazy chats, and counts only new messages as unread. Its scroll keys work.
 * The chat app keeps the draft and focus when the keyboard opens or the window is resized.
 * AI Sidebar rows select at once on a tap, and a failed move or rename no longer undoes other edits.

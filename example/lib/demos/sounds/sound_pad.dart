@@ -298,7 +298,8 @@ class _WavePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const gap = 3.0;
+    // 3px apart, and closer on a narrow pad so every bar still shows.
+    final gap = math.min(3.0, size.width / (_bars * 2));
     final width = (size.width - gap * (_bars - 1)) / _bars;
     void bars(Color color) {
       final paint = Paint()..color = color;

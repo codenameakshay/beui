@@ -47,6 +47,57 @@ double _indicatorX(WidgetTester tester) =>
     tester.getTopLeft(find.byKey(_indicator)).dx;
 
 void main() {
+  testWidgets('tabs in a Row are as wide as their labels', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        width: 500,
+        const Row(
+          children: [
+            Expanded(child: Text('Title')),
+            BeuiTabs<String>(
+              defaultValue: 'a',
+              tabs: [
+                BeuiTab(value: 'a', label: SizedBox(width: 20, height: 20)),
+                BeuiTab(value: 'b', label: SizedBox(width: 20, height: 20)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(find.byType(BeuiTabs<String>)).width,
+      inInclusiveRange(60, 150),
+    );
+  });
+
+  testWidgets('the scroll arrows work under reduced motion', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        reduce: true,
+        width: 220,
+        BeuiTabs<int>(
+          defaultValue: 0,
+          tabs: [
+            for (var i = 0; i < 8; i++)
+              BeuiTab(value: i, label: Text('Section $i')),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(find.text('Section 0').first).dx;
+    await tester.tap(find.byIcon(LucideIcons.chevron_right));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getTopLeft(find.text('Section 0').first).dx,
+      lessThan(before),
+    );
+  });
+
   group('BeuiTabs interaction', () {
     testWidgets('tap selects via onChanged (controlled)', (tester) async {
       String? changed;

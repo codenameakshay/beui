@@ -91,18 +91,24 @@ class _TextAnimationDemoState extends State<_TextAnimationDemo> {
         // ChromaticTextRevealPreview: prefix + cycling words, `text-5xl
         // font-medium tracking-[-0.04em]`, started on mount (startOnView false).
         caption('Dia text animation — a colour edge paints each word in'),
-        Center(
-          child: BeuiChromaticTextReveal(
-            prefix: 'Motion that feels',
-            words: const ['natural.', 'intentional.', 'alive.'],
-            startOnView: false,
-            style: TextStyle(
-              fontSize: 48,
-              fontWeight: FontWeight.w500,
-              letterSpacing: -1.92,
-              color: colors.foreground,
-            ),
-          ),
+        LayoutBuilder(
+          builder: (context, box) {
+            // Source: clamp(1.25rem, 7.8cqw, 3rem), so it fits a phone.
+            final size = (box.maxWidth * 0.078).clamp(20.0, 48.0);
+            return Center(
+              child: BeuiChromaticTextReveal(
+                prefix: 'Motion that feels',
+                words: const ['natural.', 'intentional.', 'alive.'],
+                startOnView: false,
+                style: TextStyle(
+                  fontSize: size,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: size * -0.04,
+                  color: colors.foreground,
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 48),
 

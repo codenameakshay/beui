@@ -51,7 +51,7 @@ class BeuiTextScramble extends StatefulWidget {
 }
 
 class _BeuiTextScrambleState extends State<BeuiTextScramble>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _tick = Duration(milliseconds: 40);
 
   late String _display = widget.text;
