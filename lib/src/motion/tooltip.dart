@@ -470,11 +470,15 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
   bool _anchorInert() {
     final element = _anchorKey.currentContext;
     if (element == null) return false;
+    // An external anchor is often a bare marker that ignores the pointer on
+    // purpose, as in the charts. That does not make it inert.
+    final marker = widget.externalAnchor != null;
     var inert = false;
     element.visitAncestorElements((ancestor) {
       final widget = ancestor.widget;
-      if ((widget is IgnorePointer && widget.ignoring) ||
-          (widget is AbsorbPointer && widget.absorbing) ||
+      if (!marker &&
+              (widget is IgnorePointer && widget.ignoring ||
+                  widget is AbsorbPointer && widget.absorbing) ||
           (widget is ExcludeFocus && widget.excluding)) {
         inert = true;
         return false;

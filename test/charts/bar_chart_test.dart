@@ -603,20 +603,20 @@ void main() {
                 false),
       );
       final first = tester.getRect(panel);
-      expect(first.size, const Size(142, 50));
-      expect(first.left, closeTo(45, .01));
+      expect(first.size, const Size(146, 50));
+      expect(first.left, closeTo(43, .01));
       expect(first.top, closeTo(229.6, .01));
 
       scroll.jumpTo(80);
       await tester.pumpAndSettle();
       final scrolled = tester.getRect(panel);
-      expect(scrolled.left, closeTo(45, .01));
+      expect(scrolled.left, closeTo(43, .01));
       expect(scrolled.top, closeTo(149.6, .01));
 
       update(() => offset = const Offset(16, 10));
       await tester.pumpAndSettle();
       final transformed = tester.getRect(panel);
-      expect(transformed.left, closeTo(61, .01));
+      expect(transformed.left, closeTo(59, .01));
       expect(transformed.top, closeTo(159.6, .01));
 
       tester.view.physicalSize = const Size(300, 500);
@@ -624,8 +624,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.end);
       await tester.pumpAndSettle();
       final edge = tester.getRect(panel);
-      expect(edge.size, const Size(142, 50));
-      expect(edge.left, closeTo(150, .01));
+      expect(edge.size, const Size(146, 50));
+      expect(edge.left, closeTo(146, .01));
       expect(edge.right, closeTo(292, .01));
       expect(edge.top, closeTo(170.4, .01));
 

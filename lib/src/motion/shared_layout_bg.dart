@@ -182,6 +182,9 @@ class _BeuiSharedLayoutBgState extends State<BeuiSharedLayoutBg>
                     child: Focus(
                       canRequestFocus: false,
                       skipTraversal: true,
+                      // No node of its own: it would come between a list and
+                      // its items for a screen reader.
+                      includeSemantics: false,
                       onFocusChange: (has) => _focus(i, has),
                       child: KeyedSubtree(
                         key: _itemKeys[i],

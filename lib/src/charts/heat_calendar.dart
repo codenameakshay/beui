@@ -516,8 +516,9 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
                                 onOpenChange: (open) {
                                   if (!open) state._dismiss(cell);
                                 },
-                                content: Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                // Wraps when it outgrows the tooltip.
+                                content: Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     BeuiChartTicker(
                                       value: days > 1
