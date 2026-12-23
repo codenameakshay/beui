@@ -4,10 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show NoMotion, SingleMotionBuilder;
+import '_input_modality.dart';
 import 'shared_layout_bg.dart';
+
+/// English defaults for [BeuiFileTree]. Every key is used.
+///
+/// Override the tree's accessible name with `labels`, or app-wide with
+/// `BeuiLocaleProvider` under the `fileTree` namespace.
+const Map<String, String> beuiFileTreeMessages = {'label': 'Files'};
 
 /// A declarative folder in a [BeuiFileTree]. It is rendered by its parent tree.
 class BeuiFileTreeFolder extends StatelessWidget {
@@ -108,7 +116,8 @@ class BeuiFileTree extends StatefulWidget {
     this.expandedIds,
     this.defaultExpandedIds = const [],
     this.onExpandedChanged,
-    this.ariaLabel = 'Files',
+    this.ariaLabel,
+    this.labels,
     this.indent = 18,
     super.key,
   });
@@ -134,8 +143,12 @@ class BeuiFileTree extends StatefulWidget {
   /// Called with the new open-folder identifiers.
   final ValueChanged<List<String>>? onExpandedChanged;
 
-  /// Accessible name for the tree.
-  final String ariaLabel;
+  /// Accessible name for the tree. Null uses [labels], then the English default
+  /// `Files`.
+  final String? ariaLabel;
+
+  /// Overrides any built-in string (see [beuiFileTreeMessages]).
+  final Map<String, String>? labels;
 
   /// Horizontal indentation per nesting level, in logical pixels.
   final double indent;
@@ -169,7 +182,21 @@ class _BeuiFileTreeState extends State<BeuiFileTree> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  /// Repaints the focus ring when the input changes between keyboard and pointer.
+  void _onModality() {
+    if (mounted && _focusedId != null) setState(() {});
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     for (final node in _focusNodes.values) {
       node.dispose();
     }
@@ -335,9 +362,10 @@ class _BeuiFileTreeState extends State<BeuiFileTree> {
               focusNode: focusNode,
               skipTraversal: focused != row.value,
               onFocusChange: (hasFocus) {
-                if (hasFocus && _focusedId != row.value) {
-                  setState(() => _focusedId = row.value);
-                }
+                // Repaint on every change, so the focus ring leaves with focus.
+                setState(() {
+                  if (hasFocus) _focusedId = row.value;
+                });
               },
               onKeyEvent: (node, event) => _onKey(event, row, rows, expanded),
               child: GestureDetector(
@@ -355,6 +383,8 @@ class _BeuiFileTreeState extends State<BeuiFileTree> {
                   selected: selected,
                   indent: widget.indent,
                   colors: colors,
+                  focusVisible:
+                      focusNode.hasFocus && BeuiInputModality.keyboard.value,
                 ),
               ),
             ),
@@ -366,17 +396,24 @@ class _BeuiFileTreeState extends State<BeuiFileTree> {
     // Rows entering/leaving on folder toggles share a height spring. Under
     // reduced motion the branch snaps while color and opacity remain intact.
     // Implicit AnimatedSize is skipped: it looks up TickerMode during dispose.
+    final t = BeuiTranslator.of(
+      context,
+      'fileTree',
+      beuiFileTreeMessages,
+      widget.labels,
+    );
     return Semantics(
       container: true,
       explicitChildNodes: true,
       role: SemanticsRole.list,
-      label: widget.ariaLabel,
+      label: widget.ariaLabel ?? t('label'),
       child: ClipRect(
         child: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 0),
           child: BeuiSharedLayoutBg(
             inset: 0,
             pillColor: colors.muted.withValues(alpha: 0.5),
+            pillRadius: 999, // rounded-full
             children: rowWidgets,
           ),
         ),
@@ -393,6 +430,7 @@ class _FileTreeRow extends StatefulWidget {
     required this.selected,
     required this.indent,
     required this.colors,
+    required this.focusVisible,
   });
 
   final _FileTreeItem row;
@@ -400,6 +438,9 @@ class _FileTreeRow extends StatefulWidget {
   final bool selected;
   final double indent;
   final BeuiColors colors;
+
+  /// Whether keyboard focus is on this row (draws the inset focus ring).
+  final bool focusVisible;
 
   @override
   State<_FileTreeRow> createState() => _FileTreeRowState();
@@ -423,16 +464,26 @@ class _FileTreeRowState extends State<_FileTreeRow> {
         onExit: (_) => setState(() => _hovered = false),
         child: Container(
           height: 36,
-          padding: EdgeInsets.only(left: 8 + row.depth * widget.indent),
+          padding: EdgeInsets.only(
+            left: 12 + row.depth * widget.indent,
+            right: 12, // pr-3
+          ),
           decoration: BoxDecoration(
             color: selected ? colors.muted : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(999), // rounded-full
           ),
+          // The focus ring sits inside the row (`ring-inset`).
+          foregroundDecoration: widget.focusVisible
+              ? BoxDecoration(
+                  border: Border.all(color: colors.focusRing, width: 2),
+                  borderRadius: BorderRadius.circular(999),
+                )
+              : null,
           child: Stack(
             children: [
               if (row.depth > 0)
                 Positioned(
-                  left: 16 + (row.depth - 1) * widget.indent,
+                  left: 20 + (row.depth - 1) * widget.indent,
                   top: 0,
                   bottom: 0,
                   child: ColoredBox(
