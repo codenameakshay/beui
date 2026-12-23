@@ -6,8 +6,15 @@ import 'package:flutter/material.dart';
 /// popover (top) carrying a short note.
 Widget popoverDemo(BuildContext context) => const _PopoverDemo();
 
-class _PopoverDemo extends StatelessWidget {
+class _PopoverDemo extends StatefulWidget {
   const _PopoverDemo();
+
+  @override
+  State<_PopoverDemo> createState() => _PopoverDemoState();
+}
+
+class _PopoverDemoState extends State<_PopoverDemo> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
@@ -88,20 +95,24 @@ class _PopoverDemo extends StatelessWidget {
         alignment: WrapAlignment.center,
         children: [
           BeuiPopover(
+            open: _open,
+            onOpenChange: (open) => setState(() => _open = open),
             align: BeuiPopoverAlign.start,
             content: dimensions,
-            child: const BeuiButton(
+            child: BeuiButton(
               variant: BeuiButtonVariant.secondary,
-              child: Text('Edit profile'),
+              onPressed: () => setState(() => _open = !_open),
+              child: const Text('Edit profile'),
             ),
           ),
           BeuiPopover(
             trigger: BeuiPopoverTrigger.hover,
             side: BeuiPopoverSide.top,
             content: hoverNote,
-            child: const BeuiButton(
+            child: BeuiButton(
               variant: BeuiButtonVariant.outline,
-              child: Text('Hover me'),
+              onPressed: () {},
+              child: const Text('Hover me'),
             ),
           ),
         ],

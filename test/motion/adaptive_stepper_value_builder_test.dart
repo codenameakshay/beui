@@ -779,7 +779,7 @@ void main() {
           .first,
     );
     expect(plain.text.style?.fontSize, 18);
-    expect(plain.text.style?.fontWeight, FontWeight.w600);
+    expect(plain.text.style?.fontWeight, FontWeight.w500);
     expect(plain.text.style?.color, BeuiColors.light().foreground);
     expect(
       plain.text.style?.fontFeatures,

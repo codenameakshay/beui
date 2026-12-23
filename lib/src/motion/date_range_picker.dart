@@ -9,6 +9,7 @@ import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_anchored_panel.dart';
 import '_announcer.dart';
 import '_clip_resize_frame.dart';
 import '_corner_morph.dart';
@@ -2287,14 +2288,8 @@ class _InPanel extends InheritedWidget {
   bool updateShouldNotify(_InPanel oldWidget) => false;
 }
 
-/// Where the last layout put the panel, for the corner it opens from.
-class _PanelSpot {
-  bool above = false;
-}
-
-/// The floating panel: on the side asked for, or the roomier one when it does
-/// not fit there, and always 12px clear of the screen's edges.
-class _DatePanel extends StatefulWidget {
+/// The floating panel, growing out of its trigger's corner.
+class _DatePanel extends StatelessWidget {
   const _DatePanel({
     required this.animation,
     required this.triggerKey,
@@ -2303,33 +2298,10 @@ class _DatePanel extends StatefulWidget {
   final Animation<double> animation;
   final GlobalKey triggerKey;
   final BeuiDateRangePickerContent panel;
-  @override
-  State<_DatePanel> createState() => _DatePanelState();
-}
-
-class _DatePanelState extends State<_DatePanel> {
-  final _PanelSpot _spot = _PanelSpot();
-
-  Rect? _anchor() {
-    final trigger =
-        widget.triggerKey.currentContext?.findRenderObject() as RenderBox?;
-    final overlay = Overlay.maybeOf(
-      context,
-      rootOverlay: true,
-    )?.context.findRenderObject();
-    if (trigger == null || !trigger.attached || !trigger.hasSize) return null;
-    return trigger.localToGlobal(Offset.zero, ancestor: overlay) & trigger.size;
-  }
 
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
-    final panel = widget.panel;
-    final anchor = _anchor() ?? Rect.zero;
-    // The trigger may still move in this frame, as when the window resizes.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && (_anchor() ?? anchor) != anchor) setState(() {});
-    });
     final end = panel.align == BeuiDateRangePickerAlignment.end;
     final right = end != (Directionality.of(context) == TextDirection.rtl);
     final content = _InPanel(
@@ -2341,20 +2313,17 @@ class _DatePanelState extends State<_DatePanel> {
         ),
       ),
     );
-    return CustomSingleChildLayout(
-      delegate: _DatePanelLayout(
-        anchor: anchor,
-        below: panel.side == BeuiDateRangePickerSide.bottom,
-        right: right,
-        gap: panel.sideOffset,
-        spot: _spot,
-      ),
-      child: AnimatedBuilder(
-        animation: widget.animation,
+    return BeuiAnchoredPanel(
+      anchorKey: triggerKey,
+      below: panel.side == BeuiDateRangePickerSide.bottom,
+      right: right,
+      gap: panel.sideOffset,
+      builder: (context, spot) => AnimatedBuilder(
+        animation: animation,
         child: content,
         builder: (context, child) => BeuiCornerMorph(
-          animation: widget.animation,
-          corner: Alignment(right ? 1 : -1, _spot.above ? 1 : -1),
+          animation: animation,
+          corner: Alignment(right ? 1 : -1, spot.above ? 1 : -1),
           radius: panel.radius,
           shadow: panel.shadow,
           // On phones the whole calendar fades in, so the growing clip never
@@ -2365,55 +2334,6 @@ class _DatePanelState extends State<_DatePanel> {
       ),
     );
   }
-}
-
-class _DatePanelLayout extends SingleChildLayoutDelegate {
-  _DatePanelLayout({
-    required this.anchor,
-    required this.below,
-    required this.right,
-    required this.gap,
-    required this.spot,
-  });
-  static const double _gutter = 12;
-  final Rect anchor;
-  final bool below;
-  final bool right;
-  final double gap;
-  final _PanelSpot spot;
-
-  double _roomBelow(double height) =>
-      math.max(0, height - anchor.bottom - gap - _gutter);
-  double get _roomAbove => math.max(0, anchor.top - gap - _gutter);
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints(
-        maxWidth: math.max(0, constraints.maxWidth - 2 * _gutter),
-        maxHeight: math.max(_roomBelow(constraints.maxHeight), _roomAbove),
-      );
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final asked = below ? _roomBelow(size.height) : _roomAbove;
-    final other = below ? _roomAbove : _roomBelow(size.height);
-    final flip = childSize.height > asked && other > asked;
-    spot.above = below == flip;
-    final left = right ? anchor.right - childSize.width : anchor.left;
-    return Offset(
-      math.max(_gutter, math.min(left, size.width - childSize.width - _gutter)),
-      spot.above
-          ? math.max(_gutter, anchor.top - gap - childSize.height)
-          : anchor.bottom + gap,
-    );
-  }
-
-  @override
-  bool shouldRelayout(_DatePanelLayout old) =>
-      old.anchor != anchor ||
-      old.below != below ||
-      old.right != right ||
-      old.gap != gap;
 }
 
 /// Convenience trigger + popover composition.

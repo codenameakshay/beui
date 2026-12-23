@@ -190,8 +190,52 @@ void main() {
       await _tabTo(tester, find.bySemanticsLabel('Actions for Design review'));
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Archive'), findsOneWidget);
-      expect(_focusedWithin(_ctl(find.bySemanticsLabel('Archive'))), isFalse);
+      // Nor does a screen reader find what no one can see.
+      expect(find.bySemanticsLabel('Archive'), findsNothing);
+      expect(_focusedWithin(_ctl(find.byIcon(LucideIcons.archive))), isFalse);
+      semantics.dispose();
+    });
+
+    testWidgets('arrow keys move the row, focus follows into the actions, and '
+        'Escape there gives it back', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final changes = <BeuiSwipeableListValue?>[];
+      await tester.pumpWidget(_app(onValueChange: changes.add));
+      await tester.pumpAndSettle();
+      final toggle = find.bySemanticsLabel('Actions for Design review');
+      await _tabTo(tester, toggle);
+      // This row has no left actions.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(changes, isEmpty);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(changes.last?.side, BeuiSwipeSide.right);
+      expect(_focusedWithin(_ctl(find.bySemanticsLabel('Archive'))), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(changes.last, isNull);
+      expect(_focusedWithin(_ctl(toggle)), isTrue);
+      semantics.dispose();
+    });
+
+    testWidgets('running an action gives focus back to the row', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final log = <String>[];
+      await tester.pumpWidget(_app(log: log));
+      await tester.pumpAndSettle();
+      final toggle = find.bySemanticsLabel('Actions for Design review');
+      await _tabTo(tester, toggle);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(log, ['archive:a']);
+      expect(_focusedWithin(_ctl(toggle)), isTrue);
       semantics.dispose();
     });
   });
@@ -211,6 +255,28 @@ void main() {
     });
   });
 
+  testWidgets('actions are at full strength while the row is being dragged', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Design review')),
+    );
+    await gesture.moveBy(const Offset(-40, 0));
+    await gesture.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    final layers = tester.widgetList<Opacity>(
+      find.ancestor(
+        of: find.byIcon(LucideIcons.archive),
+        matching: find.byType(Opacity),
+      ),
+    );
+    expect(layers.every((layer) => layer.opacity == 1), isTrue);
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
   group('controlled values', () {
     testWidgets('a controlled row going back to null closes it', (
       tester,
@@ -228,7 +294,7 @@ void main() {
       expect(find.bySemanticsLabel('Archive'), findsOneWidget);
       await tester.pumpWidget(_app(controlled: true, value: null));
       await _run(tester, 800);
-      expect(tester.getSemantics(find.bySemanticsLabel('Archive')), isNotNull);
+      expect(find.semantics.byLabel('Archive'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

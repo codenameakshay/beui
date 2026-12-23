@@ -1,7 +1,10 @@
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support.dart';
 
 /// Steps 16ms frames, as the rules ask: one long pump would skip the motion.
 Future<void> _run(WidgetTester tester, int ms) async {
@@ -307,6 +310,49 @@ void main() {
       await tester.pumpAndSettle();
       expect(log, [3]);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('the liquid outline stays inside the control', (tester) async {
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      beuiTestApp(
+        RepaintBoundary(
+          key: key,
+          child: ColoredBox(
+            color: const Color(0xFFFF0000),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: const SizedBox(
+                width: 216,
+                height: 48,
+                child: BeuiAdaptiveStepper(
+                  defaultValue: 2,
+                  children: [
+                    BeuiAdaptiveStepperDecrement(),
+                    BeuiAdaptiveStepperValue(),
+                    BeuiAdaptiveStepperIncrement(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      final box =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await box.toImage();
+      final data = (await image.toByteData())!;
+      bool untouched(int x, int y) =>
+          data.getUint32((y * image.width + x) * 4) == 0xFF0000FF;
+      // Above and below the value, where the outline used to grow square ears.
+      for (final y in [8, 14, image.height - 9, image.height - 15]) {
+        expect(untouched(image.width ~/ 2, y), isTrue, reason: 'row $y');
+      }
+      expect(untouched(image.width ~/ 2, image.height ~/ 2), isFalse);
     });
   });
 }

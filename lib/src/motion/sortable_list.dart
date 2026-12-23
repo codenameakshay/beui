@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
-
-import '../locale/beui_locale.dart';
-import '_announcer.dart';
-import '_focus_ring.dart';
-import '_input_modality.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_hit_target.dart';
+import '_input_modality.dart';
 
 /// English strings for [BeuiSortableList]. Override per instance with `labels`,
 /// or app-wide with `BeuiLocaleProvider`.
@@ -527,11 +527,7 @@ class _BeuiSortableListHandleState extends State<BeuiSortableListHandle> {
                           borderRadius: BorderRadius.circular(18),
                         ),
                       ).copyWith(
-                        foregroundColor: WidgetStateProperty.resolveWith(
-                          (states) => states.contains(WidgetState.hovered)
-                              ? colors.foreground
-                              : colors.mutedForeground,
-                        ),
+                        foregroundColor: _handleColor(colors),
                         backgroundColor: WidgetStateProperty.resolveWith(
                           (states) => states.contains(WidgetState.hovered)
                               ? colors.muted
@@ -564,6 +560,17 @@ class BeuiSortableListItemContent extends StatelessWidget {
 
 /// Short alias for [BeuiSortableListItemContent].
 typedef BeuiSortableListContent = BeuiSortableListItemContent;
+
+/// Muted, brighter under the pointer, and at 40% when it cannot be used
+/// (`disabled:opacity-40`).
+WidgetStateProperty<Color> _handleColor(BeuiColors colors) =>
+    WidgetStateProperty.resolveWith((states) {
+      final muted = colors.mutedForeground;
+      if (states.contains(WidgetState.disabled)) {
+        return muted.withValues(alpha: muted.a * 0.4);
+      }
+      return states.contains(WidgetState.hovered) ? colors.foreground : muted;
+    });
 
 /// Restores the last valid order. It is disabled until a move has occurred.
 class BeuiSortableListUndo extends StatefulWidget {
@@ -607,29 +614,53 @@ class _BeuiSortableListUndoState extends State<BeuiSortableListUndo> {
   Widget build(BuildContext context) {
     final scope = _SortableListScopeHost.of(context);
     final colors = BeuiColors.resolve(context);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: BeuiFocusRing(
-        focused: _focusVisible,
-        borderRadius: BorderRadius.circular(999),
-        child: TextButton.icon(
-          focusNode: _focusNode,
-          onPressed: scope.canUndo && !scope.disabled ? scope.undo : null,
-          icon: const Icon(LucideIcons.undo_2, size: 14),
-          label: widget.child ?? Text(scope.t('undo')),
-          // Round, and no Material highlight: the ring above shows focus.
-          style:
-              TextButton.styleFrom(
-                foregroundColor: colors.mutedForeground,
-                overlayColor: Colors.transparent,
-                shape: const StadiumBorder(),
-              ).copyWith(
-                foregroundColor: WidgetStateProperty.resolveWith(
-                  (states) => states.contains(WidgetState.hovered)
-                      ? colors.foreground
-                      : colors.mutedForeground,
-                ),
-              ),
+    return Padding(
+      // `mt-4`, less the 8px the last row already leaves.
+      padding: const EdgeInsets.only(top: 8),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: BeuiMinHitTarget(
+          child: BeuiFocusRing(
+            focused: _focusVisible,
+            borderRadius: BorderRadius.circular(999),
+            child: TextButton(
+              focusNode: _focusNode,
+              onPressed: scope.canUndo && !scope.disabled ? scope.undo : null,
+              // Round, and no Material highlight: the ring above shows focus.
+              style:
+                  TextButton.styleFrom(
+                    overlayColor: Colors.transparent,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.standard,
+                    textStyle: DefaultTextStyle.of(context).style.merge(
+                      const TextStyle(
+                        fontSize: 12, // text-xs
+                        height: 16 / 12,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ).copyWith(
+                    foregroundColor: _handleColor(colors),
+                    iconColor: _handleColor(colors),
+                  ),
+              child:
+                  widget.child ??
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6, // gap-1.5
+                    children: [
+                      const Icon(LucideIcons.undo_2, size: 13),
+                      Flexible(child: Text(scope.t('undo'))),
+                    ],
+                  ),
+            ),
+          ),
         ),
       ),
     );

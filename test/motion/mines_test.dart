@@ -167,9 +167,10 @@ void main() {
           ),
           findsOneWidget,
         );
+        // The stepper reads as one sentence, as its legend does in the source.
         expect(
-          tester.getSemantics(find.bySemanticsLabel('Mine count')).value,
-          '4 mines',
+          find.bySemanticsLabel('Mine count. Current value: 4 mines'),
+          findsOneWidget,
         );
       },
     );

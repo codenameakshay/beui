@@ -103,7 +103,9 @@ class BeuiPopover extends StatefulWidget {
     super.key,
   });
 
-  /// The trigger.
+  /// The trigger. A press anywhere on it toggles the popover, unless the child
+  /// handles the press itself. To use a real button, which also takes the
+  /// keyboard, give it an `onPressed` that flips [open].
   final Widget child;
 
   /// The panel body.
@@ -618,7 +620,13 @@ class _GooBody extends StatelessWidget {
         0, 0, 1, 0, 0, //
         0, 0, 0, 22, -2550, //
       ]),
-      inner: ImageFilter.blur(sigmaX: gooStrength, sigmaY: gooStrength),
+      // Without a tile mode a chained blur smears its edge pixels outward, and
+      // the threshold turns the smear into hard corners.
+      inner: ImageFilter.blur(
+        sigmaX: gooStrength,
+        sigmaY: gooStrength,
+        tileMode: TileMode.decal,
+      ),
     );
     return ImageFiltered(imageFilter: goo, child: shapes);
   }

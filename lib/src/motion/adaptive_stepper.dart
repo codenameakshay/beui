@@ -385,7 +385,7 @@ class BeuiAdaptiveStepperValue extends StatelessWidget {
                           style: TextStyle(
                             color: colors.foreground,
                             fontSize: 18,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -401,7 +401,7 @@ class BeuiAdaptiveStepperValue extends StatelessWidget {
                               style: TextStyle(
                                 color: colors.foreground,
                                 fontSize: 18,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
                                 ],
@@ -737,7 +737,9 @@ class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(
-                      color: focusVisible ? colors.ring : Colors.transparent,
+                      color: focusVisible
+                          ? colors.focusRing
+                          : Colors.transparent,
                       width: focusVisible ? 2 : 1,
                     ),
                   ),
@@ -754,7 +756,7 @@ class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
                         child: IconTheme(
                           data: IconThemeData(
                             color: scope.disabled
-                                ? colors.mutedForeground.withValues(alpha: 0.5)
+                                ? colors.foreground.withValues(alpha: 0.5)
                                 : colors.foreground,
                             size: 20,
                           ),
@@ -897,7 +899,13 @@ class _LiquidPainter extends CustomPainter {
     final bounds = (Offset.zero & size).inflate(48);
     final goo = ui.ImageFilter.compose(
       outer: _alpha(22, -8.67),
-      inner: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+      // Chained to another filter, a blur with no tile mode smears its edge
+      // pixels outward, and the threshold turns the smear into hard corners.
+      inner: ui.ImageFilter.blur(
+        sigmaX: 8,
+        sigmaY: 8,
+        tileMode: TileMode.decal,
+      ),
     );
     void shapes(ui.ImageFilter filter, BlendMode blend) {
       canvas.saveLayer(

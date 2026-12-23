@@ -81,7 +81,10 @@ void main() {
     );
 
     expect(find.text('Begin'), findsOneWidget);
-    expect(find.bySemanticsLabel('Bombs'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Bombs. Current value: 3 mines'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Begin'));
     await tester.pump();
 

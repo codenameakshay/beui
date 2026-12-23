@@ -9,9 +9,12 @@ import '../../overlay/beui_overlay.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
+import '../_anchored_panel.dart';
 import '../_engine.dart';
+import '../_input_modality.dart';
 import '../_press_target.dart';
 import '../checkbox.dart';
+import '../micro/_micro_button.dart';
 import '../tooltip.dart';
 import 'icon_button.dart';
 import 'types.dart';
@@ -26,9 +29,10 @@ const List<BoxShadow> _menuShadow = [
 /// Copy this day's hours to other days — the Flutter port of the scheduler's
 /// `copy-menu.tsx`.
 ///
-/// The source uses the library `MorphPopover`; this port has no morph-popover
-/// widget, so it anchors an equivalent day-picker panel on the shared
-/// [BeuiOverlay] (root overlay, Esc / tap-outside dismiss). The trigger is a
+/// The source uses the library `MorphPopover`; this anchors an equivalent
+/// day-picker panel on the shared [BeuiOverlay] (root overlay, Esc /
+/// tap-outside dismiss), which opens upward where there is no room below. The
+/// trigger is a
 /// [SchedulerIconButton] whose glyph swaps Copy → Check for 1200ms after an
 /// apply (source `setTimeout(…, 1200)`); the swap scales `0.5 → 1` with a fade.
 /// The panel springs open on `SPRING_PANEL` ([beuiSpringPanel]) with a day
@@ -70,6 +74,7 @@ class _CopyMenuState extends State<CopyMenu> {
   bool _copied = false;
   final Set<BeuiDayKey> _picked = <BeuiDayKey>{};
   Timer? _copiedTimer;
+  final GlobalKey _triggerKey = GlobalKey();
   final _panelFocus = FocusScopeNode();
   final _triggerFocus = FocusNode(debugLabel: 'copy menu trigger');
 
@@ -84,22 +89,33 @@ class _CopyMenuState extends State<CopyMenu> {
     super.dispose();
   }
 
-  void _setOpen(bool next) {
-    if (_open == next) return;
-    setState(() => _open = next);
+  /// Set when the keyboard opens the menu, so focus moves into it once it is
+  /// built. A pointer leaves focus where it was, as in the source.
+  bool _focusOnOpen = false;
+
+  void _openMenu() {
+    if (_open) return;
+    _focusOnOpen = BeuiInputModality.keyboard.value;
+    setState(() => _open = true);
   }
 
-  /// Escape, pressed inside the menu: close it and give focus back to the
-  /// trigger, as the keyboard user expects.
+  /// Closes the menu. Focus inside it goes back to the trigger.
+  void _close() {
+    if (!_open) return;
+    final inside = _panelFocus.hasFocus;
+    setState(() => _open = false);
+    if (!inside) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_open) _triggerFocus.requestFocus();
+    });
+  }
+
   KeyEventResult _onPanelKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
       return KeyEventResult.ignored;
     }
-    _setOpen(false);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_open) _triggerFocus.requestFocus();
-    });
+    _close();
     return KeyEventResult.handled;
   }
 
@@ -111,15 +127,13 @@ class _CopyMenuState extends State<CopyMenu> {
 
   void _apply(List<BeuiDayKey> targets) {
     if (targets.isEmpty) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-    // Clear the parent traversal history before the owner chooses focus.
-    _panelFocus.unfocus();
+    _close();
     widget.onApply(targets);
+    if (!mounted) return;
     // Restart the 1200ms "copied" glyph: a second apply inside the window
     // extends it rather than being cut short by the first timer.
     _copiedTimer?.cancel();
     setState(() {
-      _open = false;
       _picked.clear();
       _copied = true;
     });
@@ -137,7 +151,7 @@ class _CopyMenuState extends State<CopyMenu> {
 
     return BeuiOverlay(
       open: _open,
-      onDismiss: () => _setOpen(false),
+      onDismiss: _close,
       trapFocus: false,
       barrierColor: const Color(0x00000000),
       enterDuration: const Duration(milliseconds: 220),
@@ -145,34 +159,43 @@ class _CopyMenuState extends State<CopyMenu> {
       overlayBuilder: (context, animation, link) =>
           _buildPanel(context, animation, link, colors, reduce),
       child: BeuiTooltip(
+        key: _triggerKey,
         content: Text(t('copyTimes')),
+        // The hint would lie over the menu it names.
+        disabled: _open,
         child: SchedulerIconButton(
           label: t('copyDay', {'day': fromName}),
           expanded: _open,
           focusNode: _triggerFocus,
-          onPressed: () => _setOpen(!_open),
-          icon: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            switchInCurve: beuiEaseOut,
-            switchOutCurve: beuiEaseOut,
-            transitionBuilder: (child, anim) {
-              final fade = FadeTransition(opacity: anim, child: child);
-              if (reduce) return fade;
-              // Source: scale 0.5 → 1 on SPRING_PRESS; approximated with the
-              // switcher's EASE_OUT curve for this single-glyph swap.
-              return ScaleTransition(
-                scale: Tween<double>(begin: 0.5, end: 1).animate(anim),
-                child: fade,
-              );
-            },
-            child: _copied
-                ? const Icon(LucideIcons.check, key: ValueKey('done'))
-                : const Icon(LucideIcons.copy, key: ValueKey('copy')),
+          onPressed: _open ? _close : _openMenu,
+          // Source: both glyphs scale between 0.5 and 1 on SPRING_PRESS.
+          icon: MicroSwitch(
+            id: _copied,
+            enter: reduce ? _swapFade : beuiSpringPress,
+            exit: reduce ? _swapFade : beuiSpringPress,
+            face: _copied ? _doneFace(reduce, colors) : _copyFace(reduce),
           ),
         ),
       ),
     );
   }
+
+  static const _swapFade = CurvedMotion(
+    Duration(milliseconds: 120),
+    Curves.easeInOut,
+  );
+
+  static Widget _glyph(double p, bool reduce, Widget icon) => Opacity(
+    opacity: p.clamp(0.0, 1.0),
+    child: Transform.scale(scale: reduce ? 1 : 0.5 + 0.5 * p, child: icon),
+  );
+
+  Widget Function(double) _doneFace(bool reduce, BeuiColors colors) =>
+      (p) =>
+          _glyph(p, reduce, Icon(LucideIcons.check, color: colors.foreground));
+
+  Widget Function(double) _copyFace(bool reduce) =>
+      (p) => _glyph(p, reduce, const Icon(LucideIcons.copy));
 
   /// `w-52` (208px), grown with the text scale so the labels and the footer
   /// still fit on a line, and kept within the screen.
@@ -192,6 +215,13 @@ class _CopyMenuState extends State<CopyMenu> {
   ) {
     final t = widget.t;
     final others = _others;
+    if (_focusOnOpen) {
+      _focusOnOpen = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_open) return;
+        _panelFocus.traversalDescendants.firstOrNull?.requestFocus();
+      });
+    }
 
     final panel = Material(
       type: MaterialType.transparency,
@@ -204,101 +234,96 @@ class _CopyMenuState extends State<CopyMenu> {
           borderRadius: BorderRadius.circular(12),
           boxShadow: _menuShadow,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Text(
-                t('copyTo'),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: colors.mutedForeground,
+        child: SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(
+                  t('copyTo'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colors.mutedForeground,
+                  ),
                 ),
               ),
-            ),
-            for (final d in others)
-              _DayCheck(
-                label: widget.names[d.index],
-                checked: _picked.contains(d),
-                colors: colors,
-                onToggle: () => _toggle(d),
-              ),
-            const SizedBox(height: 4),
-            Container(
-              margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.only(top: 8),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: colors.border)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _FooterButton(
-                      label: t('everyDay'),
-                      colors: colors,
-                      onTap: () => _apply(others),
+              for (final d in others)
+                _DayCheck(
+                  label: widget.names[d.index],
+                  checked: _picked.contains(d),
+                  colors: colors,
+                  onToggle: () => _toggle(d),
+                ),
+              const SizedBox(height: 4),
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 8),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: colors.border)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _FooterButton(
+                        label: t('everyDay'),
+                        colors: colors,
+                        onTap: () => _apply(others),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _FooterButton(
-                      label: t('apply'),
-                      colors: colors,
-                      primary: true,
-                      enabled: _picked.isNotEmpty,
-                      onTap: () => _apply(_picked.toList()),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _FooterButton(
+                        label: t('apply'),
+                        colors: colors,
+                        primary: true,
+                        enabled: _picked.isNotEmpty,
+                        onTap: () => _apply(_picked.toList()),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
 
-    return CompositedTransformFollower(
-      link: link,
-      showWhenUnlinked: false,
-      targetAnchor: Alignment.bottomRight,
-      followerAnchor: Alignment.topRight,
-      offset: const Offset(0, 6),
-      child: Align(
-        alignment: Alignment.topRight,
-        child: AnimatedBuilder(
-          animation: animation,
-          // Keep the scope inside Align so the anchored panel stays loose.
-          // The panel answers Escape itself: with focus in it, the overlay's
-          // global Escape stands down, and its own binding never hears the key.
-          child: Focus(
-            onKeyEvent: _onPanelKey,
-            child: FocusScope(node: _panelFocus, autofocus: true, child: panel),
-          ),
-          builder: (context, child) {
-            final progress = animation.value.clamp(0.0, 1.0);
-            if (reduce) return Opacity(opacity: progress, child: child);
-            return Opacity(
-              opacity: progress,
-              child: SingleMotionBuilder(
-                value: 1,
-                from: 0,
-                motion: beuiSpringPanel,
-                child: child,
-                builder: (context, s, inner) => Transform.translate(
-                  offset: Offset(0, -6 * (1 - s)),
-                  child: Transform.scale(
-                    scale: 0.96 + 0.04 * s,
-                    alignment: Alignment.topRight,
-                    child: inner,
-                  ),
+    return BeuiAnchoredPanel(
+      anchorKey: _triggerKey,
+      right: Directionality.of(context) == TextDirection.ltr,
+      gap: 6,
+      builder: (context, spot) => AnimatedBuilder(
+        animation: animation,
+        child: Focus(
+          onKeyEvent: _onPanelKey,
+          child: FocusScope(node: _panelFocus, autofocus: true, child: panel),
+        ),
+        builder: (context, child) {
+          final progress = animation.value.clamp(0.0, 1.0);
+          if (reduce) return Opacity(opacity: progress, child: child);
+          return Opacity(
+            opacity: progress,
+            child: SingleMotionBuilder(
+              value: 1,
+              from: 0,
+              motion: beuiSpringPanel,
+              child: child,
+              builder: (context, s, inner) => Transform.translate(
+                offset: Offset(0, (spot.above ? 6 : -6) * (1 - s)),
+                child: Transform.scale(
+                  scale: 0.96 + 0.04 * s,
+                  alignment: AlignmentDirectional(1, spot.above ? 1 : -1),
+                  child: inner,
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -325,11 +350,14 @@ class _DayCheck extends StatelessWidget {
     return BeuiPressTarget(
       label: label,
       toggled: checked,
+      ringRadius: 999,
       onActivate: (_) => onToggle(),
       builder: (context, state) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: state.hovered ? colors.muted : Colors.transparent,
+          color: state.hovered || state.focusVisible
+              ? colors.muted
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
         ),
         child: Row(

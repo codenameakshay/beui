@@ -35,8 +35,8 @@ Rect _card(WidgetTester tester, String id, Color card) => tester.getRect(
 );
 
 /// Keyboard focus draws the trigger's 2px outline as a foreground border.
-Iterable<Container> _outlines(WidgetTester tester) => tester
-    .widgetList<Container>(
+Iterable<Container> _outlines(WidgetTester tester) =>
+    tester.widgetList<Container>(
       find.byWidgetPredicate(
         (w) =>
             w is Container &&
@@ -160,10 +160,7 @@ void main() {
     await _frames(tester, 100);
     await tester.pumpAndSettle();
     expect(_card(tester, 'a', colors.card).height, closeTo(_collapsedCard, 1));
-    expect(
-      _card(tester, 'b', colors.card).height,
-      greaterThan(_collapsedCard),
-    );
+    expect(_card(tester, 'b', colors.card).height, greaterThan(_collapsedCard));
   });
 
   testWidgets('keyboard alone opens a row and draws the outline; a pointer '
@@ -180,10 +177,7 @@ void main() {
     final outline =
         _outlines(tester).single.foregroundDecoration! as BoxDecoration;
     expect(outline.borderRadius, BorderRadius.circular(14));
-    expect(
-      (outline.border! as Border).top.color,
-      colors.mutedForeground,
-    );
+    expect((outline.border! as Border).top.color, colors.mutedForeground);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
@@ -246,10 +240,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      _card(tester, 'a', colors.card).height,
-      greaterThan(_collapsedCard),
-    );
+    expect(_card(tester, 'a', colors.card).height, greaterThan(_collapsedCard));
 
     rebuild(() => value = null);
     await tester.pumpAndSettle();
@@ -278,13 +269,10 @@ void main() {
       beuiTestApp(
         Builder(
           builder: (context) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: const TextScaler.linear(2),
-            ),
-            child: BeuiBouncyAccordion(
-              items: [_row('a')],
-              defaultValue: 'a',
-            ),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: BeuiBouncyAccordion(items: [_row('a')], defaultValue: 'a'),
           ),
         ),
         width: 360,

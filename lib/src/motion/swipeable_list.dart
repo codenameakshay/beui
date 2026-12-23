@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-
 import 'package:flutter/services.dart';
 
 import '../locale/beui_locale.dart';
@@ -320,6 +319,30 @@ class _SwipeRowState extends State<_SwipeRow>
     with SingleTickerProviderStateMixin {
   final FocusNode _toggleFocus = FocusNode(debugLabel: 'Row actions');
 
+  // One node per rail, never focused themselves: they find the first action to
+  // focus and tell whether focus is inside.
+  final _railFocus = <BeuiSwipeSide, FocusNode>{
+    for (final side in BeuiSwipeSide.values)
+      side: FocusNode(
+        debugLabel: 'Row rail ${side.name}',
+        canRequestFocus: false,
+        skipTraversal: true,
+      ),
+  };
+
+  /// Set when the keyboard opens a side, so focus follows into its actions once
+  /// they take focus.
+  bool _focusActions = false;
+
+  void _openFromKeyboard(BeuiSwipeSide side) {
+    final actions = side == BeuiSwipeSide.left
+        ? widget.item.leftActions
+        : widget.item.rightActions;
+    if (actions.isEmpty) return;
+    _focusActions = true;
+    widget.onOpenChanged(side);
+  }
+
   /// Opens the row's actions from the keyboard, or closes them: the right rail
   /// when there is one, the left otherwise.
   void _toggleActions() {
@@ -327,10 +350,42 @@ class _SwipeRowState extends State<_SwipeRow>
       widget.onOpenChanged(null);
       return;
     }
-    final item = widget.item;
-    widget.onOpenChanged(
-      item.rightActions.isNotEmpty ? BeuiSwipeSide.right : BeuiSwipeSide.left,
+    _openFromKeyboard(
+      widget.item.rightActions.isNotEmpty
+          ? BeuiSwipeSide.right
+          : BeuiSwipeSide.left,
     );
+  }
+
+  /// The arrow keys move the row the way a swipe would, and Escape closes it.
+  KeyEventResult _onToggleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final open = widget.openSide;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowLeft:
+        open == BeuiSwipeSide.left
+            ? widget.onOpenChanged(null)
+            : _openFromKeyboard(BeuiSwipeSide.right);
+      case LogicalKeyboardKey.arrowRight:
+        open == BeuiSwipeSide.right
+            ? widget.onOpenChanged(null)
+            : _openFromKeyboard(BeuiSwipeSide.left);
+      case LogicalKeyboardKey.escape when open != null:
+        widget.onOpenChanged(null);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  KeyEventResult _onRailKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    _toggleFocus.requestFocus();
+    widget.onOpenChanged(null);
+    return KeyEventResult.handled;
   }
 
   // The row's live horizontal position. The pointer owns it during a drag; a
@@ -379,12 +434,23 @@ class _SwipeRowState extends State<_SwipeRow>
     if (!_dragging && _commandedTarget != target) {
       _settleX(target);
     }
+    final open = widget.openSide;
+    if (_focusActions && open != null && open != oldWidget.openSide) {
+      _focusActions = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.openSide != open) return;
+        _railFocus[open]!.traversalDescendants.firstOrNull?.requestFocus();
+      });
+    }
   }
 
   @override
   void dispose() {
     _controller.dispose();
     _toggleFocus.dispose();
+    for (final node in _railFocus.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -481,7 +547,12 @@ class _SwipeRowState extends State<_SwipeRow>
   void _handleAction(BeuiSwipeAction action, BeuiSwipeSide side) {
     action.onPressed?.call(widget.item);
     widget.onAction?.call(widget.item, action, side);
-    if (widget.closeOnAction) widget.onOpenChanged(null);
+    if (!mounted || !widget.closeOnAction) return;
+    // The rail takes no focus once the row closes; keep focus on the row.
+    if (_railFocus.values.any((node) => node.hasFocus)) {
+      _toggleFocus.requestFocus();
+    }
+    widget.onOpenChanged(null);
   }
 
   @override
@@ -556,6 +627,61 @@ class _SwipeRowState extends State<_SwipeRow>
           ),
     );
 
+    final hasRail = item.leftActions.isNotEmpty || item.rightActions.isNotEmpty;
+    if (hasRail && !item.disabled) {
+      final t = BeuiTranslator.of(
+        context,
+        'swipeableList',
+        beuiSwipeableListMessages,
+        widget.labels,
+      );
+      // The keyboard's way to a row's actions. It rides on the row and shows
+      // only while it has keyboard focus; pointers swipe.
+      surface = Stack(
+        children: [
+          surface,
+          Positioned(
+            right: 12,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                includeSemantics: false,
+                onKeyEvent: _onToggleKey,
+                child: BeuiPressTarget(
+                  label: item.title != null
+                      ? t('actionsFor', {'title': item.title!})
+                      : t('showActions'),
+                  expanded: widget.openSide != null,
+                  focusNode: _toggleFocus,
+                  ringRadius: 16,
+                  onActivate: (_) => _toggleActions(),
+                  builder: (context, state) => state.focusVisible
+                      ? Container(
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: colors.muted,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            LucideIcons.ellipsis,
+                            size: 16,
+                            color: colors.mutedForeground,
+                          ),
+                        )
+                      : const SizedBox(width: 1, height: 1),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     if (!item.disabled) {
       surface = GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -579,86 +705,50 @@ class _SwipeRowState extends State<_SwipeRow>
       child: surface,
     );
 
+    // A closed rail is out of reach: no presses, no focus, no semantics.
+    Widget side(BeuiSwipeSide side, List<BeuiSwipeAction> actions) {
+      final open = widget.openSide == side;
+      return ExcludeSemantics(
+        excluding: !open,
+        child: ExcludeFocus(
+          excluding: !open,
+          child: Focus(
+            focusNode: _railFocus[side],
+            canRequestFocus: false,
+            skipTraversal: true,
+            includeSemantics: false,
+            onKeyEvent: _onRailKey,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final action in actions)
+                  _RailButton(
+                    action: action,
+                    width: widget.actionWidth,
+                    colors: colors,
+                    onPressed: () => _handleAction(action, side),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final rail = Positioned.fill(
       child: IgnorePointer(
         ignoring: widget.openSide == null,
         child: Row(
+          // The sides are physical, as the swipe is.
+          textDirection: TextDirection.ltr,
           children: [
-            for (final action in item.leftActions)
-              _RailButton(
-                action: action,
-                width: widget.actionWidth,
-                colors: colors,
-                open: widget.openSide == BeuiSwipeSide.left,
-                onPressed: () => _handleAction(action, BeuiSwipeSide.left),
-              ),
+            side(BeuiSwipeSide.left, item.leftActions),
             const Spacer(),
-            for (final action in item.rightActions)
-              _RailButton(
-                action: action,
-                width: widget.actionWidth,
-                colors: colors,
-                open: widget.openSide == BeuiSwipeSide.right,
-                onPressed: () => _handleAction(action, BeuiSwipeSide.right),
-              ),
+            side(BeuiSwipeSide.right, item.rightActions),
           ],
         ),
       ),
     );
-
-    final t = BeuiTranslator.of(
-      context,
-      'swipeableList',
-      beuiSwipeableListMessages,
-      widget.labels,
-    );
-    final hasRail = item.leftActions.isNotEmpty || item.rightActions.isNotEmpty;
-    // The keyboard's way to a row's actions. It is a button that shows only
-    // while it has keyboard focus, as the source's sr-only toggle does.
-    final toggle = hasRail && !item.disabled
-        ? Positioned(
-            right: 12,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: Focus(
-                onKeyEvent: (_, event) {
-                  if (event is KeyDownEvent &&
-                      event.logicalKey == LogicalKeyboardKey.escape &&
-                      widget.openSide != null) {
-                    widget.onOpenChanged(null);
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: BeuiPressTarget(
-                  label: item.title != null
-                      ? t('actionsFor', {'title': item.title!})
-                      : t('showActions'),
-                  expanded: widget.openSide != null,
-                  focusNode: _toggleFocus,
-                  onActivate: (_) => _toggleActions(),
-                  builder: (context, state) => state.focusVisible
-                      ? Container(
-                          width: 32,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: colors.muted,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            LucideIcons.ellipsis,
-                            size: 16,
-                            color: colors.mutedForeground,
-                          ),
-                        )
-                      : const SizedBox(width: 1, height: 1),
-                ),
-              ),
-            ),
-          )
-        : null;
 
     Widget row = ClipRRect(
       borderRadius: BorderRadius.circular(16),
@@ -667,7 +757,7 @@ class _SwipeRowState extends State<_SwipeRow>
           color: colors.muted,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Stack(children: [rail, surface, ?toggle]),
+        child: Stack(children: [rail, surface]),
       ),
     );
     if (item.disabled) row = Opacity(opacity: 0.6, child: row);
@@ -696,7 +786,6 @@ class _RailButton extends StatelessWidget {
     required this.action,
     required this.width,
     required this.colors,
-    required this.open,
     required this.onPressed,
   });
 
@@ -704,8 +793,6 @@ class _RailButton extends StatelessWidget {
   final double width;
   final BeuiColors colors;
 
-  /// Whether this rail is revealed. A closed rail takes no focus or presses.
-  final bool open;
   final VoidCallback onPressed;
 
   @override
@@ -715,7 +802,7 @@ class _RailButton extends StatelessWidget {
     // every other tone is hover-stable.
     return BeuiPressTarget(
       label: action.label,
-      enabled: open && !action.disabled,
+      enabled: !action.disabled,
       pressScale: 0.95,
       onActivate: (_) => onPressed(),
       builder: (context, state) {

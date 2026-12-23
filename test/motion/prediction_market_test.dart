@@ -193,7 +193,10 @@ void main() {
       await tester.pumpWidget(_market(authenticated: false));
       await tester.pump(const Duration(milliseconds: 400));
       // Source: unauthenticated Connect is `h-14` (56px), not the `lg` 48px.
-      expect(tester.getSize(find.byType(BeuiStatefulButton)).height, moreOrLessEquals(56));
+      expect(
+        tester.getSize(find.byType(BeuiStatefulButton)).height,
+        moreOrLessEquals(56),
+      );
     });
 
     testWidgets('authenticated Trade button stays 48px (source h-12)', (

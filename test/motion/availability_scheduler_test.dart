@@ -142,9 +142,16 @@ void main() {
             '08:30',
           );
           expect(displayed, same(accept ? proposals.single : initial));
-          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-          await tester.pumpAndSettle();
-          expect(_focusedWithin(tester, find.byType(BeuiSwitch).first), isTrue);
+          // Closing hands focus back to the button, as the source's popover does.
+          expect(
+            _focusedWithin(
+              tester,
+              _controlOf(
+                find.bySemanticsLabel('Copy Monday hours to other days'),
+              ),
+            ),
+            isTrue,
+          );
           await tester.pumpWidget(const SizedBox());
           await tester.pump(const Duration(seconds: 2));
           expect(tester.takeException(), isNull);
@@ -241,12 +248,7 @@ void main() {
                   accept ? next : initial,
                 );
                 expect(find.text('Copy times to'), findsNothing);
-                await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-                await tester.pumpAndSettle();
-                expect(
-                  _focusedWithin(tester, find.byType(BeuiSwitch).first),
-                  isTrue,
-                );
+                expect(_focusedWithin(tester, trigger), isTrue);
                 await tester.pump(const Duration(milliseconds: 1300));
                 await tester.pumpWidget(const SizedBox());
               },

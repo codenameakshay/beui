@@ -203,7 +203,13 @@ RRect _dropShape(Rect t, Rect target, double p) {
 
 ui.ImageFilter _gooFilter(double sigma) => ui.ImageFilter.compose(
   outer: ColorFilter.matrix(_gooMatrix),
-  inner: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+  // Without a tile mode a chained blur smears its edge pixels outward, and the
+  // threshold turns the smear into hard corners.
+  inner: ui.ImageFilter.blur(
+    sigmaX: sigma,
+    sigmaY: sigma,
+    tileMode: TileMode.decal,
+  ),
 );
 
 /// Draws the trigger's copy and every drop, in the goo layer.

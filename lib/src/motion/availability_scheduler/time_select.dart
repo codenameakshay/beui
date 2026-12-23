@@ -8,6 +8,7 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../../tokens/shadows.dart';
+import '../_anchored_panel.dart';
 import '../_engine.dart';
 import '../_press_target.dart';
 import 'types.dart';
@@ -33,9 +34,10 @@ const TextStyle _optionTextStyle = TextStyle(
 
 /// A time field — the Flutter port of the scheduler's `time-select.tsx`.
 ///
-/// The source composes the library `Select`; this port has no `BeuiSelect`, so
-/// it builds an equivalent anchored dropdown on the shared [BeuiOverlay]
-/// foundation (root overlay, Esc / tap-outside dismiss, focus trap). The trigger
+/// The source composes the library `Select` with its list capped; this builds
+/// the same dropdown on the shared [BeuiOverlay] foundation (root overlay, Esc /
+/// tap-outside dismiss, focus trap). It opens upward near the bottom of the
+/// screen, where a panel below would be cut off. The trigger
 /// reads like an input field showing the current value's clock time in tabular
 /// figures; opening springs a capped, scrollable option panel out just below it
 /// on `SPRING_PANEL` ([beuiSpringPanel]) and scrolls the selected option into
@@ -93,6 +95,7 @@ class _TimeSelectState extends State<TimeSelect> {
   ScrollController? _scrollController;
 
   final FocusNode _triggerFocus = FocusNode(debugLabel: 'time select trigger');
+  final GlobalKey _fieldKey = GlobalKey();
   final FocusNode _listFocus = FocusNode(debugLabel: 'time select list');
 
   @override
@@ -217,6 +220,7 @@ class _TimeSelectState extends State<TimeSelect> {
       exitDuration: const Duration(milliseconds: 140),
       overlayBuilder: _buildPanel,
       child: BeuiPressTarget(
+        key: _fieldKey,
         label: _label,
         expanded: _open,
         focusNode: _triggerFocus,
@@ -344,44 +348,37 @@ class _TimeSelectState extends State<TimeSelect> {
       ),
     );
 
-    return CompositedTransformFollower(
-      link: link,
-      showWhenUnlinked: false,
-      targetAnchor: Alignment.bottomLeft,
-      followerAnchor: Alignment.topLeft,
-      // Source opens an 8px gap between trigger and panel (`nearGap = 8`).
-      offset: const Offset(0, 8),
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: AnimatedBuilder(
-          animation: animation,
-          child: panel,
-          builder: (context, child) {
-            final progress = animation.value.clamp(0.0, 1.0);
-            if (reduce) {
-              // Opacity only under reduced motion.
-              return Opacity(opacity: progress, child: child);
-            }
-            // Scale/offset ride SPRING_PANEL; opacity tracks the same clock.
-            return Opacity(
-              opacity: progress,
-              child: SingleMotionBuilder(
-                value: 1,
-                from: 0,
-                motion: beuiSpringPanel,
-                child: child,
-                builder: (context, s, inner) => Transform.translate(
-                  offset: Offset(0, -6 * (1 - s)),
-                  child: Transform.scale(
-                    scale: 0.96 + 0.04 * s,
-                    alignment: Alignment.topCenter,
-                    child: inner,
-                  ),
+    return BeuiAnchoredPanel(
+      anchorKey: _fieldKey,
+      // The source opens an 8px gap between trigger and panel (`nearGap = 8`).
+      builder: (context, spot) => AnimatedBuilder(
+        animation: animation,
+        child: panel,
+        builder: (context, child) {
+          final progress = animation.value.clamp(0.0, 1.0);
+          // Opacity only under reduced motion.
+          if (reduce) return Opacity(opacity: progress, child: child);
+          // Scale and offset ride SPRING_PANEL; opacity tracks the same clock.
+          return Opacity(
+            opacity: progress,
+            child: SingleMotionBuilder(
+              value: 1,
+              from: 0,
+              motion: beuiSpringPanel,
+              child: child,
+              builder: (context, s, inner) => Transform.translate(
+                offset: Offset(0, (spot.above ? 6 : -6) * (1 - s)),
+                child: Transform.scale(
+                  scale: 0.96 + 0.04 * s,
+                  alignment: spot.above
+                      ? Alignment.bottomCenter
+                      : Alignment.topCenter,
+                  child: inner,
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }

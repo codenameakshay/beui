@@ -5,11 +5,11 @@ import 'dart:ui' show ImageFilter, lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show SingleMotionBuilder;
-import '../locale/beui_locale.dart';
 import '_press_target.dart';
 import 'button/base.dart';
 import 'button/stateful.dart';
@@ -344,18 +344,26 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
 
   /// Closes the panel. A closed panel gives focus back to its trigger, as a
   /// keyboard user expects; an outside tap passes [returnFocus] false, so it
-  /// does not pull focus to the trigger from wherever the tap went.
+  /// does not pull focus to the trigger from wherever the tap went. Focus that
+  /// has already moved to another part of the page stays there: the thank-you
+  /// view closes on a timer, while someone may be typing elsewhere.
   void _close({bool returnFocus = true}) {
     if (_busy) return;
     _clearCloseTimer();
     _focusTimer?.cancel();
+    final focused = FocusManager.instance.primaryFocus;
+    final elsewhere =
+        focused != null &&
+        focused is! FocusScopeNode &&
+        focused.context?.findAncestorStateOfType<_BeuiFeedbackWidgetState>() !=
+            this;
     _fieldFocus.unfocus();
     setState(() {
       _status = _Status.idle;
       _text.clear();
       _sentiment = null;
     });
-    if (!returnFocus) return;
+    if (!returnFocus || elsewhere) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_open) _triggerFocus.requestFocus();
     });
@@ -1082,7 +1090,6 @@ class _SentimentChip extends StatelessWidget {
 /// The success celebration view: a sprinkle burst + a popping success badge with
 /// a self-drawing check, and the "Thanks!" copy.
 class _SentView extends StatelessWidget {
-  final BeuiTranslator t;
   const _SentView({
     required this.t,
     required this.colors,
@@ -1092,6 +1099,7 @@ class _SentView extends StatelessWidget {
     super.key,
   });
 
+  final BeuiTranslator t;
   final BeuiColors colors;
   final Color card;
   final Color success;
@@ -1171,9 +1179,6 @@ class _SuccessBadge extends StatefulWidget {
 
 class _SuccessBadgeState extends State<_SuccessBadge>
     with TickerProviderStateMixin {
-  // Bespoke pop spring — source `{ type: "spring", stiffness: 500, damping: 22 }`
-  // (Framer default mass 1). Drives the disc scale 0→1.
-
   late final AnimationController _check = AnimationController(
     vsync: this,
     // 0.35s draw + 0.15s delay.

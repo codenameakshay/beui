@@ -482,4 +482,34 @@ void main() {
       expect(find.text('Submit'), findsOneWidget);
     });
   });
+
+  testWidgets('the timed close leaves focus where the user moved it', (
+    tester,
+  ) async {
+    final elsewhere = FocusNode();
+    addTearDown(elsewhere.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+        home: Scaffold(
+          body: Column(
+            children: [
+              TextField(focusNode: elsewhere),
+              const Expanded(child: BeuiFeedbackWidget()),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(_trigger);
+    await _run(tester, 600);
+    await tester.enterText(find.byType(TextField).last, 'Nice');
+    await tester.pump();
+    await tester.tap(find.text('Submit'));
+    await _run(tester, 200);
+    elsewhere.requestFocus();
+    await _run(tester, 2400);
+    expect(find.text('Thanks!'), findsNothing);
+    expect(elsewhere.hasFocus, isTrue);
+  });
 }

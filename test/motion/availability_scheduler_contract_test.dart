@@ -369,6 +369,99 @@ void main() {
     });
   });
 
+  group('placement', () {
+    testWidgets('panels open upward where there is no room below', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 620));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _Harness(initial: _fixedWeek(), log: <BeuiWeekAvailability>[]),
+      );
+      await tester.pumpAndSettle();
+      const screen = Rect.fromLTWH(0, 0, 1000, 620);
+
+      final copy = find.bySemanticsLabel('Copy Sunday hours to other days');
+      final trigger = tester.getRect(copy);
+      await tester.tap(copy);
+      await _run(tester, 600);
+      final heading = tester.getRect(find.text('Copy times to'));
+      final apply = tester.getRect(find.text('Apply'));
+      expect(screen.contains(heading.topLeft), isTrue);
+      expect(apply.bottom, lessThan(trigger.top));
+      // The last control is on the screen, so a pointer can press it.
+      await tester.tap(_menuDay(0));
+      await tester.pump();
+      await tester.tap(find.text('Apply'));
+      await _run(tester, 600);
+      expect(find.text('Copy times to'), findsNothing);
+
+      final field = find.text('10:00 AM').last;
+      final fieldRect = tester.getRect(field);
+      await tester.tap(field);
+      await _run(tester, 600);
+      final list = tester.getRect(find.byType(ListView));
+      expect(list.bottom, lessThan(fieldRect.top));
+      expect(list.top, greaterThanOrEqualTo(0));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('a day in the copy menu shows keyboard focus', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _Harness(initial: _fixedWeek(), log: <BeuiWeekAvailability>[]),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.bySemanticsLabel('Copy Monday hours to other days'),
+      );
+      await tester.pumpAndSettle();
+      final muted = BeuiColors.light().muted;
+      Finder lit() => find.descendant(
+        of: _menuDay(0),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration! as BoxDecoration).color == muted,
+        ),
+      );
+      expect(lit(), findsNothing);
+      await _tabTo(tester, _controlOf(find.byType(BeuiCheckbox).first).first);
+      expect(lit(), findsOneWidget);
+    });
+
+    testWidgets('the keyboard opens the copy menu on its first day, and gets '
+        'the button back after Apply; the hint makes way', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final log = <BeuiWeekAvailability>[];
+      await tester.pumpWidget(_Harness(initial: _fixedWeek(), log: log));
+      await tester.pumpAndSettle();
+      final button = find.bySemanticsLabel('Copy Monday hours to other days');
+      await _tabTo(tester, _controlOf(button).first);
+      expect(find.text('Copy times'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy times'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BeuiCheckbox>(find.byType(BeuiCheckbox).first).value,
+        isTrue,
+      );
+      await _tabTo(tester, _controlOf(find.text('Apply')).first);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(log, hasLength(1));
+      expect(_focusedWithin(_controlOf(button).first), isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    });
+  });
+
   group('ids and copies', () {
     testWidgets('a new range skips ids the saved value already holds', (
       tester,
