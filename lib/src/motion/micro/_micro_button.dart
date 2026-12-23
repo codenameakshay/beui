@@ -23,6 +23,7 @@ import 'package:flutter/widgets.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '../_focus_ring.dart';
+import '../_focusable_detector.dart';
 import '../_hit_target.dart';
 import '../_svg_path.dart';
 
@@ -199,7 +200,7 @@ class _MicroPressableState extends State<MicroPressable> {
     final live = enabled && widget.available;
     final pressing = _pressed && live && !reduce;
 
-    final shell = FocusableActionDetector(
+    final shell = BeuiFocusableDetector(
       enabled: enabled,
       focusNode: widget.focusNode,
       mouseCursor: !widget.available

@@ -342,6 +342,13 @@ Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in
 | Shader Background | `BeuiShaderBackground` | 21 GPU shader backgrounds (mesh, grain, warp, waves, voronoi…) |
 | Cylinder Carousel | `BeuiCylinderCarousel` | Items line the inside of a cylinder; drag or scroll with springy snap |
 | Loader | `BeuiLoader` | Loading indicator with seventeen variants from one size prop |
+| Dropdown Menu | `BeuiDropdownMenu` | Menu button with items, checkbox and radio rows, and submenus |
+| Text Morph | `BeuiTextMorph` | Text whose shared letters glide to their new places |
+| Before After Slider | `BeuiBeforeAfterSlider` | Two layers compared across a divider that bends as you drag |
+| QR Code | `BeuiQrCode` | QR code that draws itself in, in four styles |
+| Split Flap | `BeuiSplitFlap` | Departures-board text that flips from letter to letter |
+| Wave Reveal | `BeuiWaveReveal` | A wave that carries the next screen in from the button you pressed |
+| Micro Interactions | `BeuiLikeButton`, `BeuiCopyButton`, `BeuiStarRating`, `BeuiReactionPicker`, … | 27 small animated controls: like, bookmark, follow, upvote, copy, send, share, notification bell, poll and more |
 
 
 ### Blocks — composed patterns
@@ -374,6 +381,12 @@ Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in
 | Feedback Widget | `BeuiFeedbackWidget` | Feedback popover that retains rejected submissions, clears drafts on close and morphs to a success state |
 | Mines ✨ | `BeuiMines` | Mines board with payout readouts and a cash-out flow |
 | 404 / Not Found | `BeuiNotFoundGlitch`, `…Magnetic`, `…Spotlight`, `…Stacked`, `…Terminal` | Five expressive 404 treatments |
+| Bookshelf | `BeuiBookshelf` | Shelf of books: tap one to pull it out and turn its cover to face you |
+| Swipe Deck | `BeuiSwipeDeck` | Card deck you swipe left or right to decide |
+| Liquid Action Menu | `BeuiLiquidActionMenu` | Actions that drip out of a round trigger |
+| Flight Seat Map | `BeuiFlightSeatMap` | Cabin map for choosing seats |
+| Crash | `BeuiCrash`, `BeuiCrashBalloon`, `BeuiCrashTower` | Rising-multiplier game with a cash-out, in three designs |
+| Slide | `BeuiSlideGame` | Multiplier reel with bets, auto play and a history |
 
 ### AI Agents — conversational and agent-reasoning interfaces
 
@@ -397,6 +410,8 @@ Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in
 | AI Sidebar | `BeuiAiSidebar` | Workspace sidebar for folders, projects, files and bookmarks with inline rename |
 | Chat App | `BeuiChatApp` | A complete conversation workspace composing the widgets above, with a responsive sidebar |
 | Voice Orb | `BeuiVoiceOrb` | Breathing liquid voice visualization with custom pigments, a voice-reactive silhouette, and a `size` override |
+| Voice Note | `BeuiVoiceNote` | Mic button that opens into a recording bar with a live waveform |
+| Context Meter | `BeuiContextMeter` | How full the model's context is, by segment |
 | Agent Theme | — | Gallery route that installs a custom `BeuiAgentTheme` on the real widgets |
 
 ### Charts — animated data visualizations

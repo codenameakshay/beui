@@ -12,7 +12,9 @@ import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_feedback_button.dart';
 
-const _refreshMessages = <String, String>{
+/// English strings for [BeuiRefreshButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `RefreshButton` namespace.
+const beuiRefreshButtonMessages = <String, String>{
   'refresh': 'Refresh',
   'refreshing': 'Refreshing',
   'updated': 'Updated',
@@ -297,7 +299,7 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
     final t = BeuiTranslator.of(
       context,
       'RefreshButton',
-      _refreshMessages,
+      beuiRefreshButtonMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

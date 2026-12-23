@@ -16,7 +16,7 @@ import '_command_search.dart';
 import 'search_recents_storage.dart';
 
 /// English defaults for the palette's strings (source `commandPaletteMessages`).
-const BeuiMessages _commandPaletteMessages = {
+const BeuiMessages beuiCommandPaletteMessages = {
   'placeholder': 'Type a command or search…',
   'empty': 'No results found.',
   'close': 'Close command palette',
@@ -419,7 +419,7 @@ class _BeuiCommandPaletteState extends State<BeuiCommandPalette> {
     final t = BeuiTranslator.of(
       context,
       'commandPalette',
-      _commandPaletteMessages,
+      beuiCommandPaletteMessages,
       widget.labels,
     );
     final dark = Theme.of(context).brightness == Brightness.dark;

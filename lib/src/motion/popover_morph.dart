@@ -1,9 +1,11 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart' show beuiEaseOut, motionFor;
 import '_engine.dart' show CurvedMotion, SingleMotionBuilder, SpringMotion;
+import '_input_modality.dart';
 
 /// Which side of the trigger the panel morphs out of.
 enum BeuiMorphPopoverSide {
@@ -116,7 +118,8 @@ class BeuiMorphPopover extends StatefulWidget {
   State<BeuiMorphPopover> createState() => _BeuiMorphPopoverState();
 }
 
-class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
+class _BeuiMorphPopoverState extends State<BeuiMorphPopover>
+    with BeuiInputModalityAware {
   final GlobalKey _triggerKey = GlobalKey();
   final GlobalKey _measureKey = GlobalKey();
 
@@ -182,9 +185,7 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
 
   /// Focus-visible: the ring shows only when the keyboard is in use, as the
   /// source's `focus-visible:ring-2` does.
-  bool get _focusVisible =>
-      _focus.hasFocus &&
-      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+  bool get _focusVisible => _focus.hasFocus && focusFromKeyboard;
 
   bool get _open => widget.open ?? _internalOpen;
 
@@ -193,7 +194,8 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
   }
 
   /// The ring follows a switch between keyboard and touch while it is open.
-  void _onHighlightModeChanged(FocusHighlightMode mode) {
+  @override
+  void onModalityChanged() {
     if (_focus.hasFocus) _onFocusChanged();
   }
 
@@ -202,7 +204,6 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
     super.initState();
     _internalOpen = widget.defaultOpen;
     _focus.addListener(_onFocusChanged);
-    FocusManager.instance.addHighlightModeListener(_onHighlightModeChanged);
   }
 
   @override
@@ -217,7 +218,6 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
 
   @override
   void dispose() {
-    FocusManager.instance.removeHighlightModeListener(_onHighlightModeChanged);
     _focus.removeListener(_onFocusChanged);
     _focus.dispose();
     super.dispose();
@@ -276,6 +276,12 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
     }
   }
 
+  Offset? _triggerOnScreen() {
+    final box = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero);
+  }
+
   @override
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -292,6 +298,8 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
       widget.side,
       widget.align,
       widget.sideOffset,
+      _triggerOnScreen(),
+      MediaQuery.sizeOf(context),
     );
 
     final trigger = GestureDetector(
@@ -345,14 +353,19 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
                     width: geo.width,
                     height: geo.height,
                     radius: widget.radius,
-                    side: widget.side,
+                    side: geo.side,
                     align: widget.align,
                     progress: p.clamp(0.0, 1.0),
                     reduce: reduce,
                     interactive: _open,
                     focusVisible: _focusVisible,
                     colors: colors,
-                    content: widget.content,
+                    content: geo.height < _panelSize.height
+                        ? SingleChildScrollView(
+                            physics: const ClampingScrollPhysics(),
+                            child: widget.content,
+                          )
+                        : widget.content,
                   );
                 },
               ),
@@ -393,7 +406,11 @@ class _Geo {
     required this.top,
     required this.width,
     required this.height,
+    required this.side,
   });
+
+  /// The side it is really on, which may not be the one asked for.
+  final BeuiMorphPopoverSide side;
   final double left;
   final double top;
   final double width;
@@ -406,12 +423,39 @@ _Geo? _buildGeo(
   BeuiMorphPopoverSide side,
   BeuiMorphPopoverAlign align,
   double gap,
+  Offset? origin,
+  Size screen,
 ) {
   if (t == Size.zero || c == Size.zero) return null;
-  final tW = t.width, tH = t.height, cW = c.width, cH = c.height;
-  final top = side == BeuiMorphPopoverSide.bottom ? tH + gap : -(gap + cH);
-  final left = align == BeuiMorphPopoverAlign.end ? tW - cW : 0.0;
-  return _Geo(left: left, top: top, width: cW, height: cH);
+  var below = side == BeuiMorphPopoverSide.bottom;
+  var left = align == BeuiMorphPopoverAlign.end ? t.width - c.width : 0.0;
+  var height = c.height;
+  if (origin != null) {
+    // On the side asked for, or the roomier one when it does not fit there, and
+    // always 12px clear of the screen's edges (source `MorphPopoverSurface`).
+    const gutter = 12.0;
+    double room(bool below) => math.max(
+      0,
+      below
+          ? screen.height - origin.dy - t.height - gap - gutter
+          : origin.dy - gap - gutter,
+    );
+    if (c.height > room(below) && room(!below) > room(below)) below = !below;
+    height = math.min(height, room(below));
+    left =
+        math.max(
+          gutter,
+          math.min(origin.dx + left, screen.width - c.width - gutter),
+        ) -
+        origin.dx;
+  }
+  return _Geo(
+    left: left,
+    top: below ? t.height + gap : -(gap + height),
+    width: c.width,
+    height: height,
+    side: below ? BeuiMorphPopoverSide.bottom : BeuiMorphPopoverSide.top,
+  );
 }
 
 /// The morphing panel: the clip grows from the corner; the surface fades in,

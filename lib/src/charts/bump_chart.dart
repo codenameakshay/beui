@@ -17,7 +17,7 @@ import 'package:flutter/services.dart';
 import '_shared.dart';
 
 /// English defaults for [BeuiBumpChart] (the source's `bumpChart` namespace).
-const _bumpChartMessages = <String, String>{
+const beuiBumpChartMessages = <String, String>{
   'label': 'Rankings over time',
   'empty': 'No rankings yet',
   'plot': '{label} plot, scroll horizontally for more periods',
@@ -168,7 +168,7 @@ class _BeuiBumpChartState extends State<BeuiBumpChart> {
     final t = BeuiTranslator.of(
       context,
       'bumpChart',
-      _bumpChartMessages,
+      beuiBumpChartMessages,
       widget.labels,
     );
     final label = widget.label ?? t('label');

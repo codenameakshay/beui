@@ -10,6 +10,7 @@ import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_icon_swap.dart';
 import '_status_icon.dart';
@@ -594,7 +595,7 @@ class _CopyControlState extends State<_CopyControl> {
               _hovered = false;
               _pressed = false;
             }),
-            child: FocusableActionDetector(
+            child: BeuiFocusableDetector(
               mouseCursor: SystemMouseCursors.click,
               onShowFocusHighlight: (v) {
                 if (mounted) setState(() => _focused = v);

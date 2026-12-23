@@ -12,7 +12,9 @@ import '../_svg_path.dart';
 import '../digit_swap.dart';
 import '_feedback_button.dart';
 
-const _bellMessages = <String, String>{
+/// English strings for [BeuiNotificationBell]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `NotificationBell` namespace.
+const beuiNotificationBellMessages = <String, String>{
   'notifications': 'Notifications',
   'unread': 'Notifications, {count} unread',
 };
@@ -173,7 +175,7 @@ class _BeuiNotificationBellState extends State<BeuiNotificationBell>
     final t = BeuiTranslator.of(
       context,
       'NotificationBell',
-      _bellMessages,
+      beuiNotificationBellMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

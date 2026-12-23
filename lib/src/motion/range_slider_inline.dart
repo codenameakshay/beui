@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'range_slider_shared.dart';
 
 /// Ten evenly spaced snap stops span the track (source `STOP_COUNT`).
@@ -138,7 +139,13 @@ class BeuiInlineSlider extends StatefulWidget {
   State<BeuiInlineSlider> createState() => _BeuiInlineSliderState();
 }
 
-class _BeuiInlineSliderState extends State<BeuiInlineSlider> {
+class _BeuiInlineSliderState extends State<BeuiInlineSlider>
+    with BeuiInputModalityAware {
+  @override
+  void onModalityChanged() {
+    if (mounted && _focus.hasFocus) setState(() {});
+  }
+
   late final FocusNode _focus = FocusNode(debugLabel: 'beui_inline_slider');
   final GlobalKey _labelKey = GlobalKey();
   final GlobalKey _readoutKey = GlobalKey();
@@ -377,9 +384,9 @@ class _BeuiInlineSliderState extends State<BeuiInlineSlider> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 13,
-                              height: 18 / 13,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                              height: 20 / 14,
+                              fontWeight: FontWeight.w500,
                               letterSpacing: -0.2,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
@@ -428,7 +435,7 @@ class _BeuiInlineSliderState extends State<BeuiInlineSlider> {
                         ),
                       ),
                     ),
-                    if (_focus.hasFocus)
+                    if (_focus.hasFocus && focusFromKeyboard)
                       beuiSliderFocusRing(radius: 8, color: colors.ring),
                   ],
                 );

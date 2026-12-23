@@ -95,7 +95,7 @@ class BeuiScrollProgress extends StatelessWidget {
           child: Transform(
             alignment: Alignment.centerLeft, // origin-left
             transform: Matrix4.diagonal3Values(value.clamp(0.0, 1.0), 1, 1),
-            child: ColoredBox(color: colors.foreground),
+            child: ColoredBox(color: colors.primary),
           ),
         );
       case _Variant.circle:

@@ -62,6 +62,7 @@ class BeuiFocusRing extends StatelessWidget {
     required this.child,
     this.borderRadius,
     this.width = beuiFocusRingWidth,
+    this.offset,
     this.color,
     super.key,
   });
@@ -79,6 +80,10 @@ class BeuiFocusRing extends StatelessWidget {
   /// Ring thickness. Defaults to [beuiFocusRingWidth].
   final double width;
 
+  /// Clear space between the child's edge and the ring, which then sits outside
+  /// it (`ring-offset-2`). Null keeps the ring inside the edge.
+  final double? offset;
+
   /// Ring color. Defaults to [BeuiColors.focusRing] from the ambient theme.
   final Color? color;
 
@@ -88,6 +93,7 @@ class BeuiFocusRing extends StatelessWidget {
     // neutral one at the ambient brightness.
     final colors = BeuiColors.resolve(context);
     final ringColor = color ?? colors.focusRing;
+    final outset = offset == null ? 0.0 : offset! + width;
 
     return Stack(
       clipBehavior: Clip.none,
@@ -97,6 +103,10 @@ class BeuiFocusRing extends StatelessWidget {
       children: [
         child,
         Positioned.fill(
+          left: -outset,
+          right: -outset,
+          top: -outset,
+          bottom: -outset,
           child: IgnorePointer(
             child: ExcludeSemantics(
               child: SingleMotionBuilder(
@@ -114,7 +124,9 @@ class BeuiFocusRing extends StatelessWidget {
                     opacity: opacity,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        borderRadius: borderRadius,
+                        borderRadius: outset == 0 || borderRadius == null
+                            ? borderRadius
+                            : borderRadius! + BorderRadius.circular(outset),
                         border: Border.all(color: ringColor, width: width),
                       ),
                     ),

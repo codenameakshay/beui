@@ -10,7 +10,9 @@ import '../_engine.dart';
 import '../_svg_path.dart';
 import '_feedback_button.dart';
 
-const _pollMessages = <String, String>{
+/// English strings for [BeuiPollVote]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `PollVote` namespace.
+const beuiPollVoteMessages = <String, String>{
   'poll': 'Poll',
   'percent': '{label}, {percent}%',
   'voted': 'You voted for {label}',
@@ -140,7 +142,7 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
     final t = BeuiTranslator.of(
       context,
       'PollVote',
-      _pollMessages,
+      beuiPollVoteMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

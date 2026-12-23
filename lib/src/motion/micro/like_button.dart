@@ -12,7 +12,9 @@ import '../_engine.dart';
 import '../digit_swap.dart';
 import '_micro_button.dart';
 
-const _likeMessages = <String, String>{'like': 'Like'};
+/// English strings for [BeuiLikeButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `LikeButton` namespace.
+const beuiLikeButtonMessages = <String, String>{'like': 'Like'};
 
 /// Tailwind v4 `rose-500` (oklch 64.5% 0.246 16.439) as sRGB.
 const _rose500 = Color(0xFFF43F5E);
@@ -181,7 +183,7 @@ class _BeuiLikeButtonState extends State<BeuiLikeButton> {
     final t = BeuiTranslator.of(
       context,
       'LikeButton',
-      _likeMessages,
+      beuiLikeButtonMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

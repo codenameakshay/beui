@@ -15,6 +15,7 @@ import '../tokens/motion.dart';
 import '_clip_resize_frame.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_icon_swap.dart';
 import 'action_swap.dart';
@@ -1037,7 +1038,7 @@ class _HeaderTriggerState extends State<_HeaderTrigger> {
       button: true,
       label: widget.label,
       expanded: widget.expanded,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
         shortcuts: const <ShortcutActivator, Intent>{
@@ -1150,7 +1151,7 @@ class _DismissButtonState extends State<_DismissButton> {
     return Semantics(
       button: true,
       label: widget.label,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowHoverHighlight: (v) => setState(() => _hovered = v),
         shortcuts: const <ShortcutActivator, Intent>{

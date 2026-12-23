@@ -64,7 +64,7 @@ void main() {
       );
       expect(
         (decoration.decoration as BoxDecoration).borderRadius,
-        BorderRadius.circular(12),
+        BorderRadius.circular(16),
       );
     });
 

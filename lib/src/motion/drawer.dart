@@ -11,7 +11,7 @@ import '../tokens/motion.dart';
 import '../tokens/shadows.dart';
 
 /// English defaults for the drawer's strings (source `drawerMessages`).
-const BeuiMessages _drawerMessages = {'close': 'Close'};
+const BeuiMessages beuiDrawerMessages = {'close': 'Close'};
 
 /// Panel width (source `w-80`), capped at 85% of the screen.
 const double _panelWidth = 320;
@@ -115,7 +115,7 @@ class BeuiDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = BeuiTranslator.of(context, 'drawer', _drawerMessages, labels);
+    final t = BeuiTranslator.of(context, 'drawer', beuiDrawerMessages, labels);
     final reduce = MediaQuery.disableAnimationsOf(context);
     return BeuiOverlay(
       open: open,

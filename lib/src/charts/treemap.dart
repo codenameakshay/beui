@@ -13,7 +13,7 @@ import '../tokens/motion.dart';
 import '_shared.dart';
 
 /// English defaults for [BeuiTreemap] (the source's `treemap` namespace).
-const _treemapMessages = <String, String>{
+const beuiTreemapMessages = <String, String>{
   'label': 'Treemap',
   'ofTotal': '{share}% of total',
 };
@@ -258,7 +258,7 @@ class _BeuiTreemapState extends State<BeuiTreemap>
   /// The chart's translator: [BeuiTreemap.labels], then
   /// [BeuiLocaleProvider], then English.
   BeuiTranslator translate(BuildContext context) =>
-      BeuiTranslator.of(context, 'treemap', _treemapMessages, widget.labels);
+      BeuiTranslator.of(context, 'treemap', beuiTreemapMessages, widget.labels);
 
   @override
   Widget build(BuildContext context) {

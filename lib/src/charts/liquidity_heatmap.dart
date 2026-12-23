@@ -13,7 +13,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiLiquidityHeatmap] (the source's
 /// `liquidityHeatmap` namespace).
-const _liquidityMessages = <String, String>{
+const beuiLiquidityHeatmapMessages = <String, String>{
   'label': 'Liquidity heatmap',
   'unit': 'units',
   'empty': 'No liquidity data',
@@ -107,7 +107,7 @@ class BeuiLiquidityHeatmap extends StatelessWidget {
     final t = BeuiTranslator.of(
       context,
       'liquidityHeatmap',
-      _liquidityMessages,
+      beuiLiquidityHeatmapMessages,
       labels,
     );
     return _LiquidityScope(

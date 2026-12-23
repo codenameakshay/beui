@@ -14,7 +14,9 @@ import '../text_morph.dart';
 import '../tooltip.dart';
 import '_micro_button.dart';
 
-const _pinMessages = <String, String>{
+/// English strings for [BeuiPinButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `PinButton` namespace.
+const beuiPinButtonMessages = <String, String>{
   'pin': 'Pin',
   'pinned': 'Pinned',
   'pinName': 'Pin {name}',
@@ -419,7 +421,7 @@ class _BeuiPinButtonState extends State<BeuiPinButton>
     final t = BeuiTranslator.of(
       context,
       'PinButton',
-      _pinMessages,
+      beuiPinButtonMessages,
       widget.labels,
     );
     _reduce = MediaQuery.disableAnimationsOf(context);

@@ -1023,7 +1023,8 @@ void main() {
 
   // -------------------------------------------------------------------------
   group('C10/C11 — heights animate instead of snapping', () {
-    testWidgets('completion actions grow the response over time', (
+    // Upstream's disclosure takes its height at once and wipes the content in.
+    testWidgets('completion actions take their room at once and wipe in', (
       tester,
     ) async {
       Widget build(BeuiStreamingResponseStatus status) => _app(
@@ -1054,10 +1055,7 @@ void main() {
       final settled = tester.getSize(find.byType(BeuiStreamingResponse)).height;
 
       expect(settled, greaterThan(collapsed));
-      // The whole point: an intermediate height exists. Before the fix the
-      // actions appeared at full height in one frame, shoving the transcript.
-      expect(mid, greaterThan(collapsed));
-      expect(mid, lessThan(settled));
+      expect(mid, settled);
     });
 
     // Upstream opens a collapsible at its full height at once and wipes the new

@@ -3,9 +3,9 @@
 /// Package-internal. Not exported from `lib/beui.dart`.
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 /// Tells focus that came from the keyboard apart from focus that a widget moved
 /// after a press, the way `:focus-visible` does in a browser. Flutter's own
@@ -42,5 +42,31 @@ abstract final class BeuiInputModality {
   static bool _onKey(KeyEvent event) {
     if (event is KeyDownEvent) keyboard.value = true;
     return false;
+  }
+}
+
+/// For a [State] that decides for itself when focus shows. Listens while it is
+/// mounted, so [focusFromKeyboard] is right when focus arrives.
+mixin BeuiInputModalityAware<T extends StatefulWidget> on State<T> {
+  /// Whether focus moved now would be the keyboard's doing.
+  bool get focusFromKeyboard =>
+      BeuiInputModality.keyboard.value &&
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
+  /// Called when the user changes between the keyboard and a pointer.
+  void onModalityChanged() {}
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(onModalityChanged);
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(onModalityChanged);
+    BeuiInputModality.detach();
+    super.dispose();
   }
 }

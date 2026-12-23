@@ -9,7 +9,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 
 /// English defaults for the sheet's strings (source `bottomSheetMessages`).
-const BeuiMessages _bottomSheetMessages = {
+const BeuiMessages beuiBottomSheetMessages = {
   'label': 'Bottom sheet',
   'close': 'Close bottom sheet',
 };
@@ -140,7 +140,7 @@ class BeuiBottomSheet extends StatelessWidget {
     final t = BeuiTranslator.of(
       context,
       'bottomSheet',
-      _bottomSheetMessages,
+      beuiBottomSheetMessages,
       labels,
     );
     final duration = reduce ? _slideReduced : _slideDuration;

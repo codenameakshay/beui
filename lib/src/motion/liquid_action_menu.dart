@@ -21,6 +21,7 @@ import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 
 /// English strings for [BeuiLiquidActionMenu]. Override with `labels`.
 const Map<String, String> beuiLiquidActionMenuMessages = {'trigger': 'Actions'};
@@ -751,7 +752,7 @@ class _TapState extends State<_Tap> {
 
   @override
   Widget build(BuildContext context) {
-    return FocusableActionDetector(
+    return BeuiFocusableDetector(
       enabled: widget.enabled,
       focusNode: widget.focusNode,
       mouseCursor: widget.enabled

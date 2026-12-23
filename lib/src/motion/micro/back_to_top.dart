@@ -14,7 +14,9 @@ import '../_svg_path.dart';
 import '../tooltip.dart';
 import '_micro_button.dart';
 
-const _backToTopMessages = <String, String>{'backToTop': 'Back to top'};
+/// English strings for [BeuiBackToTop]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `BackToTop` namespace.
+const beuiBackToTopMessages = <String, String>{'backToTop': 'Back to top'};
 
 // The button springs up this far into place as it appears, and sinks back on
 // exit.
@@ -315,7 +317,7 @@ class _BeuiBackToTopState extends State<BeuiBackToTop>
     final t = BeuiTranslator.of(
       context,
       'BackToTop',
-      _backToTopMessages,
+      beuiBackToTopMessages,
       widget.labels,
     );
     _reduce = MediaQuery.disableAnimationsOf(context);

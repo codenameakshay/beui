@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '_focusable_detector.dart';
 import 'upload_acquisition.dart';
 import 'upload_acquisition_capability.dart'
     show UploadFileCapability, UploadPickerOperation;
@@ -951,7 +952,7 @@ class _DropzoneState extends State<_Dropzone> {
       enabled: widget.enabled,
       label: widget.inputLabel,
       onTap: widget.enabled ? widget.onBrowse : null,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         enabled: widget.enabled,
         mouseCursor: widget.enabled
             ? SystemMouseCursors.click
@@ -1466,7 +1467,7 @@ class _RowActionState extends State<_RowAction> {
           button: true,
           label: widget.label,
           onTap: widget.onTap,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             shortcuts: const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),

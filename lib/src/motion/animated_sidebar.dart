@@ -621,26 +621,23 @@ class _BeuiAnimatedSidebarTriggerState
     );
     final tooltip = widget.tooltip ?? t('toggle');
 
-    return Tooltip(
-      message: tooltip,
-      child: IconButton(
-        focusNode: _focusNode,
-        tooltip: tooltip,
-        onPressed: scope?.toggle,
-        icon: Icon(
-          widget.icon ?? LucideIcons.panel_left,
-          size: 16,
-          color: colors.mutedForeground,
-        ),
-        // Source `size-10 rounded-full`: a 40 circle.
-        style: IconButton.styleFrom(
-          minimumSize: const Size(40, 40),
-          maximumSize: const Size(40, 40),
-          padding: EdgeInsets.zero,
-          shape: const CircleBorder(),
-        ),
-        isSelected: open,
+    return IconButton(
+      focusNode: _focusNode,
+      tooltip: tooltip,
+      onPressed: scope?.toggle,
+      icon: Icon(
+        widget.icon ?? LucideIcons.panel_left,
+        size: 16,
+        color: colors.mutedForeground,
       ),
+      // Source `size-10 rounded-full`: a 40 circle.
+      style: IconButton.styleFrom(
+        minimumSize: const Size(40, 40),
+        maximumSize: const Size(40, 40),
+        padding: EdgeInsets.zero,
+        shape: const CircleBorder(),
+      ),
+      isSelected: open,
     );
   }
 }

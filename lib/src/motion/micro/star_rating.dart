@@ -13,7 +13,9 @@ import '../_focus_ring.dart';
 import '../_hit_target.dart';
 import '_micro_button.dart';
 
-const _starMessages = <String, String>{
+/// English strings for [BeuiStarRating]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `StarRating` namespace.
+const beuiStarRatingMessages = <String, String>{
   'rating': 'Rating',
   'star': '{value} of {max} stars',
 };
@@ -199,7 +201,7 @@ class _BeuiStarRatingState extends State<BeuiStarRating> {
     final t = BeuiTranslator.of(
       context,
       'StarRating',
-      _starMessages,
+      beuiStarRatingMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

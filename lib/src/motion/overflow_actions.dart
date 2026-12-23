@@ -12,7 +12,7 @@ import '_title_hint.dart';
 /// English strings of [BeuiOverflowActions], under the `overflowActions`
 /// namespace. Override one through `labels`, or app-wide with
 /// `BeuiLocaleProvider`.
-const _overflowMessages = <String, String>{
+const beuiOverflowActionsMessages = <String, String>{
   'open': 'Show extra actions',
   'close': 'Hide extra actions',
 };
@@ -195,7 +195,7 @@ class _BeuiOverflowActionsState extends State<BeuiOverflowActions> {
     final t = BeuiTranslator.of(
       context,
       'overflowActions',
-      _overflowMessages,
+      beuiOverflowActionsMessages,
       widget.labels,
     );
     final toggleLabel = _expanded

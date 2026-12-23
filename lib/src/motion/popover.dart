@@ -8,6 +8,7 @@ import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show SingleMotionBuilder, SpringMotion;
+import '_focusable_detector.dart';
 
 /// Which side of the trigger the panel oozes out of.
 enum BeuiPopoverSide {
@@ -296,7 +297,7 @@ class _BeuiPopoverState extends State<BeuiPopover> {
             onTap: () => _setOpen(!_open),
             child: trigger,
           )
-        : FocusableActionDetector(
+        : BeuiFocusableDetector(
             // A pointer waits a beat; keyboard focus is deliberate and opens at once.
             onShowHoverHighlight: (h) => h ? _scheduleOpen() : _scheduleClose(),
             onFocusChange: (f) => f ? _setOpen(true) : _scheduleClose(),

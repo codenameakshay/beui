@@ -11,7 +11,9 @@ import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_feedback_button.dart';
 
-const _lockMessages = <String, String>{
+/// English strings for [BeuiLockToggle]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `LockToggle` namespace.
+const beuiLockToggleMessages = <String, String>{
   'lock': 'Lock',
   'locked': 'Locked',
   'unlocked': 'Unlocked',
@@ -155,7 +157,7 @@ class _BeuiLockToggleState extends State<BeuiLockToggle>
     final t = BeuiTranslator.of(
       context,
       'LockToggle',
-      _lockMessages,
+      beuiLockToggleMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

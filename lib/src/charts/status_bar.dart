@@ -13,7 +13,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiStatusBar] (the source's `statusBar` namespace).
 /// The built-in status ids double as message keys.
-const _statusBarMessages = <String, String>{
+const beuiStatusBarMessages = <String, String>{
   'label': 'Status history',
   'empty': 'No status data',
   'legend': 'Status legend',
@@ -155,7 +155,7 @@ class _BeuiStatusBarState extends State<BeuiStatusBar>
   BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
     context,
     'statusBar',
-    _statusBarMessages,
+    beuiStatusBarMessages,
     widget.labels,
   );
 

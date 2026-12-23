@@ -10,6 +10,7 @@ import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 
 /// English strings for [BeuiCitations] and its markers. Override per list with
@@ -467,7 +468,7 @@ class _BeuiCitationState extends State<BeuiCitation> {
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         cursor: SystemMouseCursors.click,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           includeFocusSemantics: false,
           mouseCursor: SystemMouseCursors.click,
           onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -1130,7 +1131,7 @@ class _CitationsHeaderState extends State<_CitationsHeader> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       cursor: SystemMouseCursors.click,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowFocusHighlight: (v) => setState(() => _focused = v),
         actions: <Type, Action<Intent>>{
@@ -1389,7 +1390,7 @@ class _CitationRowState extends State<_CitationRow> {
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         cursor: SystemMouseCursors.click,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowFocusHighlight: (v) => setState(() => _focused = v),
           actions: <Type, Action<Intent>>{

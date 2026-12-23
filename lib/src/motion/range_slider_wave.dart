@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'range_slider_shared.dart';
 
 // Source `range-slider-wave.tsx` declares one component-local spring:
@@ -34,7 +35,7 @@ const double _spread = 2.6;
 const double _trackHeight = 80;
 const double _barHeight = 56;
 const double _barGap = 4;
-const double _focusRadius = 12;
+const double _focusRadius = 16.0;
 
 /// Test handle on the wave slider's track.
 @visibleForTesting
@@ -129,7 +130,12 @@ class BeuiWaveSlider extends StatefulWidget {
 }
 
 class _BeuiWaveSliderState extends State<BeuiWaveSlider>
-    with BeuiSliderStateMixin<BeuiWaveSlider> {
+    with BeuiInputModalityAware, BeuiSliderStateMixin<BeuiWaveSlider> {
+  @override
+  void onModalityChanged() {
+    if (mounted && _focus.hasFocus) setState(() {});
+  }
+
   late final FocusNode _focus = FocusNode(debugLabel: 'beui_wave_slider');
 
   bool _dragging = false;
@@ -193,7 +199,7 @@ class _BeuiWaveSliderState extends State<BeuiWaveSlider>
 
     // `/45` keeps the unfilled bars above the 3:1 non-text contrast floor in
     // both themes (source measured 4.16 dark / 3.13 light).
-    final filledColor = colors.foreground;
+    final filledColor = colors.primary;
     final mutedColor = colors.foreground.withValues(alpha: 0.45);
 
     final children = <Widget>[];
@@ -250,7 +256,7 @@ class _BeuiWaveSliderState extends State<BeuiWaveSlider>
                     ),
                   ),
                 ),
-                if (_focus.hasFocus)
+                if (_focus.hasFocus && focusFromKeyboard)
                   beuiSliderFocusRing(
                     radius: _focusRadius,
                     color: colors.foreground.withValues(alpha: 0.3),

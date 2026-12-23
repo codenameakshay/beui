@@ -14,6 +14,7 @@ import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_icon_swap.dart';
 import 'button/base.dart';
@@ -1419,7 +1420,7 @@ class _PillActionState extends State<_PillAction> {
       label: widget.label,
       onTap: widget.onPressed,
       excludeSemantics: true,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         enabled: enabled,
         mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
         onShowHoverHighlight: (v) => setState(() => _hovered = v),

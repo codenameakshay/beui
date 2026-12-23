@@ -11,7 +11,9 @@ import '../_engine.dart';
 import '../text_morph.dart';
 import '_micro_button.dart';
 
-const _followMessages = <String, String>{
+/// English strings for [BeuiFollowButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `FollowButton` namespace.
+const beuiFollowButtonMessages = <String, String>{
   'follow': 'Follow',
   'following': 'Following',
   'unfollow': 'Unfollow',
@@ -169,7 +171,7 @@ class _BeuiFollowButtonState extends State<BeuiFollowButton> {
     final t = BeuiTranslator.of(
       context,
       'FollowButton',
-      _followMessages,
+      beuiFollowButtonMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

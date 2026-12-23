@@ -1,3 +1,53 @@
+## Unreleased
+
+This release brings beUI level with the source at commit `2a02046`: more than 40 new widgets, sounds, translations, and an update to almost every existing one.
+
+### Compatibility changes
+
+* Text parameters that had an English default are now nullable, and null means "use the translated default". Code that passes them is unaffected. Code that reads them back, such as `BeuiPagination.semanticLabel`, now gets a `String?`.
+* `BeuiButton` no longer grows on hover, and presses to 0.97 instead of 0.93. Pass `enableHoverScale: true` and `pressScale: 0.93` for the old feel. Icon buttons are now round.
+* `BeuiExpandingArrowButton` uses the theme's primary colors instead of lime on black. Pass `accentColor` and `backgroundColor` to keep the old look.
+* `BeuiPredictionMarketCard` reports `no` for a card's second and fourth outcomes, as the source does.
+* `BeuiColorPicker` hides the eyedropper unless you handle it, because Flutter has no system eyedropper.
+* `BeuiFileUpload` has the source's new default copy, and the message scroller's jump button no longer shows a count.
+* `BeuiProjectFolder.itemLabel` has no default. Leave it out to get the translatable `{count} files`.
+* `BeuiMorphingSearch` no longer blurs the page behind it, and its panel keeps one height while a query narrows the list.
+* Many radii, weights and paddings changed with the source. Update golden images that contain beUI widgets.
+
+### Translations
+
+* Add `BeuiLocaleProvider`. Give it your strings once and every widget below it uses them. Pass `labels` to a single widget to override that one. The defaults are public maps, such as `beuiPaginationMessages`, so you can see what there is to translate.
+
+### Sounds
+
+* Add optional interface sounds, off by default. Pass `sound: true` to a widget that has them, and mute them app-wide with `BeuiSoundProvider`. They are generated in code, so the package still ships no audio files.
+
+### New components
+
+* Dropdown Menu, Text Morph, Before After Slider, QR Code, Split Flap, Wave Reveal, Bookshelf, Swipe Deck, Liquid Action Menu and Flight Seat Map.
+* Agents: Context Meter and Voice Note.
+* Casino: Crash in three designs, and Slide.
+* Micro interactions: like, bookmark, follow, upvote, clap, pin, copy, download, delete, resend, send, refresh, share, add to cart, star rating, reaction picker, password reveal, task check, back to top, lock, mute, notification bell, message status, poll vote, status icon, confetti and click burst.
+
+### Accessibility
+
+* Many more controls work from the keyboard. Expandable Tabs, the 404 pages, Theme Toggle and most of the multi-chain swap card took only taps before.
+* Focus rings show for the keyboard only, and no longer stay on something you clicked. Hover styles keep working after a touch, on devices that have both.
+* Screen readers can now read pop-up windows that have no anchor, such as modals and the command palette. They were missing from the accessibility tree.
+* Status changes are announced. Several live regions wrapped an empty box, which Flutter drops.
+* Labels grow with the system text size in many more places instead of being cut off.
+
+### Fixes
+
+* The adaptive stepper, gooey popover and liquid action menu draw clean round shapes instead of hard-edged crosses.
+* The availability scheduler's menus open upward near the bottom of the screen.
+* The arc picker's labels pivot at the bracket, and both brackets stay in view.
+* The expanding arrow button no longer grows to the width of its parent on hover.
+* The slide button's fill, label and icon travel with the thumb when you let go early.
+* The 404 spotlight follows the pointer.
+* A reduced-motion marquee can be scrolled by hand.
+* The number ticker keeps trailing zeros with a translated number format.
+
 ## 3.1.0
 
 beUI 3.1.0 adds Avatar Group, Pagination, three blocks and three charts, and aligns more widgets with the source.

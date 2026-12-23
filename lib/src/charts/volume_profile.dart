@@ -12,7 +12,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiVolumeProfile] (the source's `volumeProfile`
 /// namespace).
-const _volumeProfileMessages = <String, String>{
+const beuiVolumeProfileMessages = <String, String>{
   'label': 'Volume profile',
   'unit': 'units',
   'empty': 'No volume data',
@@ -197,7 +197,7 @@ class _BeuiVolumeProfileState extends State<BeuiVolumeProfile>
   BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
     context,
     'volumeProfile',
-    _volumeProfileMessages,
+    beuiVolumeProfileMessages,
     widget.labels,
   );
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'range_slider_shared.dart';
 
 // Source `range-slider-bubble.tsx` declares one component-local spring:
@@ -140,7 +141,12 @@ class BeuiBubbleSlider extends StatefulWidget {
 }
 
 class _BeuiBubbleSliderState extends State<BeuiBubbleSlider>
-    with BeuiSliderStateMixin<BeuiBubbleSlider> {
+    with BeuiInputModalityAware, BeuiSliderStateMixin<BeuiBubbleSlider> {
+  @override
+  void onModalityChanged() {
+    if (mounted && _focus.hasFocus) setState(() {});
+  }
+
   late final FocusNode _focus = FocusNode(debugLabel: 'beui_bubble_slider');
 
   bool _dragging = false;
@@ -245,7 +251,7 @@ class _BeuiBubbleSliderState extends State<BeuiBubbleSlider>
         );
         final fillBox = DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.foreground,
+            color: colors.primary,
             borderRadius: BorderRadius.circular(_trackHeight / 2),
           ),
         );
@@ -256,7 +262,7 @@ class _BeuiBubbleSliderState extends State<BeuiBubbleSlider>
           decoration: BoxDecoration(
             color: colors.background,
             shape: BoxShape.circle,
-            border: Border.all(color: colors.foreground, width: 2),
+            border: Border.all(color: colors.primary, width: 2),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x1A000000),
@@ -268,8 +274,8 @@ class _BeuiBubbleSliderState extends State<BeuiBubbleSlider>
         );
         final bubbleBox = _ValueBubble(
           text: readout,
-          background: colors.foreground,
-          foreground: colors.background,
+          background: colors.primary,
+          foreground: colors.primaryForeground,
         );
 
         Widget buildAt(double percent, double velocity) {
@@ -397,7 +403,7 @@ class _BeuiBubbleSliderState extends State<BeuiBubbleSlider>
               // child. IgnorePointer keeps it out of hit testing.
               // The ring hugs the 48px hit surface (source puts it on the
               // button, not the 8px track), rounded-full → radius 24.
-              if (_focus.hasFocus)
+              if (_focus.hasFocus && focusFromKeyboard)
                 Positioned(
                   left: _wrapperPadX - 4,
                   right: _wrapperPadX - 4,
@@ -476,7 +482,7 @@ class _BeuiBubbleSliderState extends State<BeuiBubbleSlider>
 }
 
 /// The bubble itself — a rounded readout with a rotated-square tail, matching
-/// the source's `rounded-xl … px-2.5 py-1` panel plus its `-bottom-1` tail.
+/// the source's `rounded-full … px-3 py-1` panel plus its `-bottom-1` tail.
 class _ValueBubble extends StatelessWidget {
   const _ValueBubble({
     required this.text,
@@ -496,10 +502,10 @@ class _ValueBubble extends StatelessWidget {
       alignment: Alignment.bottomCenter,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           decoration: BoxDecoration(
             color: background,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(999),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x24000000),

@@ -16,6 +16,7 @@ import '_announcer.dart';
 import '_clip_resize_frame.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import 'button/base.dart';
 import 'menu/_menu_highlight.dart';
@@ -1464,7 +1465,7 @@ class _ChipActionState extends State<_ChipAction> {
         enabled: enabled,
         label: widget.label,
         onTap: widget.onPressed,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           enabled: enabled,
           mouseCursor: enabled
               ? SystemMouseCursors.click

@@ -50,15 +50,17 @@ double? _scaleOf(WidgetTester tester, IconData icon) {
   return tester.widget<Transform>(transforms.first).transform.storage[0];
 }
 
-/// The active pill — the rounded-xl (r=12) highlight behind the active item.
+/// The active pill: the one round box in the dock with no border and no shadow.
 Finder _pillFinder() => find.descendant(
   of: find.byType(BeuiDock),
   matching: find.byWidgetPredicate(
     (w) =>
         w is DecoratedBox &&
         w.decoration is BoxDecoration &&
+        (w.decoration as BoxDecoration).border == null &&
+        (w.decoration as BoxDecoration).boxShadow == null &&
         (w.decoration as BoxDecoration).borderRadius ==
-            BorderRadius.circular(12),
+            BorderRadius.circular(999),
   ),
 );
 

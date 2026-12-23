@@ -17,46 +17,68 @@ export 'src/tokens/icons.dart';
 // Casino games.
 export 'src/motion/casino/_game_parts.dart' show beuiCasinoFormatMultiplier;
 export 'src/motion/casino/crash.dart' show BeuiCrash;
+export 'src/motion/casino/_crash_parts.dart' show beuiCrashMessages;
 export 'src/motion/casino/crash_balloon.dart' show BeuiCrashBalloon;
 export 'src/motion/casino/crash_controller.dart'
     show BeuiCrashReveal, beuiCrashPoint;
 export 'src/motion/casino/crash_tower.dart' show BeuiCrashTower;
 export 'src/motion/casino/slide_controller.dart' show beuiSlideResult;
-export 'src/motion/casino/slide_game.dart' show BeuiSlideGame;
+export 'src/motion/casino/slide_game.dart'
+    show BeuiSlideGame, beuiSlideMessages;
 
 // Micro interactions.
 export 'src/motion/micro/confetti.dart' show BeuiConfetti;
 export 'src/motion/micro/click_burst.dart' show BeuiBurstOrigin, BeuiClickBurst;
-export 'src/motion/micro/clap_button.dart' show BeuiClapButton;
-export 'src/motion/micro/password_reveal.dart' show BeuiPasswordReveal;
-export 'src/motion/micro/task_check.dart' show BeuiTaskCheck;
-export 'src/motion/micro/resend_button.dart' show BeuiResendButton;
-export 'src/motion/micro/pin_button.dart' show BeuiPinButton;
-export 'src/motion/micro/back_to_top.dart' show BeuiBackToTop;
+export 'src/motion/micro/clap_button.dart'
+    show BeuiClapButton, beuiClapButtonMessages;
+export 'src/motion/micro/password_reveal.dart'
+    show BeuiPasswordReveal, beuiPasswordRevealMessages;
+export 'src/motion/micro/task_check.dart'
+    show BeuiTaskCheck, beuiTaskCheckMessages;
+export 'src/motion/micro/resend_button.dart'
+    show BeuiResendButton, beuiResendButtonMessages;
+export 'src/motion/micro/pin_button.dart'
+    show BeuiPinButton, beuiPinButtonMessages;
+export 'src/motion/micro/back_to_top.dart'
+    show BeuiBackToTop, beuiBackToTopMessages;
 export 'src/motion/micro/reaction_picker.dart'
-    show BeuiReaction, BeuiReactionPicker;
-export 'src/motion/micro/like_button.dart' show BeuiLikeButton;
-export 'src/motion/micro/bookmark_button.dart' show BeuiBookmarkButton;
+    show BeuiReaction, BeuiReactionPicker, beuiReactionPickerMessages;
+export 'src/motion/micro/like_button.dart'
+    show BeuiLikeButton, beuiLikeButtonMessages;
+export 'src/motion/micro/bookmark_button.dart'
+    show BeuiBookmarkButton, beuiBookmarkButtonMessages;
 export 'src/motion/micro/upvote_button.dart'
-    show BeuiUpvoteButton, BeuiUpvoteOrientation;
-export 'src/motion/micro/copy_button.dart' show BeuiCopyButton;
-export 'src/motion/micro/follow_button.dart' show BeuiFollowButton;
-export 'src/motion/micro/star_rating.dart' show BeuiStarRating;
-export 'src/motion/micro/add_to_cart.dart' show BeuiAddToCart;
-export 'src/motion/micro/delete_button.dart' show BeuiDeleteButton;
-export 'src/motion/micro/download_button.dart' show BeuiDownloadButton;
-export 'src/motion/feedback/send_button.dart' show BeuiSendButton;
-export 'src/motion/feedback/refresh_button.dart' show BeuiRefreshButton;
+    show BeuiUpvoteButton, BeuiUpvoteOrientation, beuiUpvoteButtonMessages;
+export 'src/motion/micro/copy_button.dart'
+    show BeuiCopyButton, beuiCopyButtonMessages;
+export 'src/motion/micro/follow_button.dart'
+    show BeuiFollowButton, beuiFollowButtonMessages;
+export 'src/motion/micro/star_rating.dart'
+    show BeuiStarRating, beuiStarRatingMessages;
+export 'src/motion/micro/add_to_cart.dart'
+    show BeuiAddToCart, beuiAddToCartMessages;
+export 'src/motion/micro/delete_button.dart'
+    show BeuiDeleteButton, beuiDeleteButtonMessages;
+export 'src/motion/micro/download_button.dart'
+    show BeuiDownloadButton, beuiDownloadButtonMessages;
+export 'src/motion/feedback/send_button.dart'
+    show BeuiSendButton, beuiSendButtonMessages;
+export 'src/motion/feedback/refresh_button.dart'
+    show BeuiRefreshButton, beuiRefreshButtonMessages;
 export 'src/motion/feedback/message_status.dart'
-    show BeuiMessageStatus, BeuiMessageStatusValue;
-export 'src/motion/feedback/notification_bell.dart' show BeuiNotificationBell;
+    show BeuiMessageStatus, BeuiMessageStatusValue, beuiMessageStatusMessages;
+export 'src/motion/feedback/notification_bell.dart'
+    show BeuiNotificationBell, beuiNotificationBellMessages;
 export 'src/motion/feedback/share_button.dart'
-    show BeuiShareAction, BeuiShareButton;
-export 'src/motion/feedback/mute_toggle.dart' show BeuiMuteToggle;
-export 'src/motion/feedback/lock_toggle.dart' show BeuiLockToggle;
-export 'src/motion/feedback/poll_vote.dart' show BeuiPollOption, BeuiPollVote;
+    show BeuiShareAction, BeuiShareButton, beuiShareButtonMessages;
+export 'src/motion/feedback/mute_toggle.dart'
+    show BeuiMuteToggle, beuiMuteToggleMessages;
+export 'src/motion/feedback/lock_toggle.dart'
+    show BeuiLockToggle, beuiLockToggleMessages;
+export 'src/motion/feedback/poll_vote.dart'
+    show BeuiPollOption, BeuiPollVote, beuiPollVoteMessages;
 export 'src/motion/feedback/status_icon.dart'
-    show BeuiStatusIcon, BeuiStatusIconStatus;
+    show BeuiStatusIcon, BeuiStatusIconStatus, beuiStatusIconMessages;
 
 // Menus.
 export 'src/motion/menu/dropdown_menu.dart'
@@ -110,7 +132,8 @@ export 'src/motion/animated_toast_stack.dart'
         BeuiToastStatus,
         BeuiToastSwipeDirection,
         BeuiToaster,
-        beuiToast;
+        beuiToast,
+        beuiAnimatedToastStackMessages;
 export 'src/motion/availability_scheduler/availability_scheduler.dart'
     show
         BeuiAvailabilityScheduler,
@@ -118,28 +141,36 @@ export 'src/motion/availability_scheduler/availability_scheduler.dart'
         BeuiDayKey,
         BeuiTimeRange,
         BeuiWeekAvailability,
-        beuiDefaultWeek;
+        beuiDefaultWeek,
+        beuiAvailabilitySchedulerMessages;
 export 'src/motion/bookshelf.dart'
     show BeuiBookshelf, BeuiBookshelfBook, beuiBookshelfMessages;
-export 'src/motion/before_after_slider.dart' show BeuiBeforeAfterSlider;
+export 'src/motion/before_after_slider.dart'
+    show BeuiBeforeAfterSlider, beuiBeforeAfterSliderMessages;
 export 'src/motion/bloom_menu.dart'
-    show BeuiBloomMenu, BeuiBloomMenuItem, beuiDefaultBloomMenuItems;
-export 'src/motion/bottom_sheet.dart' show BeuiBottomSheet;
+    show
+        BeuiBloomMenu,
+        BeuiBloomMenuItem,
+        beuiDefaultBloomMenuItems,
+        beuiBloomMenuMessages;
+export 'src/motion/bottom_sheet.dart'
+    show BeuiBottomSheet, beuiBottomSheetMessages;
 export 'src/motion/bouncy_accordion.dart'
     show BeuiBouncyAccordion, BeuiBouncyAccordionItem;
 export 'src/motion/button/base.dart'
     show BeuiButton, BeuiButtonSize, BeuiButtonVariant;
 export 'src/motion/button/magnetic.dart' show BeuiMagneticButton;
 export 'src/motion/button/stateful.dart'
-    show BeuiButtonState, BeuiStatefulButton;
+    show BeuiButtonState, BeuiStatefulButton, beuiStatefulButtonMessages;
 export 'src/motion/checkbox.dart'
     show BeuiCheckbox, BeuiCheckboxStyle, beuiCheckboxMessages;
 export 'src/motion/command_palette.dart'
-    show BeuiCommandItem, BeuiCommandPalette;
+    show BeuiCommandItem, BeuiCommandPalette, beuiCommandPaletteMessages;
 export 'src/motion/cylinder_carousel.dart'
-    show BeuiCylinderCarousel, BeuiCylinderCurve;
+    show BeuiCylinderCarousel, BeuiCylinderCurve, beuiCylinderCarouselMessages;
 export 'src/motion/dock.dart' show BeuiDock, BeuiDockItem;
-export 'src/motion/drawer.dart' show BeuiDrawer, BeuiDrawerSide;
+export 'src/motion/drawer.dart'
+    show BeuiDrawer, BeuiDrawerSide, beuiDrawerMessages;
 export 'src/motion/dynamic_island.dart'
     show BeuiDynamicIsland, BeuiDynamicIslandView;
 export 'src/motion/expandable_action_bar.dart'
@@ -148,14 +179,15 @@ export 'src/motion/expandable_action_bar.dart'
         BeuiExpandableActionBarItem,
         BeuiExpandableActionBarSize;
 export 'src/motion/expandable_tabs.dart'
-    show BeuiExpandableTabs, BeuiExpandableTabsItem;
+    show BeuiExpandableTabs, BeuiExpandableTabsItem, beuiExpandableTabsMessages;
 export 'src/motion/feedback_widget.dart'
     show
         BeuiFeedbackData,
         BeuiFeedbackPosition,
         BeuiFeedbackSentiment,
         BeuiFeedbackWidget,
-        BeuiFeedbackWidgetStyle;
+        BeuiFeedbackWidgetStyle,
+        beuiFeedbackWidgetMessages;
 export 'src/motion/upload_file.dart' show BeuiUploadFile;
 export 'src/motion/file_upload.dart'
     show
@@ -184,25 +216,34 @@ export 'src/motion/knockout_bracket.dart'
         BeuiMatchWinner,
         BeuiTeam,
         beuiKnockoutBracketMessages;
-export 'src/motion/loader.dart' show BeuiLoader, BeuiLoaderVariant;
+export 'src/motion/loader.dart'
+    show BeuiLoader, BeuiLoaderVariant, beuiLoaderMessages;
 export 'src/motion/magnetic.dart' show BeuiMagnetic;
 export 'src/motion/marquee.dart' show BeuiMarquee, BeuiMarqueeDirection;
 export 'src/motion/morphing_modal.dart'
-    show BeuiModalPlacement, BeuiMorphingModal;
+    show BeuiModalPlacement, BeuiMorphingModal, beuiMorphingModalMessages;
 export 'src/motion/not_found.dart'
     show
         BeuiNotFoundGlitch,
         BeuiNotFoundMagnetic,
         BeuiNotFoundSpotlight,
         BeuiNotFoundStacked,
-        BeuiNotFoundTerminal;
+        BeuiNotFoundTerminal,
+        beuiNotFoundMessages;
 export 'src/motion/notification_stack.dart'
-    show BeuiNotificationStack, BeuiNotificationStackItem;
+    show
+        BeuiNotificationStack,
+        BeuiNotificationStackItem,
+        beuiNotificationStackMessages;
 export 'src/motion/number_ticker.dart' show BeuiNumberTicker;
 export 'src/motion/otp_input.dart'
     show BeuiOtpInput, BeuiOtpStatus, beuiOtpInputMessages;
 export 'src/motion/overflow_actions.dart'
-    show BeuiOverflowActionItem, BeuiOverflowActions, BeuiOverflowActionsSize;
+    show
+        BeuiOverflowActionItem,
+        BeuiOverflowActions,
+        BeuiOverflowActionsSize,
+        beuiOverflowActionsMessages;
 export 'src/motion/pagination.dart'
     show
         BeuiPagination,
@@ -212,7 +253,8 @@ export 'src/motion/pagination.dart'
         BeuiPaginationLinkBuilder,
         BeuiPaginationLinkProps,
         BeuiPaginationPage,
-        beuiPaginationRange;
+        beuiPaginationRange,
+        beuiPaginationMessages;
 export 'src/motion/prediction_market.dart'
     show
         BeuiPredictionMarket,
@@ -234,8 +276,10 @@ export 'src/motion/preview_rail.dart'
         BeuiPreviewRailItem,
         BeuiPreviewRailOrientation,
         BeuiPreviewRailPreviewSide,
-        BeuiPreviewRailStyle;
-export 'src/motion/qr_code.dart' show BeuiQrCode, BeuiQrCodeVariant;
+        BeuiPreviewRailStyle,
+        beuiPreviewRailMessages;
+export 'src/motion/qr_code.dart'
+    show BeuiQrCode, BeuiQrCodeVariant, beuiQrCodeMessages;
 export 'src/motion/radio.dart' show BeuiRadioGroup, BeuiRadioItem;
 export 'src/motion/range_slider.dart' show BeuiRangeSlider;
 export 'src/motion/scroll_progress.dart' show BeuiScrollProgress;
@@ -268,13 +312,15 @@ export 'src/motion/liquid_action_menu.dart'
         BeuiLiquidActionAlign,
         BeuiLiquidActionItem,
         BeuiLiquidActionMenu,
-        BeuiLiquidActionSide;
+        BeuiLiquidActionSide,
+        beuiLiquidActionMenuMessages;
 export 'src/motion/swipe_deck.dart'
     show
         BeuiSwipeDeck,
         BeuiSwipeDeckItem,
         BeuiSwipeDecision,
-        BeuiSwipeDirection;
+        BeuiSwipeDirection,
+        beuiSwipeDeckMessages;
 export 'src/motion/wave_reveal.dart'
     show BeuiWaveReveal, BeuiWaveRevealType, beuiWaveRevealColors;
 export 'src/motion/swap/swap.dart'
@@ -286,6 +332,7 @@ export 'src/motion/swap/swap.dart'
         BeuiTokenSide,
         beuiDefaultSwapChains,
         beuiDefaultSwapTokens;
+export 'src/motion/swap/_swap_text.dart' show beuiSwapMessages;
 export 'src/motion/swipeable_list.dart'
     show
         BeuiSwipeAction,
@@ -294,7 +341,8 @@ export 'src/motion/swipeable_list.dart'
         BeuiSwipeSide,
         BeuiSwipeableList,
         BeuiSwipeableListItem,
-        BeuiSwipeableListValue;
+        BeuiSwipeableListValue,
+        beuiSwipeableListMessages;
 export 'src/motion/switch.dart' show BeuiSwitch, BeuiSwitchStyle;
 export 'src/motion/table/table.dart'
     show
@@ -318,13 +366,14 @@ export 'src/motion/theme_toggle.dart'
         BeuiThemeRevealVariant,
         BeuiThemeSwitcher,
         BeuiThemeSwitcherController,
-        BeuiThemeToggle;
+        BeuiThemeToggle,
+        beuiThemeToggleMessages;
 export 'src/motion/text_morph.dart' show BeuiTextMorph;
 export 'src/motion/tilt_card.dart' show BeuiTiltCard;
 export 'src/motion/tooltip.dart'
     show BeuiTooltip, BeuiTooltipAlign, BeuiTooltipSide;
 export 'src/motion/wallet_card/wallet_card.dart'
-    show BeuiWalletAccount, BeuiWalletCard;
+    show BeuiWalletAccount, BeuiWalletCard, beuiWalletCardMessages;
 export 'src/motion/wheel_picker.dart'
     show BeuiWheelPicker, BeuiWheelPickerOption, BeuiWheelPickerStyle;
 export 'src/overlay/beui_overlay.dart' show BeuiOverlay, BeuiOverlayBuilder;
@@ -335,7 +384,9 @@ export 'src/motion/expanding_arrow_button.dart'
         BeuiExpandingArrowButton,
         BeuiHoldActionButton,
         BeuiHoldActionDirection,
-        BeuiSlideActionButton;
+        BeuiSlideActionButton,
+        beuiHoldActionButtonMessages,
+        beuiSlideActionButtonMessages;
 
 // Motion — sidebars, context menu, and center-morph modal.
 export 'src/motion/animated_sidebar.dart'
@@ -356,16 +407,18 @@ export 'src/motion/animated_sidebar.dart'
         beuiAnimatedSidebarMessages;
 export 'src/motion/bounce_sidebar.dart'
     show BeuiBounceSidebar, BeuiBounceSidebarItem, beuiBounceSidebarMessages;
-export 'src/motion/center_morph_modal.dart' show BeuiCenterMorphModal;
+export 'src/motion/center_morph_modal.dart'
+    show BeuiCenterMorphModal, beuiCenterMorphModalMessages;
 export 'src/motion/context_menu.dart'
     show
         BeuiContextMenu,
         BeuiContextMenuItem,
         BeuiContextMenuItemKind,
         BeuiContextMenuModality,
-        BeuiContextMenuTone;
+        BeuiContextMenuTone,
+        beuiContextMenuMessages;
 export 'src/motion/pull_to_refresh.dart'
-    show BeuiPullToRefresh, BeuiPullToRefreshStatus;
+    show BeuiPullToRefresh, BeuiPullToRefreshStatus, beuiPullToRefreshMessages;
 
 // Agents — message primitives and conversation-surface components.
 export 'src/motion/agent_activity.dart'
@@ -541,7 +594,8 @@ export 'src/motion/adaptive_stepper.dart'
         BeuiAdaptiveStepper,
         BeuiAdaptiveStepperDecrement,
         BeuiAdaptiveStepperIncrement,
-        BeuiAdaptiveStepperValue;
+        BeuiAdaptiveStepperValue,
+        beuiAdaptiveStepperMessages;
 export 'src/motion/alert.dart'
     show
         BeuiAlert,
@@ -551,9 +605,14 @@ export 'src/motion/alert.dart'
         BeuiAlertDescription,
         BeuiAlertIcon,
         BeuiAlertTitle,
-        BeuiAlertVariant;
+        BeuiAlertVariant,
+        beuiAlertMessages;
 export 'src/motion/arc_picker.dart'
-    show BeuiArcPicker, BeuiArcPickerOption, BeuiArcPickerSide;
+    show
+        BeuiArcPicker,
+        BeuiArcPickerOption,
+        BeuiArcPickerSide,
+        beuiArcPickerMessages;
 export 'src/motion/aspect_ratio.dart'
     show BeuiAspectRatio, BeuiAspectRatioImage;
 export 'src/motion/breadcrumb.dart'
@@ -564,7 +623,8 @@ export 'src/motion/breadcrumb.dart'
         BeuiBreadcrumbLink,
         BeuiBreadcrumbList,
         BeuiBreadcrumbPage,
-        BeuiBreadcrumbSeparator;
+        BeuiBreadcrumbSeparator,
+        beuiBreadcrumbMessages;
 export 'src/motion/button/metallic.dart' show BeuiMetallicButton;
 export 'src/motion/card.dart'
     show
@@ -626,7 +686,8 @@ export 'src/motion/combobox.dart'
         BeuiComboboxSide,
         BeuiComboboxTrigger,
         BeuiComboboxValue,
-        beuiComboboxSubsequenceFilter;
+        beuiComboboxSubsequenceFilter,
+        beuiComboboxMessages;
 export 'src/motion/date_range_picker.dart'
     show
         BeuiDateRange,
@@ -652,7 +713,11 @@ export 'src/motion/digit_swap.dart' show BeuiDigitSwap, BeuiDigitSwapDirection;
 export 'src/motion/expandable_control.dart'
     show BeuiExpandableButton, BeuiExpandableChip;
 export 'src/motion/file_tree.dart'
-    show BeuiFileTree, BeuiFileTreeFile, BeuiFileTreeFolder;
+    show
+        BeuiFileTree,
+        BeuiFileTreeFile,
+        BeuiFileTreeFolder,
+        beuiFileTreeMessages;
 export 'src/motion/image_viewer.dart'
     show
         BeuiImageViewer,
@@ -664,7 +729,8 @@ export 'src/motion/image_viewer.dart'
         BeuiImageViewerImage,
         BeuiImageViewerNext,
         BeuiImageViewerPrevious,
-        BeuiImageViewerThumbnail;
+        BeuiImageViewerThumbnail,
+        beuiImageViewerMessages;
 export 'src/motion/multi_select.dart'
     show
         BeuiMultiSelect,
@@ -674,7 +740,8 @@ export 'src/motion/multi_select.dart'
         BeuiMultiSelectList,
         BeuiMultiSelectOption,
         BeuiMultiSelectTrigger,
-        BeuiMultiSelectValue;
+        BeuiMultiSelectValue,
+        beuiMultiSelectMessages;
 export 'src/motion/range_slider_inline.dart' show BeuiInlineSlider;
 export 'src/motion/sortable_list.dart'
     show
@@ -684,7 +751,8 @@ export 'src/motion/sortable_list.dart'
         BeuiSortableListHandle,
         BeuiSortableListItem,
         BeuiSortableListItemContent,
-        BeuiSortableListUndo;
+        BeuiSortableListUndo,
+        beuiSortableListMessages;
 export 'src/motion/text_scramble.dart'
     show BeuiTextScramble, beuiTextScrambleGlyphs;
 export 'src/motion/timeline.dart' show BeuiTimeline, BeuiTimelineEvent;
@@ -692,7 +760,8 @@ export 'src/motion/tooltip.dart'
     show BeuiTooltipContent, BeuiTooltipProvider, BeuiTooltipTrigger;
 
 // v3-blocks exports
-export 'src/motion/mines.dart' show BeuiMines, beuiFormatMinesMultiplier;
+export 'src/motion/mines.dart'
+    show BeuiMines, beuiFormatMinesMultiplier, beuiMinesMessages;
 export 'src/motion/mines_round.dart'
     show
         BeuiMinesPhase,
@@ -702,14 +771,18 @@ export 'src/motion/mines_round.dart'
         MinesRound,
         beuiMinesMultiplier;
 export 'src/motion/plinko.dart'
-    show BeuiPlinko, BeuiPlinkoValue, beuiPlinkoSlots;
+    show BeuiPlinko, BeuiPlinkoValue, beuiPlinkoSlots, beuiPlinkoMessages;
 export 'src/motion/card_dealer.dart'
     show BeuiCardDealer, BeuiCardDealerCard, BeuiCardDealerZone;
-export 'src/motion/card_folder.dart' show BeuiCardFolder;
+export 'src/motion/card_folder.dart'
+    show BeuiCardFolder, beuiCardFolderMessages;
 export 'src/motion/morphing_search.dart'
-    show BeuiMorphingSearch, BeuiMorphingSearchItem;
+    show BeuiMorphingSearch, BeuiMorphingSearchItem, beuiMorphingSearchMessages;
 export 'src/motion/morphing_search_chips.dart'
-    show BeuiMorphingSearchChips, BeuiMorphingSearchChipsSide;
+    show
+        BeuiMorphingSearchChips,
+        BeuiMorphingSearchChipsSide,
+        beuiMorphingSearchChipsMessages;
 export 'src/motion/morphing_tabs.dart'
     show BeuiMorphingTabs, BeuiMorphingTabsItem, beuiMorphingTabsMessages;
 export 'src/motion/prediction_market_card.dart'
@@ -720,7 +793,7 @@ export 'src/motion/prediction_market_card.dart'
         BeuiPredictionMarketCardSide,
         beuiPredictionMarketCardMessages;
 export 'src/motion/project_folder.dart'
-    show BeuiProjectFolder, BeuiProjectFolderPreview;
+    show BeuiProjectFolder, BeuiProjectFolderPreview, beuiProjectFolderMessages;
 export 'src/motion/signup_form.dart'
     show
         BeuiSignUpErrors,
@@ -768,6 +841,7 @@ export 'src/charts/_shared.dart'
         beuiChartPercent,
         beuiChartSignedPercent,
         beuiChartToTooltipSide;
+export 'src/charts/_xy.dart' show beuiXYChartMessages;
 export 'src/charts/line_chart.dart';
 export 'src/charts/bar_chart.dart';
 export 'src/charts/sparkline.dart';

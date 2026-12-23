@@ -9,6 +9,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_focusable_detector.dart';
 import 'digit_swap.dart';
 import 'tooltip.dart';
 
@@ -262,7 +263,7 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                       clipBehavior: Clip.none,
                       children: [
                         Positioned.fill(
-                          child: FocusableActionDetector(
+                          child: BeuiFocusableDetector(
                             focusNode: _folderFocus,
                             enabled: !widget.disabled,
                             onShowFocusHighlight: (visible) =>
@@ -617,7 +618,7 @@ class _FolderControlState extends State<_FolderControl> {
         : (_hovered && enabled
               ? widget.colors.foreground
               : widget.colors.mutedForeground);
-    Widget control = FocusableActionDetector(
+    Widget control = BeuiFocusableDetector(
       focusNode: _focusNode,
       enabled: enabled,
       mouseCursor: enabled

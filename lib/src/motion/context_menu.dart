@@ -34,7 +34,7 @@ const double _panelPadding = 8;
 
 /// English defaults. Override per instance with `labels`, or app-wide with a
 /// `BeuiLocaleProvider`.
-const _contextMenuMessages = {'label': 'Context menu'};
+const Map<String, String> beuiContextMenuMessages = {'label': 'Context menu'};
 
 /// Visual tone for a selectable context-menu row.
 enum BeuiContextMenuTone {
@@ -785,7 +785,7 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
                     BeuiTranslator.of(
                       context,
                       'contextMenu',
-                      _contextMenuMessages,
+                      beuiContextMenuMessages,
                       widget.labels,
                     )('label'),
                 focusNode: _menuFocus,

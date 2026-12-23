@@ -12,7 +12,7 @@ import 'micro/_micro_button.dart';
 import 'tooltip.dart';
 
 /// English defaults for the modal's strings (source `centerMorphModalMessages`).
-const BeuiMessages _centerMorphModalMessages = {
+const BeuiMessages beuiCenterMorphModalMessages = {
   'close': 'Close modal',
   'dismiss': 'Dismiss modal',
 };
@@ -107,7 +107,7 @@ class BeuiCenterMorphModal extends StatelessWidget {
     final t = BeuiTranslator.of(
       context,
       'centerMorphModal',
-      _centerMorphModalMessages,
+      beuiCenterMorphModalMessages,
       labels,
     );
 

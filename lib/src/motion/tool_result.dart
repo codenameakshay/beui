@@ -16,8 +16,10 @@ import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_icon_swap.dart';
+import '_input_modality.dart';
 import '_syntax.dart';
 import '_viewport_follow.dart';
 import 'action_swap.dart';
@@ -442,7 +444,7 @@ class BeuiToolResult extends StatefulWidget {
 }
 
 class _BeuiToolResultState extends State<BeuiToolResult>
-    with SingleTickerProviderStateMixin {
+    with BeuiInputModalityAware, SingleTickerProviderStateMixin {
   /// Shares the code block's and the diff's follower: scrolling away from the
   /// bottom pins the viewport and raises the same "jump to latest" pill,
   /// rather than yanking a reader who has scrolled up back down on every
@@ -862,12 +864,8 @@ class _BeuiToolResultState extends State<BeuiToolResult>
               // A pill, as the source header is `rounded-full`.
               borderRadius: BorderRadius.circular(999),
               // The ring shows for keyboard focus only, like `focus-visible`.
-              onFocusChange: (focused) => setState(
-                () => _headerFocused =
-                    focused &&
-                    FocusManager.instance.highlightMode ==
-                        FocusHighlightMode.traditional,
-              ),
+              onFocusChange: (focused) =>
+                  setState(() => _headerFocused = focused && focusFromKeyboard),
               child: ConstrainedBox(
                 // The whole header is the toggle, and it is a real
                 // 48px-tall target rather than 36px plus hit slop, so the
@@ -1263,7 +1261,7 @@ class _ActionButton extends StatelessWidget {
               onHover(false);
               onPressed(false);
             },
-            child: FocusableActionDetector(
+            child: BeuiFocusableDetector(
               mouseCursor: SystemMouseCursors.click,
               onShowFocusHighlight: onFocus,
               // Enter and Space press it, as a button does.

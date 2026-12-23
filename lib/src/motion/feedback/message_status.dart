@@ -9,7 +9,9 @@ import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_feedback_button.dart';
 
-const _statusMessages = <String, String>{
+/// English strings for [BeuiMessageStatus]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `MessageStatus` namespace.
+const beuiMessageStatusMessages = <String, String>{
   'sending': 'Sending',
   'sent': 'Sent',
   'delivered': 'Delivered',
@@ -149,7 +151,7 @@ class _BeuiMessageStatusState extends State<BeuiMessageStatus>
     final t = BeuiTranslator.of(
       context,
       'MessageStatus',
-      _statusMessages,
+      beuiMessageStatusMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

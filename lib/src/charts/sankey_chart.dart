@@ -170,7 +170,7 @@ class _SankeyScope extends InheritedWidget {
 
 /// English defaults for [BeuiSankeyChart] (the source's `sankeyChart`
 /// namespace).
-const _sankeyMessages = <String, String>{
+const beuiSankeyChartMessages = <String, String>{
   'label': 'Sankey chart',
   'tableCaption': '{label} data',
   'flow': 'Flow',
@@ -191,8 +191,12 @@ const _sankeyMessages = <String, String>{
 class _SankeyState extends State<BeuiSankeyChart> {
   /// The chart's translator: [BeuiSankeyChart.labels], then
   /// [BeuiLocaleProvider], then English.
-  BeuiTranslator translate(BuildContext context) =>
-      BeuiTranslator.of(context, 'sankeyChart', _sankeyMessages, widget.labels);
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'sankeyChart',
+    beuiSankeyChartMessages,
+    widget.labels,
+  );
 
   /// The chart name, falling back to the translated default.
   String label(BuildContext context) =>

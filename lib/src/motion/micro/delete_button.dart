@@ -13,7 +13,9 @@ import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '_micro_button.dart';
 
-const _deleteMessages = <String, String>{
+/// English strings for [BeuiDeleteButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `DeleteButton` namespace.
+const beuiDeleteButtonMessages = <String, String>{
   'delete': 'Delete',
   'confirm': 'Confirm delete',
   'cancel': 'Cancel',
@@ -135,7 +137,7 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
     final t = BeuiTranslator.of(
       context,
       'DeleteButton',
-      _deleteMessages,
+      beuiDeleteButtonMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

@@ -11,7 +11,7 @@ import '../tokens/motion.dart';
 import '_engine.dart' show SingleMotionBuilder;
 
 /// English defaults for the modal's strings (source `morphingModalMessages`).
-const BeuiMessages _morphingModalMessages = {'close': 'Close modal'};
+const BeuiMessages beuiMorphingModalMessages = {'close': 'Close modal'};
 
 /// Where the modal sits in the viewport.
 enum BeuiModalPlacement {
@@ -80,7 +80,7 @@ class BeuiMorphingModal extends StatelessWidget {
     final t = BeuiTranslator.of(
       context,
       'morphingModal',
-      _morphingModalMessages,
+      beuiMorphingModalMessages,
       labels,
     );
 

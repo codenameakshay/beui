@@ -7,6 +7,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_cascade_text.dart';
 import '_engine.dart';
+import '_focusable_detector.dart';
 import 'button/base.dart'; // BeuiButtonVariant / BeuiButtonSize (public API)
 
 /// The transition used when an [BeuiActionSwapText] / [BeuiActionSwapIcon] /
@@ -448,7 +449,7 @@ class _BeuiActionSwapButtonState extends State<BeuiActionSwapButton> {
 
     return Semantics(
       button: true,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),

@@ -33,7 +33,7 @@ import '_game_widgets.dart';
 import 'crash_controller.dart';
 
 /// English strings for the Crash games, from components/motion/crash/messages.ts.
-const BeuiMessages crashMessages = {
+const BeuiMessages beuiCrashMessages = {
   'region': 'Crash',
   'recentCrashes': 'Recent crashes',
   'recentEmpty': 'Recent rounds show here',
@@ -467,7 +467,7 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   }
 
   BeuiTranslator get _text =>
-      BeuiTranslator.of(context, 'crash', crashMessages, widget.labels);
+      BeuiTranslator.of(context, 'crash', beuiCrashMessages, widget.labels);
 
   void _handleAct() {
     if (!mounted) return;

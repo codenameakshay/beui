@@ -15,6 +15,7 @@ import '../tokens/motion.dart';
 import '../tokens/shadows.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_transcript.dart';
 import 'message.dart';
@@ -1189,7 +1190,7 @@ class _JumpToLatestState extends State<_JumpToLatest> {
         child: BeuiTooltip(
           content: ExcludeSemantics(child: Text(widget.label)),
           semanticLabel: widget.label,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowHoverHighlight: (v) => setState(() {
               _hovered = v;
@@ -1646,7 +1647,7 @@ class _MessageRailTick extends StatelessWidget {
       child: MouseRegion(
         onEnter: (_) => onHover(true),
         cursor: SystemMouseCursors.click,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           shortcuts: const <ShortcutActivator, Intent>{
             SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),

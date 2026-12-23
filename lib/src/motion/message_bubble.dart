@@ -15,6 +15,7 @@ import '../tokens/motion.dart';
 import '_bubble_run_scope.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import 'message.dart';
 
@@ -546,7 +547,7 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
         return Semantics(
           button: true,
           label: widget.semanticLabel,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) => setState(() => _focused = v),
             shortcuts: const <ShortcutActivator, Intent>{
@@ -1111,7 +1112,7 @@ class _CollapsibleTriggerState extends State<_CollapsibleTrigger> {
       child: Semantics(
         button: true,
         expanded: widget.open,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowHoverHighlight: (v) => setState(() => _hovered = v),
           onShowFocusHighlight: (v) => setState(() => _focused = v),

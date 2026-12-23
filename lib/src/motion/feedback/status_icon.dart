@@ -11,7 +11,9 @@ import '../_engine.dart';
 import '../_svg_path.dart';
 import '_feedback_button.dart';
 
-const _statusIconMessages = <String, String>{
+/// English strings for [BeuiStatusIcon]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `statusIcon` namespace.
+const beuiStatusIconMessages = <String, String>{
   'idle': 'Idle',
   'syncing': 'Syncing',
   'success': 'Done',
@@ -325,7 +327,7 @@ class _BeuiStatusIconState extends State<BeuiStatusIcon>
     final t = BeuiTranslator.of(
       context,
       'statusIcon',
-      _statusIconMessages,
+      beuiStatusIconMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

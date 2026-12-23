@@ -9,7 +9,9 @@ import '../_engine.dart';
 import '../text_morph.dart';
 import '_micro_button.dart';
 
-const _bookmarkMessages = <String, String>{
+/// English strings for [BeuiBookmarkButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `BookmarkButton` namespace.
+const beuiBookmarkButtonMessages = <String, String>{
   'save': 'Save',
   'saved': 'Saved',
   'saveName': 'Save {name}',
@@ -96,7 +98,7 @@ class _BeuiBookmarkButtonState extends State<BeuiBookmarkButton> {
     final t = BeuiTranslator.of(
       context,
       'BookmarkButton',
-      _bookmarkMessages,
+      beuiBookmarkButtonMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

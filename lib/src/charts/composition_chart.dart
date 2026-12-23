@@ -15,7 +15,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiCompositionChart] (the source's
 /// `compositionChart` namespace).
-const _compositionMessages = <String, String>{
+const beuiCompositionChartMessages = <String, String>{
   'label': 'Composition over time',
   'empty': 'No composition data',
   'noData': 'No data',
@@ -280,7 +280,7 @@ class _BeuiCompositionChartState extends State<BeuiCompositionChart>
   BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
     context,
     'compositionChart',
-    _compositionMessages,
+    beuiCompositionChartMessages,
     widget.labels,
   );
 

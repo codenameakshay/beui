@@ -12,7 +12,9 @@ import '../_engine.dart';
 import '../text_morph.dart';
 import '_micro_button.dart';
 
-const _downloadMessages = <String, String>{
+/// English strings for [BeuiDownloadButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `DownloadButton` namespace.
+const beuiDownloadButtonMessages = <String, String>{
   'download': 'Download',
   'downloading': 'Downloading',
   'downloaded': 'Downloaded',
@@ -210,7 +212,7 @@ class _BeuiDownloadButtonState extends State<BeuiDownloadButton>
     final t = BeuiTranslator.of(
       context,
       'DownloadButton',
-      _downloadMessages,
+      beuiDownloadButtonMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

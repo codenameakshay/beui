@@ -16,9 +16,13 @@ import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
+import '_input_modality.dart';
 import 'tooltip.dart';
 
-const Map<String, String> _messages = {
+/// English strings for [BeuiAnimatedToastStack]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `animatedToastStack` namespace.
+const Map<String, String> beuiAnimatedToastStackMessages = {
   'dismiss': 'Dismiss toast',
   'region': 'Notifications',
 };
@@ -726,7 +730,8 @@ class _Entry {
   _Pose? leaving;
 }
 
-class _BeuiAnimatedToastStackState extends State<BeuiAnimatedToastStack> {
+class _BeuiAnimatedToastStackState extends State<BeuiAnimatedToastStack>
+    with BeuiInputModalityAware {
   /// Shown toasts oldest first, plus the ones still playing their exit.
   List<_Entry> _entries = [];
   Set<String> _known = {};
@@ -925,7 +930,7 @@ class _BeuiAnimatedToastStackState extends State<BeuiAnimatedToastStack> {
     final t = BeuiTranslator.of(
       context,
       'animatedToastStack',
-      _messages,
+      beuiAnimatedToastStackMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);
@@ -1010,10 +1015,7 @@ class _BeuiAnimatedToastStackState extends State<BeuiAnimatedToastStack> {
           skipTraversal: !hasToasts,
           onFocusChange: (focused) => _change(() {
             _focused = focused;
-            _focusVisible =
-                _focus.hasPrimaryFocus &&
-                FocusManager.instance.highlightMode ==
-                    FocusHighlightMode.traditional;
+            _focusVisible = _focus.hasPrimaryFocus && focusFromKeyboard;
           }),
           child: Semantics(
             container: true,
@@ -1922,7 +1924,7 @@ class _ToastButtonState extends State<_ToastButton> {
       button: true,
       label: widget.semanticLabel,
       onTap: widget.onPressed,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowHoverHighlight: (value) => setState(() => _hovered = value),
         onShowFocusHighlight: (value) => setState(() => _focused = value),

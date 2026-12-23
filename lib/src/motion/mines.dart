@@ -14,6 +14,7 @@ import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_announcer.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'action_swap.dart';
 import 'adaptive_stepper.dart';
 import 'button/base.dart';
@@ -231,7 +232,7 @@ class BeuiMines extends StatefulWidget {
   State<BeuiMines> createState() => _BeuiMinesState();
 }
 
-class _BeuiMinesState extends State<BeuiMines> {
+class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
   late MinesRound _round;
   late int _internalMines;
   late bool _internalSound;
@@ -979,11 +980,7 @@ class _BeuiMinesState extends State<BeuiMines> {
           if (focused) {
             setState(() {
               _cursor = tile;
-              _focusVisibleTile =
-                  FocusManager.instance.highlightMode ==
-                      FocusHighlightMode.traditional
-                  ? tile
-                  : null;
+              _focusVisibleTile = focusFromKeyboard ? tile : null;
             });
           } else if (_focusVisibleTile == tile) {
             setState(() => _focusVisibleTile = null);

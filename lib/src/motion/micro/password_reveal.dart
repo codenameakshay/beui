@@ -16,7 +16,9 @@ import '../_focus_ring.dart';
 import '../tooltip.dart';
 import '_micro_button.dart';
 
-const _passwordMessages = <String, String>{
+/// English strings for [BeuiPasswordReveal]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `PasswordReveal` namespace.
+const beuiPasswordRevealMessages = <String, String>{
   'password': 'Password',
   'show': 'Show password',
   'hide': 'Hide password',
@@ -441,7 +443,7 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
     final t = BeuiTranslator.of(
       context,
       'PasswordReveal',
-      _passwordMessages,
+      beuiPasswordRevealMessages,
       widget.labels,
     );
     _reduce = MediaQuery.disableAnimationsOf(context);

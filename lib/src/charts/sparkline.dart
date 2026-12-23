@@ -18,7 +18,7 @@ import '_xy_parts.dart' show BeuiXYFocusOutline;
 const double _sparklinePadding = 3;
 
 /// English defaults for [BeuiSparkline] (the source's `sparkline` namespace).
-const _sparklineMessages = <String, String>{
+const beuiSparklineMessages = <String, String>{
   'inspect': '{label}: inspect samples',
   'sample': 'Sample {index}',
   'sampleValue': '{name}: {value}',
@@ -118,7 +118,7 @@ class _BeuiSparklineState extends State<BeuiSparkline> {
     final t = BeuiTranslator.of(
       context,
       'sparkline',
-      _sparklineMessages,
+      beuiSparklineMessages,
       widget.messages,
     );
     final xy = BeuiTranslator.of(

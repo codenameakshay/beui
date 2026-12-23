@@ -10,13 +10,14 @@ import '../sound/sounds.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_input_modality.dart';
 import '_listbox_panel.dart';
 import '_option_filter.dart';
 import 'menu/_menu_highlight.dart';
 
 /// English strings of [BeuiCombobox], under the `combobox` namespace. Override
 /// one through `labels`, or app-wide with `BeuiLocaleProvider`.
-const _comboboxMessages = <String, String>{
+const beuiComboboxMessages = <String, String>{
   'valuePlaceholder': 'Select an option',
   'inputLabel': 'Search options',
   'inputPlaceholder': 'Search…',
@@ -128,7 +129,7 @@ class BeuiCombobox extends StatefulWidget {
 }
 
 class _BeuiComboboxState extends State<BeuiCombobox>
-    with TickerProviderStateMixin {
+    with BeuiInputModalityAware, TickerProviderStateMixin {
   final FocusNode _inputFocus = FocusNode(debugLabel: 'beui_combobox_input');
   final TextEditingController _inputController = TextEditingController();
   final GlobalKey _triggerKey = GlobalKey();
@@ -440,7 +441,7 @@ class _BeuiComboboxState extends State<BeuiCombobox>
     final t = BeuiTranslator.of(
       context,
       'combobox',
-      _comboboxMessages,
+      beuiComboboxMessages,
       widget.labels,
     );
     if (_open) {
@@ -485,12 +486,7 @@ class _BeuiComboboxState extends State<BeuiCombobox>
                 onFocusChange: (focused) {
                   if (focused && !_open) {
                     // A focus that arrived by Tab or the keyboard opens at once.
-                    _setOpen(
-                      true,
-                      instant:
-                          FocusManager.instance.highlightMode ==
-                          FocusHighlightMode.traditional,
-                    );
+                    _setOpen(true, instant: focusFromKeyboard);
                   }
                 },
                 child: KeyedSubtree(key: _triggerKey, child: widget.trigger),

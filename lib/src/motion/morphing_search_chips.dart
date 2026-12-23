@@ -20,7 +20,7 @@ import 'search_recents_storage.dart';
 /// English strings of [BeuiMorphingSearchChips], under the
 /// `morphingSearchChips` namespace. Override one through `labels`, or app-wide
 /// with `BeuiLocaleProvider`. `{term}` and `{max}` are filled in.
-const _chipsMessages = <String, String>{
+const beuiMorphingSearchChipsMessages = <String, String>{
   'placeholder': 'Search',
   'label': 'Search',
   'suggestions': 'Suggestions',
@@ -332,7 +332,7 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
   int? _markedChip;
 
   /// The strings in effect, resolved at the last build.
-  BeuiTranslator _tr = BeuiTranslator(_chipsMessages);
+  BeuiTranslator _tr = BeuiTranslator(beuiMorphingSearchChipsMessages);
 
   /// The latest thing to say to a screen reader; see [BeuiAnnouncer].
   String _announcement = '';
@@ -754,7 +754,7 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
     _tr = BeuiTranslator.of(
       context,
       'morphingSearchChips',
-      _chipsMessages,
+      beuiMorphingSearchChipsMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

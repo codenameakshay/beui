@@ -26,6 +26,7 @@ import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 
 /// How far from the live edge the reader may drift before following stops, in
@@ -239,7 +240,7 @@ class _BeuiJumpToLatestState extends State<BeuiJumpToLatest> {
           // The Semantics label above already names this control; a Tooltip
           // that also contributes semantics makes a reader say it twice.
           excludeFromSemantics: true,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowHoverHighlight: (v) => setState(() {
               _hovered = v;

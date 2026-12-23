@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '../_focus_ring.dart';
+import '../_focusable_detector.dart';
 
 /// What a [FeedbackButtonShell]'s child can read about pointer and focus.
 @immutable
@@ -127,7 +128,7 @@ class _FeedbackButtonShellState extends State<FeedbackButtonShell> {
       },
       onPointerUp: (_) => _release(),
       onPointerCancel: (_) => _release(),
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         enabled: enabled,
         focusNode: widget.focusNode,
         onFocusChange: widget.onFocusChange,

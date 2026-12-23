@@ -13,10 +13,11 @@ import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_input_modality.dart';
 
 /// English strings of [BeuiBloomMenu], under the `bloomMenu` namespace. Override
 /// one through `labels`, or app-wide with `BeuiLocaleProvider`.
-const _bloomMessages = <String, String>{
+const beuiBloomMenuMessages = <String, String>{
   'create': 'Create',
   'close': 'Close menu',
   'doc': 'Doc',
@@ -378,8 +379,12 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
       math.min(MediaQuery.sizeOf(context).width * 0.86, _panelMaxWidth);
 
   /// The strings for this menu: `labels`, then the app's provider, then English.
-  BeuiTranslator _translator(BuildContext context) =>
-      BeuiTranslator.of(context, 'bloomMenu', _bloomMessages, widget.labels);
+  BeuiTranslator _translator(BuildContext context) => BeuiTranslator.of(
+    context,
+    'bloomMenu',
+    beuiBloomMenuMessages,
+    widget.labels,
+  );
 
   /// The text shown for [item]. Only the default items are translated; a custom
   /// list shows its own labels.
@@ -594,7 +599,7 @@ class _Trigger extends StatefulWidget {
   State<_Trigger> createState() => _TriggerState();
 }
 
-class _TriggerState extends State<_Trigger> {
+class _TriggerState extends State<_Trigger> with BeuiInputModalityAware {
   bool _pressed = false;
   bool _focusVisible = false;
 
@@ -648,12 +653,7 @@ class _TriggerState extends State<_Trigger> {
         skipTraversal: widget.hidden,
         onKeyEvent: widget.onKeyEvent,
         onFocusChange: (hasFocus) {
-          setState(
-            () => _focusVisible =
-                hasFocus &&
-                FocusManager.instance.highlightMode ==
-                    FocusHighlightMode.traditional,
-          );
+          setState(() => _focusVisible = hasFocus && focusFromKeyboard);
         },
         child: Semantics(
           container: true,
@@ -886,7 +886,8 @@ class _CloseButton extends StatefulWidget {
   State<_CloseButton> createState() => _CloseButtonState();
 }
 
-class _CloseButtonState extends State<_CloseButton> {
+class _CloseButtonState extends State<_CloseButton>
+    with BeuiInputModalityAware {
   bool _hovered = false;
   bool _focusVisible = false;
   late final FocusNode _focusNode = FocusNode(debugLabel: 'Close bloom menu');
@@ -917,12 +918,7 @@ class _CloseButtonState extends State<_CloseButton> {
       return KeyEventResult.ignored;
     },
     onFocusChange: (focused) {
-      setState(
-        () => _focusVisible =
-            focused &&
-            FocusManager.instance.highlightMode ==
-                FocusHighlightMode.traditional,
-      );
+      setState(() => _focusVisible = focused && focusFromKeyboard);
       widget.onFocusChange(focused);
     },
     child: Semantics(
@@ -1012,7 +1008,7 @@ class _Cell extends StatefulWidget {
   State<_Cell> createState() => _CellState();
 }
 
-class _CellState extends State<_Cell> {
+class _CellState extends State<_Cell> with BeuiInputModalityAware {
   bool _hovered = false;
   bool _focusVisible = false;
 
@@ -1132,12 +1128,7 @@ class _CellState extends State<_Cell> {
         skipTraversal: !widget.active,
         onKeyEvent: widget.onKeyEvent,
         onFocusChange: (focused) {
-          setState(
-            () => _focusVisible =
-                focused &&
-                FocusManager.instance.highlightMode ==
-                    FocusHighlightMode.traditional,
-          );
+          setState(() => _focusVisible = focused && focusFromKeyboard);
           if (focused) {
             widget.onFocus(widget.index);
           } else {

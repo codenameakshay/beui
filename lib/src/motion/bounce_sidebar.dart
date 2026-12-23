@@ -6,6 +6,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 
 /// English strings for [BeuiBounceSidebar]. Override with `labels`.
 const Map<String, String> beuiBounceSidebarMessages = {
@@ -511,7 +512,7 @@ class _SidebarRowState extends State<_SidebarRow> {
 
     return KeyedSubtree(
       key: widget.measureKey,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         focusNode: widget.focusNode,
         enabled: enabled,
         onShowFocusHighlight: (v) => setState(() => _focused = v),

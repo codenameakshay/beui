@@ -14,7 +14,12 @@ import '../_engine.dart';
 import '../text_morph.dart';
 import '_micro_button.dart';
 
-const _copyMessages = <String, String>{'copy': 'Copy', 'copied': 'Copied'};
+/// English strings for [BeuiCopyButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `CopyButton` namespace.
+const beuiCopyButtonMessages = <String, String>{
+  'copy': 'Copy',
+  'copied': 'Copied',
+};
 
 /// The check's stroke draws a beat after the icon starts to appear.
 const _checkDraw = CurvedMotion(Duration(milliseconds: 280), beuiEaseOut);
@@ -103,7 +108,7 @@ class _BeuiCopyButtonState extends State<BeuiCopyButton> {
     final t = BeuiTranslator.of(
       context,
       'CopyButton',
-      _copyMessages,
+      beuiCopyButtonMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

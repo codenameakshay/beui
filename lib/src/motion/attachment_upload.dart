@@ -14,6 +14,7 @@ import '../tokens/motion.dart';
 import '_dashed_border.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import 'file_upload.dart' show beuiFormatBytes, beuiFormatDigits;
 import 'upload_acquisition.dart' show pickUploadFiles, uploadDropTarget;
 import 'upload_acquisition_capability.dart'
@@ -1409,7 +1410,7 @@ class _DropzoneState extends State<_Dropzone> {
       enabled: widget.enabled,
       label: widget.inputLabel,
       onTap: widget.enabled ? _activate : null,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         enabled: widget.enabled,
         mouseCursor: widget.enabled
             ? SystemMouseCursors.click
@@ -2126,7 +2127,7 @@ class _WaveformState extends State<_Waveform>
       ),
       onIncrease: () => _seekFraction(widget.progress + 0.05),
       onDecrease: () => _seekFraction(widget.progress - 0.05),
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.arrowRight): _SeekIntent(0.05),
@@ -2339,7 +2340,7 @@ class _PlayToggleState extends State<_PlayToggle> {
         'name': widget.label,
       }),
       onTap: widget.onPressed,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         enabled: widget.onPressed != null,
         mouseCursor: SystemMouseCursors.click,
         shortcuts: const <ShortcutActivator, Intent>{
@@ -2652,7 +2653,7 @@ class _IconButtonState extends State<_IconButton> {
       button: true,
       label: widget.semanticsLabel,
       onTap: widget.onPressed,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         autofocus: widget.autofocus,
         mouseCursor: SystemMouseCursors.click,
         shortcuts: const <ShortcutActivator, Intent>{
@@ -2860,7 +2861,7 @@ class _ImageThumbnailState extends State<_ImageThumbnail> {
           image: true,
           label: widget.t('preview', {'name': widget.item.name}),
           onTap: widget.onPreview,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             shortcuts: const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),

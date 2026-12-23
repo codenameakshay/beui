@@ -21,7 +21,7 @@ import '_xy.dart';
 import '_xy_parts.dart';
 
 /// English defaults for [BeuiLineChart] (the source's `lineChart` namespace).
-const _lineChartMessages = <String, String>{
+const beuiLineChartMessages = <String, String>{
   'label': 'Line chart',
   'loading': 'Loading data',
   'loadingStatus': 'Loading',
@@ -496,7 +496,7 @@ class _BeuiLineChartState extends State<BeuiLineChart> {
     final t = BeuiTranslator.of(
       context,
       'lineChart',
-      _lineChartMessages,
+      beuiLineChartMessages,
       widget.labels,
     );
     final xy = BeuiTranslator.of(

@@ -9,7 +9,9 @@ import '../_engine.dart';
 import '../_svg_path.dart';
 import '_feedback_button.dart';
 
-const _muteMessages = <String, String>{'mute': 'Mute'};
+/// English strings for [BeuiMuteToggle]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `MuteToggle` namespace.
+const beuiMuteToggleMessages = <String, String>{'mute': 'Mute'};
 
 // One wave waits for the next, so sound reads as draining into the speaker
 // (outer first) or spreading out of it (inner first).
@@ -158,7 +160,7 @@ class _BeuiMuteToggleState extends State<BeuiMuteToggle>
     final t = BeuiTranslator.of(
       context,
       'MuteToggle',
-      _muteMessages,
+      beuiMuteToggleMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

@@ -2,21 +2,37 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_press_target.dart';
 import '_scramble.dart';
 import 'magnetic.dart';
 import 'text_reveal.dart';
 
-/// Shared copy defaults (source `NOT_FOUND_DEFAULTS`). Hrefs become
-/// callbacks — Flutter navigation is the consumer's.
+/// The status code shown by default. Hrefs become callbacks: navigation is the
+/// consumer's in Flutter.
 const _kCode = '404';
-const _kTitle = 'Page not found';
-const _kDescription =
-    'The page you are looking for moved, vanished, or never existed.';
-const _kHomeLabel = 'Back home';
-const _kBrowseLabel = 'Browse components';
+
+/// English strings for the not-found pages. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `notFound`, the same keys as the source's `notFoundMessages`.
+/// `stackedCaption` is the line on [BeuiNotFoundStacked]'s card, and
+/// `terminalError` the shell's answer in [BeuiNotFoundTerminal].
+const Map<String, String> beuiNotFoundMessages = {
+  'title': 'Page not found',
+  'description':
+      'The page you are looking for moved, vanished, or never existed.',
+  'homeLabel': 'Back home',
+  'browseLabel': 'Browse components',
+  'stackedCaption': 'out of the deck',
+  'terminalError': 'cd: no such file or directory: /page',
+};
+
+BeuiTranslator _translator(BuildContext context, BeuiMessages? labels) =>
+    BeuiTranslator.of(context, 'notFound', beuiNotFoundMessages, labels);
 
 /// Centers a variant with the source's minimum stage height and gap.
 class _Stage extends StatelessWidget {
@@ -58,7 +74,7 @@ class _Copy extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 18, // text-lg
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             color: colors.foreground,
           ),
         ),
@@ -101,12 +117,17 @@ class _Actions extends StatelessWidget {
         _ActionPill(
           label: homeLabel,
           background: colors.primary,
+          hoverBackground: colors.primary.withValues(alpha: 0.9),
           foreground: colors.primaryForeground,
           onPressed: onHome,
         ),
         _ActionPill(
           label: browseLabel,
           background: colors.card,
+          hoverBackground: Color.alphaBlend(
+            colors.muted.withValues(alpha: colors.muted.a * 0.6),
+            colors.background,
+          ),
           foreground: colors.foreground,
           border: colors.border,
           onPressed: onBrowse,
@@ -116,10 +137,11 @@ class _Actions extends StatelessWidget {
   }
 }
 
-class _ActionPill extends StatefulWidget {
+class _ActionPill extends StatelessWidget {
   const _ActionPill({
     required this.label,
     required this.background,
+    required this.hoverBackground,
     required this.foreground,
     this.border,
     this.onPressed,
@@ -127,76 +149,49 @@ class _ActionPill extends StatefulWidget {
 
   final String label;
   final Color background;
+  final Color hoverBackground;
   final Color foreground;
   final Color? border;
   final VoidCallback? onPressed;
 
   @override
-  State<_ActionPill> createState() => _ActionPillState();
-}
-
-class _ActionPillState extends State<_ActionPill> {
-  bool _pressed = false;
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
-    Widget pill = Container(
-      height: 44, // h-11
-      padding: const EdgeInsets.symmetric(horizontal: 24), // px-6
-      decoration: BoxDecoration(
-        color: widget.background,
-        border: widget.border != null
-            ? Border.all(color: widget.border!)
-            : null,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      // `inline-flex`: the pill hugs its label. A bare `alignment:` on the
-      // Container would let it expand to the row's full width instead, which
-      // stacked the two CTAs full-bleed one per line.
-      child: Center(
-        widthFactor: 1,
-        child: Text(
-          widget.label,
-          style: TextStyle(
-            fontSize: 14, // text-sm
-            height: 20 / 14, // …/20
-            fontWeight: FontWeight.w500,
-            color: widget.foreground,
+    return BeuiPressTarget(
+      label: label,
+      pressScale: 0.96,
+      ringRadius: 999,
+      onActivate: (_) => onPressed?.call(),
+      builder: (context, state) => SingleMotionBuilder(
+        value: state.hovered && !reduce ? 1.02 : 1,
+        motion: beuiSpringPress,
+        builder: (context, scale, child) =>
+            Transform.scale(scale: scale, child: child),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          constraints: const BoxConstraints(minHeight: 44), // h-11
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+          decoration: BoxDecoration(
+            color: state.hovered ? hoverBackground : background,
+            border: border != null ? Border.all(color: border!) : null,
+            borderRadius: BorderRadius.circular(999),
           ),
-        ),
-      ),
-    );
-
-    pill = SingleMotionBuilder(
-      value: reduce
-          ? 1.0
-          : _pressed
-          ? 0.96
-          : _hovered
-          ? 1.02
-          : 1.0,
-      motion: beuiSpringPress,
-      builder: (context, scale, child) =>
-          Transform.scale(scale: scale, child: child),
-      child: pill,
-    );
-
-    return Semantics(
-      button: true,
-      label: widget.label,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTap: widget.onPressed,
-          child: pill,
+          // `inline-flex`: the pill hugs its label. A bare `alignment:` would
+          // let it fill the row.
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14, // text-sm
+                height: 20 / 14,
+                fontWeight: FontWeight.w500,
+                color: foreground,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -212,29 +207,30 @@ class BeuiNotFoundGlitch extends StatelessWidget {
   /// Creates the glitch variant.
   const BeuiNotFoundGlitch({
     this.code = _kCode,
-    this.title = _kTitle,
-    this.description = _kDescription,
-    this.homeLabel = _kHomeLabel,
-    this.browseLabel = _kBrowseLabel,
+    this.title,
+    this.description,
+    this.homeLabel,
+    this.browseLabel,
     this.onHome,
     this.onBrowse,
+    this.labels,
     super.key,
   });
 
   /// The big status code.
   final String code;
 
-  /// Headline.
-  final String title;
+  /// Headline. Null uses the `title` string.
+  final String? title;
 
-  /// Byline.
-  final String description;
+  /// Byline. Null uses the `description` string.
+  final String? description;
 
-  /// Primary CTA label.
-  final String homeLabel;
+  /// Primary CTA label. Null uses the `homeLabel` string.
+  final String? homeLabel;
 
-  /// Secondary CTA label.
-  final String browseLabel;
+  /// Secondary CTA label. Null uses the `browseLabel` string.
+  final String? browseLabel;
 
   /// Primary CTA callback (the source's `homeHref`).
   final VoidCallback? onHome;
@@ -242,15 +238,24 @@ class BeuiNotFoundGlitch extends StatelessWidget {
   /// Secondary CTA callback (the source's `browseHref`).
   final VoidCallback? onBrowse;
 
+  /// Overrides any built-in string (see [beuiNotFoundMessages]). A string
+  /// passed directly wins over these.
+  final BeuiMessages? labels;
+
   @override
   Widget build(BuildContext context) {
     return _Stage(
       children: [
         _GlitchCode(code: code, fontSize: _bigCode(context)),
-        _Copy(title: title, description: description),
+        _Copy(
+          title: title ?? _translator(context, labels)('title'),
+          description:
+              description ?? _translator(context, labels)('description'),
+        ),
         _Actions(
-          homeLabel: homeLabel,
-          browseLabel: browseLabel,
+          homeLabel: homeLabel ?? _translator(context, labels)('homeLabel'),
+          browseLabel:
+              browseLabel ?? _translator(context, labels)('browseLabel'),
           onHome: onHome,
           onBrowse: onBrowse,
         ),
@@ -327,7 +332,7 @@ class _GlitchCodeState extends State<_GlitchCode>
     final reduce = MediaQuery.disableAnimationsOf(context);
     final style = TextStyle(
       fontSize: widget.fontSize,
-      fontWeight: FontWeight.w700,
+      fontWeight: FontWeight.w600,
       height: 1,
       letterSpacing: -widget.fontSize * 0.04, // tracking-tighter
       fontFamily: 'monospace',
@@ -375,35 +380,40 @@ class BeuiNotFoundMagnetic extends StatelessWidget {
   /// Creates the magnetic variant.
   const BeuiNotFoundMagnetic({
     this.code = _kCode,
-    this.title = _kTitle,
-    this.description = _kDescription,
-    this.homeLabel = _kHomeLabel,
-    this.browseLabel = _kBrowseLabel,
+    this.title,
+    this.description,
+    this.homeLabel,
+    this.browseLabel,
     this.onHome,
     this.onBrowse,
+    this.labels,
     super.key,
   });
 
   /// The big status code.
   final String code;
 
-  /// Headline.
-  final String title;
+  /// Headline. Null uses the `title` string.
+  final String? title;
 
-  /// Byline.
-  final String description;
+  /// Byline. Null uses the `description` string.
+  final String? description;
 
-  /// Primary CTA label.
-  final String homeLabel;
+  /// Primary CTA label. Null uses the `homeLabel` string.
+  final String? homeLabel;
 
-  /// Secondary CTA label.
-  final String browseLabel;
+  /// Secondary CTA label. Null uses the `browseLabel` string.
+  final String? browseLabel;
 
   /// Primary CTA callback.
   final VoidCallback? onHome;
 
   /// Secondary CTA callback.
   final VoidCallback? onBrowse;
+
+  /// Overrides any built-in string (see [beuiNotFoundMessages]). A string
+  /// passed directly wins over these.
+  final BeuiMessages? labels;
 
   @override
   Widget build(BuildContext context) {
@@ -427,7 +437,7 @@ class BeuiNotFoundMagnetic extends StatelessWidget {
                         ch,
                         style: TextStyle(
                           fontSize: fontSize,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           height: 1,
                           letterSpacing: -fontSize * 0.04,
                           fontFeatures: const [FontFeature.tabularFigures()],
@@ -440,10 +450,15 @@ class BeuiNotFoundMagnetic extends StatelessWidget {
             ),
           ),
         ),
-        _Copy(title: title, description: description),
+        _Copy(
+          title: title ?? _translator(context, labels)('title'),
+          description:
+              description ?? _translator(context, labels)('description'),
+        ),
         _Actions(
-          homeLabel: homeLabel,
-          browseLabel: browseLabel,
+          homeLabel: homeLabel ?? _translator(context, labels)('homeLabel'),
+          browseLabel:
+              browseLabel ?? _translator(context, labels)('browseLabel'),
           onHome: onHome,
           onBrowse: onBrowse,
         ),
@@ -458,29 +473,30 @@ class BeuiNotFoundSpotlight extends StatefulWidget {
   /// Creates the spotlight variant.
   const BeuiNotFoundSpotlight({
     this.code = _kCode,
-    this.title = _kTitle,
-    this.description = _kDescription,
-    this.homeLabel = _kHomeLabel,
-    this.browseLabel = _kBrowseLabel,
+    this.title,
+    this.description,
+    this.homeLabel,
+    this.browseLabel,
     this.onHome,
     this.onBrowse,
+    this.labels,
     super.key,
   });
 
   /// The big status code.
   final String code;
 
-  /// Headline.
-  final String title;
+  /// Headline. Null uses the `title` string.
+  final String? title;
 
-  /// Byline.
-  final String description;
+  /// Byline. Null uses the `description` string.
+  final String? description;
 
-  /// Primary CTA label.
-  final String homeLabel;
+  /// Primary CTA label. Null uses the `homeLabel` string.
+  final String? homeLabel;
 
-  /// Secondary CTA label.
-  final String browseLabel;
+  /// Secondary CTA label. Null uses the `browseLabel` string.
+  final String? browseLabel;
 
   /// Primary CTA callback.
   final VoidCallback? onHome;
@@ -488,22 +504,27 @@ class BeuiNotFoundSpotlight extends StatefulWidget {
   /// Secondary CTA callback.
   final VoidCallback? onBrowse;
 
+  /// Overrides any built-in string (see [beuiNotFoundMessages]). A string
+  /// passed directly wins over these.
+  final BeuiMessages? labels;
+
   @override
   State<BeuiNotFoundSpotlight> createState() => _BeuiNotFoundSpotlightState();
 }
 
 class _BeuiNotFoundSpotlightState extends State<BeuiNotFoundSpotlight> {
-  Alignment _pointer = Alignment.center;
+  Offset _pointer = Offset.zero;
   bool _inside = false;
 
   @override
   Widget build(BuildContext context) {
+    final t = _translator(context, widget.labels);
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final fontSize = _bigCode(context, vw: 0.16, max: 160);
     final codeStyle = TextStyle(
       fontSize: fontSize,
-      fontWeight: FontWeight.w700,
+      fontWeight: FontWeight.w600,
       height: 1,
       letterSpacing: -fontSize * 0.04,
       color: Colors.white,
@@ -520,17 +541,7 @@ class _BeuiNotFoundSpotlightState extends State<BeuiNotFoundSpotlight> {
               onExit: (_) => setState(() => _inside = false),
               onHover: reduce
                   ? null
-                  : (event) {
-                      final box = context.findRenderObject() as RenderBox?;
-                      if (box == null) return;
-                      final local = box.globalToLocal(event.position);
-                      setState(() {
-                        _pointer = Alignment(
-                          (local.dx / box.size.width) * 2 - 1,
-                          (local.dy / box.size.height) * 2 - 1,
-                        );
-                      });
-                    },
+                  : (event) => setState(() => _pointer = event.localPosition),
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
@@ -560,15 +571,24 @@ class _BeuiNotFoundSpotlightState extends State<BeuiNotFoundSpotlight> {
                         ),
                       )
                     else
-                      ShaderMask(
-                        blendMode: BlendMode.dstIn,
-                        shaderCallback: (bounds) => RadialGradient(
-                          center: _pointer,
-                          radius: 220 / bounds.shortestSide,
-                          colors: const [Colors.black, Colors.transparent],
-                          stops: const [0.25, 0.72],
-                        ).createShader(bounds),
-                        child: Text(widget.code, style: codeStyle),
+                      // The whole panel is masked, so the circle sits under the
+                      // pointer and not beside it.
+                      Positioned.fill(
+                        child: ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (bounds) => RadialGradient(
+                            center: Alignment(
+                              _pointer.dx / bounds.width * 2 - 1,
+                              _pointer.dy / bounds.height * 2 - 1,
+                            ),
+                            radius: 220 / bounds.shortestSide,
+                            colors: const [Colors.black, Colors.transparent],
+                            stops: const [0.25, 0.72],
+                          ).createShader(bounds),
+                          child: Center(
+                            child: Text(widget.code, style: codeStyle),
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -576,10 +596,13 @@ class _BeuiNotFoundSpotlightState extends State<BeuiNotFoundSpotlight> {
             ),
           ),
         ),
-        _Copy(title: widget.title, description: widget.description),
+        _Copy(
+          title: widget.title ?? t('title'),
+          description: widget.description ?? t('description'),
+        ),
         _Actions(
-          homeLabel: widget.homeLabel,
-          browseLabel: widget.browseLabel,
+          homeLabel: widget.homeLabel ?? t('homeLabel'),
+          browseLabel: widget.browseLabel ?? t('browseLabel'),
           onHome: widget.onHome,
           onBrowse: widget.onBrowse,
         ),
@@ -594,35 +617,40 @@ class BeuiNotFoundStacked extends StatefulWidget {
   /// Creates the stacked variant.
   const BeuiNotFoundStacked({
     this.code = _kCode,
-    this.title = _kTitle,
-    this.description = _kDescription,
-    this.homeLabel = _kHomeLabel,
-    this.browseLabel = _kBrowseLabel,
+    this.title,
+    this.description,
+    this.homeLabel,
+    this.browseLabel,
     this.onHome,
     this.onBrowse,
+    this.labels,
     super.key,
   });
 
   /// The big status code.
   final String code;
 
-  /// Headline.
-  final String title;
+  /// Headline. Null uses the `title` string.
+  final String? title;
 
-  /// Byline.
-  final String description;
+  /// Byline. Null uses the `description` string.
+  final String? description;
 
-  /// Primary CTA label.
-  final String homeLabel;
+  /// Primary CTA label. Null uses the `homeLabel` string.
+  final String? homeLabel;
 
-  /// Secondary CTA label.
-  final String browseLabel;
+  /// Secondary CTA label. Null uses the `browseLabel` string.
+  final String? browseLabel;
 
   /// Primary CTA callback.
   final VoidCallback? onHome;
 
   /// Secondary CTA callback.
   final VoidCallback? onBrowse;
+
+  /// Overrides any built-in string (see [beuiNotFoundMessages]). A string
+  /// passed directly wins over these.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiNotFoundStacked> createState() => _BeuiNotFoundStackedState();
@@ -633,6 +661,7 @@ class _BeuiNotFoundStackedState extends State<BeuiNotFoundStacked> {
 
   @override
   Widget build(BuildContext context) {
+    final t = _translator(context, widget.labels);
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
@@ -661,25 +690,25 @@ class _BeuiNotFoundStackedState extends State<BeuiNotFoundStacked> {
         child: SingleMotionBuilder(
           value: _hovered && !reduce ? 1.0 : 0.0,
           motion: motionFor(context, beuiSpringPanel, isMovement: true),
-          builder: (context, t, _) => Stack(
+          builder: (context, fan, _) => Stack(
             fit: StackFit.expand,
             children: [
               Transform(
                 alignment: Alignment.center,
                 transform: Matrix4.identity()
-                  ..translateByDouble(-28 * t, 8 * t, 0, 1)
-                  ..rotateZ(-9 * t * math.pi / 180),
+                  ..translateByDouble(-28 * fan, 8 * fan, 0, 1)
+                  ..rotateZ(-9 * fan * math.pi / 180),
                 child: DecoratedBox(decoration: card()),
               ),
               Transform(
                 alignment: Alignment.center,
                 transform: Matrix4.identity()
-                  ..translateByDouble(28 * t, 8 * t, 0, 1)
-                  ..rotateZ(9 * t * math.pi / 180),
+                  ..translateByDouble(28 * fan, 8 * fan, 0, 1)
+                  ..rotateZ(9 * fan * math.pi / 180),
                 child: DecoratedBox(decoration: card()),
               ),
               Transform.translate(
-                offset: Offset(0, -6 * t),
+                offset: Offset(0, -6 * fan),
                 child: Container(
                   decoration: card(const [
                     BoxShadow(
@@ -696,14 +725,14 @@ class _BeuiNotFoundStackedState extends State<BeuiNotFoundStacked> {
                         widget.code,
                         style: TextStyle(
                           fontSize: 72,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           height: 1,
                           letterSpacing: -2,
                           color: colors.foreground,
                         ),
                       ),
                       Text(
-                        'OUT OF THE DECK',
+                        t('stackedCaption').toUpperCase(),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
@@ -724,10 +753,13 @@ class _BeuiNotFoundStackedState extends State<BeuiNotFoundStacked> {
     return _Stage(
       children: [
         deck,
-        _Copy(title: widget.title, description: widget.description),
+        _Copy(
+          title: widget.title ?? t('title'),
+          description: widget.description ?? t('description'),
+        ),
         _Actions(
-          homeLabel: widget.homeLabel,
-          browseLabel: widget.browseLabel,
+          homeLabel: widget.homeLabel ?? t('homeLabel'),
+          browseLabel: widget.browseLabel ?? t('browseLabel'),
           onHome: widget.onHome,
           onBrowse: widget.onBrowse,
         ),
@@ -736,41 +768,50 @@ class _BeuiNotFoundStackedState extends State<BeuiNotFoundStacked> {
   }
 }
 
+// Each character lands quicker than the text reveal's slow default, so a line
+// reads as typed rather than faded in (source `TYPE_SPRING`).
+const _typeSpring = SpringDescription(mass: 0.6, stiffness: 320, damping: 30);
+
 /// 404 typed out in a terminal window — the Flutter port of the source
 /// `NotFoundTerminal`, composed from [BeuiTextReveal].
 class BeuiNotFoundTerminal extends StatelessWidget {
   /// Creates the terminal variant.
   const BeuiNotFoundTerminal({
     this.code = _kCode,
-    this.title = _kTitle,
-    this.description = _kDescription,
-    this.homeLabel = _kHomeLabel,
-    this.browseLabel = _kBrowseLabel,
+    this.title,
+    this.description,
+    this.homeLabel,
+    this.browseLabel,
     this.onHome,
     this.onBrowse,
+    this.labels,
     super.key,
   });
 
   /// The big status code.
   final String code;
 
-  /// Headline.
-  final String title;
+  /// Headline. Null uses the `title` string.
+  final String? title;
 
-  /// Byline.
-  final String description;
+  /// Byline. Null uses the `description` string.
+  final String? description;
 
-  /// Primary CTA label.
-  final String homeLabel;
+  /// Primary CTA label. Null uses the `homeLabel` string.
+  final String? homeLabel;
 
-  /// Secondary CTA label.
-  final String browseLabel;
+  /// Secondary CTA label. Null uses the `browseLabel` string.
+  final String? browseLabel;
 
   /// Primary CTA callback.
   final VoidCallback? onHome;
 
   /// Secondary CTA callback.
   final VoidCallback? onBrowse;
+
+  /// Overrides any built-in string (see [beuiNotFoundMessages]). A string
+  /// passed directly wins over these.
+  final BeuiMessages? labels;
 
   @override
   Widget build(BuildContext context) {
@@ -839,17 +880,19 @@ class BeuiNotFoundTerminal extends StatelessWidget {
                         stagger: const Duration(milliseconds: 18),
                         blur: 6,
                         yOffset: 0,
+                        spring: _typeSpring,
                         style: mono.copyWith(
                           color: Colors.white.withValues(alpha: 0.8),
                         ),
                       ),
                       BeuiTextReveal(
-                        'cd: no such file or directory: /page',
+                        _translator(context, labels)('terminalError'),
                         split: BeuiTextRevealSplit.char,
                         stagger: const Duration(milliseconds: 12),
                         delay: const Duration(milliseconds: 450),
                         blur: 6,
                         yOffset: 0,
+                        spring: _typeSpring,
                         style: mono.copyWith(color: const Color(0xFFFF5F57)),
                       ),
                       Row(
@@ -862,6 +905,7 @@ class BeuiNotFoundTerminal extends StatelessWidget {
                             delay: const Duration(milliseconds: 1100),
                             blur: 6,
                             yOffset: 0,
+                            spring: _typeSpring,
                             style: mono.copyWith(
                               color: Colors.white.withValues(alpha: 0.8),
                             ),
@@ -879,10 +923,15 @@ class BeuiNotFoundTerminal extends StatelessWidget {
             ),
           ),
         ),
-        _Copy(title: title, description: description),
+        _Copy(
+          title: title ?? _translator(context, labels)('title'),
+          description:
+              description ?? _translator(context, labels)('description'),
+        ),
         _Actions(
-          homeLabel: homeLabel,
-          browseLabel: browseLabel,
+          homeLabel: homeLabel ?? _translator(context, labels)('homeLabel'),
+          browseLabel:
+              browseLabel ?? _translator(context, labels)('browseLabel'),
           onHome: onHome,
           onBrowse: onBrowse,
         ),

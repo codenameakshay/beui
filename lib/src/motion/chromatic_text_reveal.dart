@@ -114,7 +114,7 @@ BeuiChromaticGradient chromaticGradient({
 /// [LinearGradient] whose stops move every frame, ported stop-for-stop from the
 /// source's `--chromatic-sweep` CSS variable — see [chromaticGradient] for the
 /// formula and the two CSS→Skia adaptations it makes. The default palette is the
-/// source's (`#60a5fa #818cf8 #c084fc #fb7185 #fbbf24`, see [defaultColors]) with
+/// source's (`#60a5fa #22d3ee #f472b6 #fb7185 #fbbf24`, see [defaultColors]) with
 /// a 14%-of-word-width half-trail. The sweep itself rides [beuiEaseInOut] over
 /// [duration]; the enter properties ride [beuiEaseOut] over their own shorter
 /// windows — the source's four independent transitions.
@@ -160,7 +160,7 @@ class BeuiChromaticTextReveal extends StatefulWidget {
   });
 
   /// The source palette used along the moving chromatic edge — `#60a5fa`,
-  /// `#818cf8`, `#c084fc`, `#fb7185`, `#fbbf24`. Used when [colors] is null.
+  /// `#22d3ee`, `#f472b6`, `#fb7185`, `#fbbf24`. Used when [colors] is null.
   ///
   /// This is a deliberate literal, not a theme lookup: it is the component's
   /// subject matter (the caller-facing artwork), exactly as in the source. Every
@@ -168,8 +168,8 @@ class BeuiChromaticTextReveal extends StatefulWidget {
   /// [BeuiColors].
   static const List<Color> defaultColors = <Color>[
     Color(0xFF60A5FA),
-    Color(0xFF818CF8),
-    Color(0xFFC084FC),
+    Color(0xFF22D3EE),
+    Color(0xFFF472B6),
     Color(0xFFFB7185),
     Color(0xFFFBBF24),
   ];

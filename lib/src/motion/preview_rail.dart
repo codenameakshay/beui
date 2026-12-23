@@ -5,9 +5,20 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show SingleMotionBuilder;
+import '_focusable_detector.dart';
+
+/// English strings for [BeuiPreviewRail]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `previewRail`, the same keys as the source's
+/// `previewRailMessages`.
+const Map<String, String> beuiPreviewRailMessages = {
+  'label': 'Section navigation',
+};
 
 /// One entry in a [BeuiPreviewRail].
 ///
@@ -208,7 +219,8 @@ class BeuiPreviewRail extends StatefulWidget {
   /// Creates a preview rail from [items].
   const BeuiPreviewRail({
     required this.items,
-    this.label = 'Section navigation',
+    this.label,
+    this.labels,
     this.orientation = BeuiPreviewRailOrientation.vertical,
     this.activeId,
     this.defaultActiveId,
@@ -232,7 +244,12 @@ class BeuiPreviewRail extends StatefulWidget {
   /// Applied as a labelled `Semantics` container around the ticks, so a screen
   /// reader announces the group before its items. The ticks keep their own
   /// labels ([BeuiPreviewRailItem.label]); this one names the group.
-  final String label;
+  ///
+  /// Null uses [labels], then the locale provider, then the English default.
+  final String? label;
+
+  /// Overrides any built-in string (see [beuiPreviewRailMessages]).
+  final BeuiMessages? labels;
 
   /// Layout axis. Defaults to [BeuiPreviewRailOrientation.vertical].
   final BeuiPreviewRailOrientation orientation;
@@ -599,7 +616,14 @@ class _BeuiPreviewRailState extends State<BeuiPreviewRail> {
     final railRegion = Semantics(
       container: true,
       explicitChildNodes: true,
-      label: widget.label,
+      label:
+          widget.label ??
+          BeuiTranslator.of(
+            context,
+            'previewRail',
+            beuiPreviewRailMessages,
+            widget.labels,
+          )('label'),
       child: MouseRegion(onExit: (_) => _setHovered(null), child: rail),
     );
 
@@ -903,7 +927,7 @@ class _RailTickState extends State<_RailTick> {
         child: MouseRegion(
           onEnter: (_) => widget.onHover(true),
           cursor: SystemMouseCursors.click,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             shortcuts: const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),

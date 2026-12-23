@@ -308,7 +308,7 @@ class _BeuiDockState extends State<BeuiDock> {
     final bar = RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16), // rounded-2xl
+          borderRadius: BorderRadius.circular(999), // rounded-full
           // `shadow-2xl` = `0 25px 50px -12px rgb(0 0 0 / 0.25)`. Tailwind's
           // shadow colour is black in both themes — tinting it with
           // `foreground` lit a white halo under the bar in dark mode, which
@@ -316,14 +316,14 @@ class _BeuiDockState extends State<BeuiDock> {
           boxShadow: const [
             BoxShadow(
               color: Color(0x40000000),
-              blurRadius: 50,
+              blurRadius: 42.43, // sigma 25
               spreadRadius: -12,
               offset: Offset(0, 25),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(16), // rounded-2xl = 16px radius
+          borderRadius: BorderRadius.circular(999), // rounded-full
           child: BackdropFilter(
             filter: ImageFilter.blur(
               sigmaX: beuiBlurSigma(24), // backdrop-blur-xl
@@ -336,7 +336,7 @@ class _BeuiDockState extends State<BeuiDock> {
               ),
               decoration: BoxDecoration(
                 color: colors.card.withValues(alpha: 0.8), // bg-card/80
-                borderRadius: BorderRadius.circular(16), // rounded-2xl
+                borderRadius: BorderRadius.circular(999), // rounded-full
                 border: Border.all(color: colors.border),
               ),
               child: stack,
@@ -498,7 +498,7 @@ class _DockPill extends StatelessWidget {
     final box = DecoratedBox(
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(12), // rounded-xl
+        borderRadius: BorderRadius.circular(999), // rounded-full
       ),
     );
     if (reduce) return _place(rect, box);

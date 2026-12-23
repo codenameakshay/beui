@@ -10,7 +10,9 @@ import '../../tokens/icons.dart';
 import '../digit_swap.dart';
 import '_micro_button.dart';
 
-const _addToCartMessages = <String, String>{
+/// English strings for [BeuiAddToCart]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `AddToCart` namespace.
+const beuiAddToCartMessages = <String, String>{
   'add': 'Add to cart',
   'increase': 'Add one',
   'decrease': 'Remove one',
@@ -119,7 +121,7 @@ class _BeuiAddToCartState extends State<BeuiAddToCart> {
     final t = BeuiTranslator.of(
       context,
       'AddToCart',
-      _addToCartMessages,
+      beuiAddToCartMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

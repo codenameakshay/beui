@@ -667,7 +667,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
           // Triangle wave 0→1→0 over the loop, eased.
           final raw = _controller.value;
           final tri = raw < 0.5 ? raw * 2 : (1 - raw) * 2;
-          final e = Curves.easeInOut.transform(tri);
+          final e = beuiEaseInOut.transform(tri);
           final scale = 0.94 + 0.14 * e; // 0.94 → 1.08
           final opacity = 0.08 + 0.08 * e; // 0.08 → 0.16
           return Transform.scale(

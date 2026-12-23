@@ -14,6 +14,7 @@ import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_icon_swap.dart';
 import '_svg_path.dart';
@@ -987,7 +988,7 @@ class _NoticeActionState extends State<_NoticeAction> {
         label: widget.label,
         onTap: widget.onTap,
         excludeSemantics: true,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowHoverHighlight: (v) => setState(() => _hovered = v),
           onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -1130,7 +1131,7 @@ class _ResponseActionState extends State<_ResponseAction> {
           content: ExcludeSemantics(child: Text(widget.label)),
           // Names the trigger for assistive technology; the overlay copy is excluded.
           semanticLabel: widget.label,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) => setState(() => _focused = v),
             onShowHoverHighlight: (v) => setState(() => _hovered = v),
@@ -1241,7 +1242,7 @@ class _SourcesToggleState extends State<_SourcesToggle> {
         button: true,
         expanded: widget.open,
         label: label,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowHoverHighlight: widget.onHover,
           onShowFocusHighlight: (v) => setState(() => _focused = v),

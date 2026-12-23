@@ -175,9 +175,9 @@ class BeuiCardTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.titleMedium?.copyWith(
-      fontSize: 15,
+      fontSize: 16, // text-base
       height: 1.375,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w500,
       color: BeuiColors.resolve(context).foreground,
     );
     return Semantics(

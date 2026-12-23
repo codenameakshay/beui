@@ -12,7 +12,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiHeatCalendar] (the source's `heatCalendar`
 /// namespace).
-const _heatCalendarMessages = <String, String>{
+const beuiHeatCalendarMessages = <String, String>{
   'unit': 'commits',
   'cell': '{count} {unit} on {date}',
   'cellUndated': '{count} {unit}',
@@ -326,7 +326,7 @@ class _BeuiHeatCalendarState extends State<BeuiHeatCalendar>
   BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
     context,
     'heatCalendar',
-    _heatCalendarMessages,
+    beuiHeatCalendarMessages,
     widget.labels,
   );
 

@@ -14,7 +14,9 @@ import '../_svg_path.dart';
 import '../digit_swap.dart';
 import '_micro_button.dart';
 
-const _clapMessages = <String, String>{
+/// English strings for [BeuiClapButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `ClapButton` namespace.
+const beuiClapButtonMessages = <String, String>{
   'label': 'Clap, {count} claps',
   'labelMax': 'Clap, {count} claps, limit reached',
   'streak': '+{count}',
@@ -327,7 +329,7 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
     final t = BeuiTranslator.of(
       context,
       'ClapButton',
-      _clapMessages,
+      beuiClapButtonMessages,
       widget.labels,
     );
     _reduce = MediaQuery.disableAnimationsOf(context);

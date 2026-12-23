@@ -16,7 +16,9 @@ import '../_focus_ring.dart';
 import '../digit_swap.dart';
 import '_micro_button.dart';
 
-const _pickerMessages = <String, String>{
+/// English strings for [BeuiReactionPicker]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `ReactionPicker` namespace.
+const beuiReactionPickerMessages = <String, String>{
   'react': 'Add reaction',
   'reacted': 'Reacted with {reaction}',
   'reactions': 'Reactions',
@@ -691,7 +693,7 @@ class _BeuiReactionPickerState extends State<BeuiReactionPicker>
     final t = BeuiTranslator.of(
       context,
       'ReactionPicker',
-      _pickerMessages,
+      beuiReactionPickerMessages,
       widget.labels,
     );
     _reduce = MediaQuery.disableAnimationsOf(context);

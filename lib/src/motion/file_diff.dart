@@ -14,6 +14,7 @@ import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_icon_swap.dart';
 import '_status_icon.dart';
@@ -809,7 +810,7 @@ class _DiffCopyControlState extends State<_DiffCopyControl> {
               _hovered = false;
               _pressed = false;
             }),
-            child: FocusableActionDetector(
+            child: BeuiFocusableDetector(
               mouseCursor: SystemMouseCursors.click,
               onShowFocusHighlight: (v) {
                 if (mounted) setState(() => _focused = v);
@@ -1163,7 +1164,7 @@ class _HeaderState extends State<_Header> {
       label:
           '${widget.additions} additions, ${widget.deletions} deletions. '
           '${widget.open ? 'Collapse' : 'Expand'} file diff',
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         onShowFocusHighlight: (v) {
           if (mounted) setState(() => _focused = v);
         },
@@ -1348,7 +1349,7 @@ class _HeaderActionState extends State<_HeaderAction> {
             _hovered = false;
             _pressed = false;
           }),
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) {
               if (mounted) setState(() => _focused = v);
@@ -1628,7 +1629,7 @@ class _HunkSeparatorState extends State<_HunkSeparator> {
           cursor: SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) {
               if (mounted) setState(() => _focused = v);

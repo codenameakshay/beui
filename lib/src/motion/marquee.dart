@@ -149,8 +149,9 @@ class _BeuiMarqueeState extends State<BeuiMarquee>
         final extent = _trackExtent;
 
         final Widget inner;
-        if (extent == null || extent <= 0) {
-          // Measure pass: render one keyed track (static until measured).
+        if (_reduce || extent == null || extent <= 0) {
+          // One keyed track: the measure pass, and all there is under reduced
+          // motion, since the copies only exist to close the loop.
           inner = track(key: _trackKey);
         } else {
           final fill = viewport.isFinite ? (viewport / extent).ceil() + 1 : 2;
@@ -193,7 +194,10 @@ class _BeuiMarqueeState extends State<BeuiMarquee>
         // its cross axis to the content, and clips the overflow for us.
         Widget result = SingleChildScrollView(
           scrollDirection: _vertical ? Axis.vertical : Axis.horizontal,
-          physics: const NeverScrollableScrollPhysics(),
+          // A still list can be scrolled to the items past the edge.
+          physics: _reduce
+              ? const ClampingScrollPhysics()
+              : const NeverScrollableScrollPhysics(),
           clipBehavior: Clip.hardEdge,
           child: inner,
         );

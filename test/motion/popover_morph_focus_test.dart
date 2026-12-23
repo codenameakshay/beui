@@ -199,11 +199,10 @@ void main() {
       expect(tester.getRect(ring), panel.deflate(1));
 
       // Focus that did not come from the keyboard shows no ring.
-      FocusManager.instance.highlightStrategy =
-          FocusHighlightStrategy.alwaysTouch;
-      await tester.pump();
+      final press = await tester.startGesture(panel.center);
       await _frames(tester, 100);
       expect(find.byWidgetPredicate(isRing), findsNothing);
+      await press.cancel();
     },
   );
 }

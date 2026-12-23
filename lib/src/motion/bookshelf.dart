@@ -18,6 +18,7 @@ import '../sound/sound_provider.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 
 /// English defaults for [BeuiBookshelf]. Override them per shelf with
 /// `labels`, or app-wide with a `BeuiLocaleProvider`.
@@ -888,7 +889,7 @@ class _BeuiBookshelfBookView extends StatefulWidget {
 }
 
 class _BeuiBookshelfBookViewState extends State<_BeuiBookshelfBookView>
-    with TickerProviderStateMixin {
+    with BeuiInputModalityAware, TickerProviderStateMixin {
   late final List<SingleMotionController> _c;
   late final List<double?> _targets;
   final List<Timer?> _timers = List.filled(_channelCount, null);
@@ -1250,9 +1251,7 @@ class _BeuiBookshelfBookViewState extends State<_BeuiBookshelfBookView>
     required Widget content,
     required double shade,
   }) {
-    final focused =
-        widget.focusNode.hasFocus &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    final focused = widget.focusNode.hasFocus && focusFromKeyboard;
     return Positioned(
       left: 0,
       top: 0,

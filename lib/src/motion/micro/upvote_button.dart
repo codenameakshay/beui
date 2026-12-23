@@ -12,7 +12,9 @@ import '../_engine.dart';
 import '../digit_swap.dart';
 import '_micro_button.dart';
 
-const _upvoteMessages = <String, String>{'upvote': 'Upvote'};
+/// English strings for [BeuiUpvoteButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `UpvoteButton` namespace.
+const beuiUpvoteButtonMessages = <String, String>{'upvote': 'Upvote'};
 
 /// How the vote's pieces lay out inside the button.
 enum BeuiUpvoteOrientation {
@@ -168,7 +170,7 @@ class _BeuiUpvoteButtonState extends State<BeuiUpvoteButton> {
     final t = BeuiTranslator.of(
       context,
       'UpvoteButton',
-      _upvoteMessages,
+      beuiUpvoteButtonMessages,
       widget.labels,
     );
     final reduce = MediaQuery.disableAnimationsOf(context);

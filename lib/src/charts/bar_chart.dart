@@ -25,7 +25,7 @@ import '_xy.dart';
 import '_xy_parts.dart';
 
 /// English defaults for [BeuiBarChart] (the source's `barChart` namespace).
-const _barChartMessages = <String, String>{
+const beuiBarChartMessages = <String, String>{
   'label': 'Bar chart',
   'inspect': '{label}: inspect categories',
 };
@@ -313,7 +313,7 @@ class _BeuiBarChartState extends State<BeuiBarChart> {
     final t = BeuiTranslator.of(
       context,
       'barChart',
-      _barChartMessages,
+      beuiBarChartMessages,
       widget.labels,
     );
     final xy = BeuiTranslator.of(

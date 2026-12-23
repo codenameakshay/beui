@@ -93,4 +93,45 @@ void main() {
       expect(changes, [true, false]);
     },
   );
+
+  testWidgets('the panel flips and shifts to stay 12px inside the screen', (
+    tester,
+  ) async {
+    Widget app(Alignment at, double height) => beuiTestApp(
+      BeuiMorphPopover(
+        defaultOpen: true,
+        content: SizedBox(
+          key: const ValueKey('content'),
+          width: 240,
+          height: height,
+        ),
+        child: const SizedBox(width: 80, height: 40, child: Text('open')),
+      ),
+      alignment: at,
+    );
+    final content = find.byKey(const ValueKey('content')).last;
+    for (final at in [
+      Alignment.bottomLeft,
+      Alignment.bottomRight,
+      Alignment.topLeft,
+      Alignment.topRight,
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(app(at, 200));
+      await _frames(tester, 700);
+      final box = tester.getRect(content);
+      expect(box.left, greaterThanOrEqualTo(12), reason: '$at');
+      expect(box.right, lessThanOrEqualTo(788), reason: '$at');
+      expect(box.top, greaterThanOrEqualTo(12), reason: '$at');
+      expect(box.bottom, lessThanOrEqualTo(588), reason: '$at');
+    }
+    // Taller than either side: it takes the roomier one and scrolls.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app(Alignment.center, 900));
+    await _frames(tester, 700);
+    expect(
+      find.ancestor(of: content, matching: find.byType(SingleChildScrollView)),
+      findsOneWidget,
+    );
+  });
 }

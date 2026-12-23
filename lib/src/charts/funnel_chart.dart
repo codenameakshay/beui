@@ -13,7 +13,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiFunnelChart]. Override per instance with
 /// `labels`, or app-wide with [BeuiLocaleProvider] under `funnelChart`.
-const _funnelMessages = <String, String>{
+const beuiFunnelChartMessages = <String, String>{
   'label': 'Conversion funnel',
   'unit': 'people',
   'empty': 'No funnel data',
@@ -106,7 +106,7 @@ class BeuiFunnelChart extends StatelessWidget {
   final String Function(num value)? formatValue;
 
   /// Overrides any built-in string, keyed by the message names in
-  /// `_funnelMessages`. Wins over [BeuiLocaleProvider].
+  /// `beuiFunnelChartMessages`. Wins over [BeuiLocaleProvider].
   final Map<String, String>? labels;
 
   /// Custom composition. Defaults to plot and summary.
@@ -144,8 +144,12 @@ class BeuiFunnelChart extends StatelessWidget {
       formatValue?.call(value) ?? _formatFunnelCount(value);
 
   /// The chart's translator: [labels], then [BeuiLocaleProvider], then English.
-  BeuiTranslator translate(BuildContext context) =>
-      BeuiTranslator.of(context, 'funnelChart', _funnelMessages, labels);
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'funnelChart',
+    beuiFunnelChartMessages,
+    labels,
+  );
 
   @override
   Widget build(BuildContext context) => _FunnelScope(

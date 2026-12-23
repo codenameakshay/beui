@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'range_slider_shared.dart';
 
 // Source `range-slider.tsx` (lines 22–26) exposes two component-local springs:
@@ -125,7 +126,12 @@ class BeuiRangeSlider extends StatefulWidget {
 }
 
 class _BeuiRangeSliderState extends State<BeuiRangeSlider>
-    with BeuiSliderStateMixin<BeuiRangeSlider> {
+    with BeuiInputModalityAware, BeuiSliderStateMixin<BeuiRangeSlider> {
+  @override
+  void onModalityChanged() {
+    if (mounted && _focus.hasFocus) setState(() {});
+  }
+
   late final FocusNode _focus = FocusNode(debugLabel: 'beui_range_slider');
 
   bool _grabbed = false;
@@ -199,7 +205,7 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
 
         Widget thumb() {
           final grow = _grabbed && enabled && !reduce;
-          final isFocused = _focus.hasFocus;
+          final isFocused = _focus.hasFocus && focusFromKeyboard;
           return SingleMotionBuilder(
             value: grow ? 1.35 : 1.0,
             motion: motionFor(context, _grabSpring, isMovement: true),
@@ -210,7 +216,7 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
               width: _thumbWidth,
               height: _thumbHeight,
               decoration: BoxDecoration(
-                color: colors.foreground,
+                color: colors.primary,
                 borderRadius: BorderRadius.circular(
                   2,
                 ), // `rounded-sm` (0.125rem)
@@ -224,7 +230,7 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
                   // the thumb (Tailwind rings paint OUTSIDE the box).
                   if (isFocused)
                     BoxShadow(
-                      color: colors.foreground.withValues(alpha: 0.3),
+                      color: colors.primary.withValues(alpha: 0.3),
                       spreadRadius: 4,
                     ),
                 ],
@@ -242,7 +248,7 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
           child: ColoredBox(color: colors.muted),
         );
         final fillBox = ColoredBox(
-          color: colors.foreground.withValues(alpha: 0.15),
+          color: colors.primary.withValues(alpha: 0.15),
         );
         final Widget? tickLayer;
         if (showTicks) {

@@ -18,6 +18,7 @@ import '_engine.dart'
         SingleMotionBuilder,
         SingleMotionController,
         SpringMotion;
+import '_focusable_detector.dart';
 import 'menu/_menu_highlight.dart';
 
 /// One selectable option in a [BeuiSelect] / [BeuiMorphSelect].
@@ -838,7 +839,7 @@ class _BeuiSelectState extends State<BeuiSelect>
             }
           : null,
       child: ExcludeSemantics(
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           focusNode: _triggerFocus,
           enabled: widget.enabled,
           shortcuts: const {

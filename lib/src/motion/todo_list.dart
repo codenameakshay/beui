@@ -13,6 +13,7 @@ import '_chevron.dart';
 import '_clip_resize_frame.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import 'action_swap.dart';
 
@@ -694,7 +695,7 @@ class _HeaderState extends State<_Header> {
               widget.total,
               widget.open,
             ),
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           onShowFocusHighlight: (v) {
             if (mounted) setState(() => _focused = v);
           },

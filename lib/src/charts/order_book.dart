@@ -9,7 +9,7 @@ import '../tokens/motion.dart';
 import '_shared.dart';
 
 /// English defaults for [BeuiOrderBook] (the source's `orderBook` namespace).
-const _orderBookMessages = <String, String>{
+const beuiOrderBookMessages = <String, String>{
   'label': 'Order book',
   'price': 'Price',
   'size': 'Size',
@@ -271,7 +271,7 @@ class _BeuiOrderBookState extends State<BeuiOrderBook>
     final t = BeuiTranslator.of(
       context,
       'orderBook',
-      _orderBookMessages,
+      beuiOrderBookMessages,
       widget.labels,
     );
     final scope = _OrderBookScope(

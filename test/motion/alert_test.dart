@@ -42,12 +42,15 @@ void main() {
       await tester.pumpWidget(_alert(open: true, reduce: true));
       final close = find.descendant(
         of: find.byType(BeuiAlertClose),
-        matching: find.byType(IconButton),
+        matching: find.byType(AnimatedContainer),
       );
-      final button = tester.widget<IconButton>(close);
       final colors = BeuiColors.resolve(tester.element(close));
       expect(
-        button.style!.foregroundColor!.resolve({}),
+        IconTheme.of(
+          tester.element(
+            find.descendant(of: close, matching: find.byType(Icon)),
+          ),
+        ).color,
         colors.mutedForeground,
       );
       final alertRect = tester.getRect(find.byType(BeuiAlert));
@@ -102,7 +105,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Dismiss alert'));
+    await tester.tap(find.bySemanticsLabel('Dismiss alert'));
     expect(next, isFalse);
     await tester.pumpAndSettle();
     expect(find.text('A little heads up'), findsNothing);
@@ -122,7 +125,7 @@ void main() {
       final openHeight = tester.getSize(alert).height;
 
       for (var i = 0; i < 2; i++) {
-        await tester.tap(find.byTooltip('Dismiss alert'));
+        await tester.tap(find.bySemanticsLabel('Dismiss alert'));
         await tester.pumpWidget(build(true));
         await tester.pump(const Duration(milliseconds: 40));
         expect(body, findsOneWidget);
@@ -335,6 +338,7 @@ void main() {
     await mouse.addPointer(location: Offset.zero);
     await mouse.moveTo(tester.getCenter(close));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
     final decoration = tester.widget<DecoratedBox>(
       find.descendant(of: close, matching: find.byType(DecoratedBox)).first,
     );

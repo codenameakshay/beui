@@ -15,6 +15,7 @@ import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_icon_swap.dart';
 import 'loading_states.dart';
@@ -1058,7 +1059,7 @@ class _SummaryTriggerState extends State<_SummaryTrigger> {
         // Only swallow the child's own semantics when this node names itself;
         // a caller-supplied summary widget keeps its own tree.
         excludeSemantics: widget.summary == null,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowFocusHighlight: (v) {
             if (mounted) setState(() => _focused = v);

@@ -13,7 +13,9 @@ import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '_feedback_button.dart';
 
-const _shareMessages = <String, String>{
+/// English strings for [BeuiShareButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `ShareButton` namespace.
+const beuiShareButtonMessages = <String, String>{
   'share': 'Share',
   'close': 'Close',
   'copy': 'Copy link',
@@ -247,7 +249,7 @@ class _BeuiShareButtonState extends State<BeuiShareButton> {
     final t = BeuiTranslator.of(
       context,
       'ShareButton',
-      _shareMessages,
+      beuiShareButtonMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

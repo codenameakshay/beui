@@ -13,7 +13,9 @@ import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_feedback_button.dart';
 
-const _sendMessages = <String, String>{
+/// English strings for [BeuiSendButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `SendButton` namespace.
+const beuiSendButtonMessages = <String, String>{
   'send': 'Send',
   'sending': 'Sending',
   'sent': 'Sent',
@@ -185,7 +187,7 @@ class _BeuiSendButtonState extends State<BeuiSendButton>
     final t = BeuiTranslator.of(
       context,
       'SendButton',
-      _sendMessages,
+      beuiSendButtonMessages,
       widget.labels,
     );
     final colors = BeuiColors.resolve(context);

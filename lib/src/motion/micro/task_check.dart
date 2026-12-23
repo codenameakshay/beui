@@ -11,10 +11,13 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '../_focus_ring.dart';
+import '../_focusable_detector.dart';
 import '../_svg_path.dart';
 import '_micro_button.dart';
 
-const _taskMessages = <String, String>{'task': 'Task'};
+/// English strings for [BeuiTaskCheck]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `TaskCheck` namespace.
+const beuiTaskCheckMessages = <String, String>{'task': 'Task'};
 
 /// The text's colour fade between foreground and muted, 200ms on the source's
 /// `transition-colors`.
@@ -229,7 +232,7 @@ class _BeuiTaskCheckState extends State<BeuiTaskCheck>
     final t = BeuiTranslator.of(
       context,
       'TaskCheck',
-      _taskMessages,
+      beuiTaskCheckMessages,
       widget.labels,
     );
     final reduce = _reduce();
@@ -302,7 +305,7 @@ class _BeuiTaskCheckState extends State<BeuiTaskCheck>
           enabled: enabled,
           label: hasText ? null : t('task'),
           onTap: enabled ? _toggle : null,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             enabled: enabled,
             mouseCursor: enabled
                 ? SystemMouseCursors.click

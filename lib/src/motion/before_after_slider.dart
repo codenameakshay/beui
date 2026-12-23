@@ -14,6 +14,7 @@ import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import '_svg_path.dart';
 import 'micro/_micro_button.dart' show microKeyframe;
 
@@ -249,7 +250,7 @@ class _ChevronPainter extends CustomPainter {
 }
 
 class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
-    with TickerProviderStateMixin {
+    with BeuiInputModalityAware, TickerProviderStateMixin {
   // The divider position, as a percent. Springs to a glide target.
   late final SingleMotionController _glide;
   // How much the cut bows, from -1 to 1: a spring that follows the speed.
@@ -309,7 +310,6 @@ class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
     _glide.addStatusListener(_onGlideStatus);
     _ticker = createTicker(_onTick);
     _focus.addListener(_onFocusChanged);
-    FocusManager.instance.addHighlightModeListener(_highlightListener);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkInView());
   }
 
@@ -340,7 +340,6 @@ class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
   void dispose() {
     _ticker.dispose();
     _scrollPosition?.removeListener(_checkInView);
-    FocusManager.instance.removeHighlightModeListener(_highlightListener);
     _focus.removeListener(_onFocusChanged);
     _focus.dispose();
     _glide.removeListener(_onPositionChanged);
@@ -355,12 +354,11 @@ class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
 
   void _onFocusChanged() => _setFocusVisible();
 
-  void _highlightListener(FocusHighlightMode _) => _setFocusVisible();
+  @override
+  void onModalityChanged() => _setFocusVisible();
 
   void _setFocusVisible() {
-    final visible =
-        _focus.hasFocus &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    final visible = _focus.hasFocus && focusFromKeyboard;
     if (visible == _focusVisible || !mounted) return;
     setState(() => _focusVisible = visible);
   }

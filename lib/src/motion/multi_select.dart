@@ -10,6 +10,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import '_listbox_panel.dart';
 import '_option_filter.dart';
 import 'menu/_menu_highlight.dart';
@@ -17,7 +18,7 @@ import 'micro/_micro_button.dart';
 
 /// English strings of [BeuiMultiSelect], under the `multiSelect` namespace.
 /// Override one through `labels`, or app-wide with `BeuiLocaleProvider`.
-const _multiSelectMessages = <String, String>{
+const beuiMultiSelectMessages = <String, String>{
   'valuePlaceholder': 'Select options',
   'removeValue': 'Remove {label}',
   'inputLabel': 'Search options',
@@ -154,7 +155,7 @@ class BeuiMultiSelect extends StatefulWidget {
 }
 
 class _BeuiMultiSelectState extends State<BeuiMultiSelect>
-    with TickerProviderStateMixin {
+    with BeuiInputModalityAware, TickerProviderStateMixin {
   final LayerLink _link = LayerLink();
   final GlobalKey _triggerKey = GlobalKey();
   final GlobalKey _panelContentKey = GlobalKey();
@@ -261,12 +262,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
     _lastPrimaryFocus = focus;
     if (focus == _inputFocus) {
       // A focus that arrived by Tab or the keyboard opens at once.
-      _setOpen(
-        true,
-        instant:
-            FocusManager.instance.highlightMode ==
-            FocusHighlightMode.traditional,
-      );
+      _setOpen(true, instant: focusFromKeyboard);
       return;
     }
     if (focus == null || focus is FocusScopeNode) return;
@@ -508,7 +504,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
     _translator = BeuiTranslator.of(
       context,
       'multiSelect',
-      _multiSelectMessages,
+      beuiMultiSelectMessages,
       widget.labels,
     );
     if (_isOpen) {
@@ -1087,29 +1083,17 @@ class _RemoveButton extends StatefulWidget {
   State<_RemoveButton> createState() => _RemoveButtonState();
 }
 
-class _RemoveButtonState extends State<_RemoveButton> {
+class _RemoveButtonState extends State<_RemoveButton>
+    with BeuiInputModalityAware {
   // transition-colors uses the source's default ease.
   static const Cubic _curve = Cubic(0.4, 0, 0.2, 1);
 
   bool _hovered = false;
   bool _focused = false;
-  FocusHighlightMode? _mode;
 
   @override
-  void initState() {
-    super.initState();
-    _mode = FocusManager.instance.highlightMode;
-    FocusManager.instance.addHighlightModeListener(_onHighlightMode);
-  }
-
-  @override
-  void dispose() {
-    FocusManager.instance.removeHighlightModeListener(_onHighlightMode);
-    super.dispose();
-  }
-
-  void _onHighlightMode(FocusHighlightMode mode) {
-    if (mounted) setState(() => _mode = mode);
+  void onModalityChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -1118,7 +1102,7 @@ class _RemoveButtonState extends State<_RemoveButton> {
     final enabled = widget.onRemove != null;
     final hovered = _hovered && enabled;
     // focus-visible: the ring shows for keyboard focus only.
-    final ring = _focused && _mode == FocusHighlightMode.traditional;
+    final ring = _focused && focusFromKeyboard;
     final fill = colors.foreground.withValues(alpha: hovered ? .1 : 0);
     final glyph = hovered ? colors.foreground : colors.mutedForeground;
     return Semantics(

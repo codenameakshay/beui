@@ -14,7 +14,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiCandlestickChart] (the source's
 /// `candlestickChart` namespace).
-const _candlestickMessages = <String, String>{
+const beuiCandlestickChartMessages = <String, String>{
   'label': 'Candlestick chart',
   'candle': 'Candle',
   'open': 'O',
@@ -140,7 +140,7 @@ class _BeuiCandlestickChartState extends State<BeuiCandlestickChart>
   BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
     context,
     'candlestickChart',
-    _candlestickMessages,
+    beuiCandlestickChartMessages,
     widget.labels,
   );
 

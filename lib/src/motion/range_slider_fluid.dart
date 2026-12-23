@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'range_slider_shared.dart';
 
 // Geometry, from source `range-slider-fluid.tsx`:
@@ -122,7 +123,12 @@ class BeuiFluidSlider extends StatefulWidget {
 }
 
 class _BeuiFluidSliderState extends State<BeuiFluidSlider>
-    with BeuiSliderStateMixin<BeuiFluidSlider> {
+    with BeuiInputModalityAware, BeuiSliderStateMixin<BeuiFluidSlider> {
+  @override
+  void onModalityChanged() {
+    if (mounted && _focus.hasFocus) setState(() {});
+  }
+
   final GlobalKey _liveTrack = GlobalKey();
   late final FocusNode _focus = FocusNode(debugLabel: 'beui_fluid_slider');
 
@@ -241,9 +247,9 @@ class _BeuiFluidSliderState extends State<BeuiFluidSlider>
         final invertedLayer = Stack(
           clipBehavior: Clip.none,
           children: [
-            Positioned.fill(child: ColoredBox(color: colors.foreground)),
+            Positioned.fill(child: ColoredBox(color: colors.primary)),
             Positioned.fill(
-              child: IgnorePointer(child: row(colors.background)),
+              child: IgnorePointer(child: row(colors.primaryForeground)),
             ),
           ],
         );
@@ -298,7 +304,7 @@ class _BeuiFluidSliderState extends State<BeuiFluidSlider>
             ),
             // ring-inset: an outset ring would be shaved by the track's own
             // overflow-hidden, which is why the source insets this one.
-            if (_focus.hasFocus)
+            if (_focus.hasFocus && focusFromKeyboard)
               beuiSliderFocusRing(
                 radius: _radius,
                 color: colors.foreground.withValues(alpha: 0.4),

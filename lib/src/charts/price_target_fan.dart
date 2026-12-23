@@ -18,7 +18,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiPriceTargetFan] (the source's `priceTargetFan`
 /// namespace).
-const _priceTargetMessages = <String, String>{
+const beuiPriceTargetFanMessages = <String, String>{
   'label': 'Price target · 12 months',
   'chart': '{label}: mean {mean}, now {current}',
   'target': '{key} target',
@@ -494,7 +494,7 @@ class _BeuiPriceTargetFanState extends State<BeuiPriceTargetFan>
   BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
     context,
     'priceTargetFan',
-    _priceTargetMessages,
+    beuiPriceTargetFanMessages,
     widget.labels,
   );
 

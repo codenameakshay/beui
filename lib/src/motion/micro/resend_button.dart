@@ -16,7 +16,9 @@ import '../_svg_path.dart';
 import '../text_morph.dart';
 import '_micro_button.dart';
 
-const _resendMessages = <String, String>{
+/// English strings for [BeuiResendButton]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider` under the `ResendButton` namespace.
+const beuiResendButtonMessages = <String, String>{
   'resend': 'Resend code',
   'cooldown': 'Resend in {time}',
   'sending': 'Sending',
@@ -171,7 +173,7 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
     final available = BeuiTranslator.of(
       context,
       'ResendButton',
-      _resendMessages,
+      beuiResendButtonMessages,
       widget.labels,
     )('available');
     setState(() {
@@ -230,7 +232,7 @@ class _BeuiResendButtonState extends State<BeuiResendButton>
     final t = BeuiTranslator.of(
       context,
       'ResendButton',
-      _resendMessages,
+      beuiResendButtonMessages,
       widget.labels,
     );
     final reduce = _reduce;

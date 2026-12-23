@@ -20,7 +20,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiReturnsCalendar] (the source's `returnsCalendar`
 /// namespace).
-const _returnsCalendarMessages = <String, String>{
+const beuiReturnsCalendarMessages = <String, String>{
   'year': 'Year',
   'monthCell': '{month} {year} {value}',
   'yearCell': '{year} {value} for the year',
@@ -377,7 +377,7 @@ class _BeuiReturnsCalendarState extends State<BeuiReturnsCalendar>
   BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
     context,
     'returnsCalendar',
-    _returnsCalendarMessages,
+    beuiReturnsCalendarMessages,
     widget.labels,
   );
 

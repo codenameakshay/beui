@@ -118,7 +118,7 @@ class _BeuiCrashGameState extends State<BeuiCrashGame> {
   Widget build(BuildContext context) {
     final label =
         widget.semanticLabel ??
-        BeuiTranslator.of(context, 'crash', crashMessages, widget.labels)(
+        BeuiTranslator.of(context, 'crash', beuiCrashMessages, widget.labels)(
           'region',
         );
     return BeuiCrashShell(

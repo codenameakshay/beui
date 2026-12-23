@@ -16,7 +16,7 @@ import '_shared.dart';
 
 /// English defaults for [BeuiDonutChart] and [BeuiDonutCenter] (the source's
 /// `donutChart` namespace).
-const _donutMessages = <String, String>{
+const beuiDonutChartMessages = <String, String>{
   'label': 'Donut chart',
   'total': 'Total',
 };
@@ -441,8 +441,12 @@ class _BeuiDonutChartState extends State<BeuiDonutChart> {
 
   /// The chart's translator: [BeuiDonutChart.labels], then
   /// [BeuiLocaleProvider], then English.
-  BeuiTranslator translate(BuildContext context) =>
-      BeuiTranslator.of(context, 'donutChart', _donutMessages, widget.labels);
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'donutChart',
+    beuiDonutChartMessages,
+    widget.labels,
+  );
 
   @override
   Widget build(BuildContext context) => _DonutScope(

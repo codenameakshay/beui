@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -14,10 +13,6 @@ import '_engine.dart';
 import '_focus_ring.dart';
 import '_input_modality.dart';
 
-// Source accent for ExpandingArrowButton (hardcoded `bg-lime-300` in React).
-const _lime300 = Color(0xFFBEF264);
-const _neutral950 = Color(0xFF0A0A0A);
-
 // Dotted-chevron trail opacities (source `ARROW_OPACITY`).
 const _arrowOpacity = <double>[1, 0.78, 0.54, 0.32, 0.16];
 
@@ -28,9 +23,9 @@ const _arrowOpacity = <double>[1, 0.78, 0.54, 0.32, 0.16];
 /// An accent tile that expands into a dotted-arrow trail on hover or focus —
 /// the Flutter port of beUI's `ExpandingArrowButton`.
 ///
-/// Idle: a 52×full-height lime tile with a single dotted chevron sits on the
-/// left of a dark pill; the label sits to its right. On hover (mouse) or
-/// keyboard focus the tile springs to nearly full width (`SPRING_LAYOUT`),
+/// Idle: a 52px round tile with a single dotted chevron sits on the left of a
+/// pill; the label sits to its right. On hover (mouse) or focus the tile
+/// springs to nearly full width (`SPRING_LAYOUT`),
 /// the single chevron fades out, and a trail of five chevrons fade/slide in
 /// staggered left-to-right. Press scales to 0.97 (`SPRING_PRESS`). Reduced
 /// motion snaps the layout and drops movement (opacity still transitions).
@@ -52,13 +47,15 @@ class BeuiExpandingArrowButton extends StatefulWidget {
   /// Tap callback. Null disables the button.
   final VoidCallback? onPressed;
 
-  /// Accent tile colour. Defaults to source lime-300.
+  /// Accent tile colour. Defaults to theme [BeuiColors.primaryForeground].
   final Color? accentColor;
 
-  /// Pill background. Defaults to source neutral-950.
+  /// Pill background. Defaults to theme [BeuiColors.primary]. The chevrons take
+  /// this colour too.
   final Color? backgroundColor;
 
-  /// Style applied to the label. Defaults to white 18px medium.
+  /// Style merged onto the label. Defaults to 18px medium in
+  /// [BeuiColors.primaryForeground].
   final TextStyle? labelStyle;
 
   /// Optional external focus node.
@@ -78,121 +75,148 @@ class _BeuiExpandingArrowButtonState extends State<BeuiExpandingArrowButton> {
   bool get _active => _enabled && (_hovered || _focused);
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
+
+  void _setPressed(bool value) {
+    if (mounted && _pressed != value) setState(() => _pressed = value);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final accent = widget.accentColor ?? _lime300;
-    final bg = widget.backgroundColor ?? _neutral950;
-    final layoutMotion = motionFor(context, beuiSpringLayout, isMovement: true);
-    final pressMotion = motionFor(context, beuiSpringPress, isMovement: true);
+    final accent = widget.accentColor ?? colors.primaryForeground;
+    final bg = widget.backgroundColor ?? colors.primary;
+    final pill = BorderRadius.circular(32);
 
-    // Scale: press 0.97; NoMotion freezes at source so under reduce we paint
-    // scale 1.0 directly rather than driving a builder with NoMotion.
-    final scaleTarget = !_enabled || reduce
-        ? 1.0
-        : _pressed
-        ? 0.97
-        : 1.0;
+    final label = Padding(
+      padding: const EdgeInsets.only(left: 76, right: 20),
+      child: _LabelFade(
+        active: _active,
+        reduce: reduce,
+        style: DefaultTextStyle.of(context).style
+            .merge(
+              TextStyle(
+                fontSize: 18,
+                height: 28 / 18,
+                fontWeight: FontWeight.w500,
+                letterSpacing: -0.36,
+                color: colors.primaryForeground,
+              ),
+            )
+            .merge(widget.labelStyle),
+        child: widget.child,
+      ),
+    );
 
-    Widget button = FocusableActionDetector(
-      focusNode: widget.focusNode,
-      enabled: _enabled,
-      onShowFocusHighlight: (v) => setState(() => _focused = v),
-      onShowHoverHighlight: (v) {
-        // Hover-only — FocusableActionDetector already gates to mouse hosts.
-        setState(() => _hovered = v);
-      },
-      actions: <Type, Action<Intent>>{
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            widget.onPressed?.call();
-            return null;
-          },
-        ),
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
-        onTapUp: _enabled
-            ? (_) {
-                setState(() => _pressed = false);
-                widget.onPressed?.call();
-              }
-            : null,
-        onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 150),
-          opacity: _enabled ? 1 : 0.5,
-          child: SizedBox(
-            height: 64, // h-16
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 288), // min-w-72
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(6), // p-1.5
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final maxW = constraints.maxWidth;
-                      // Idle 52px; active almost full width minus 12px inset
-                      // (source: `calc(100% - 12px)` with left-1.5).
-                      final targetW = _active
-                          ? math.max(52.0, maxW - 12)
-                          : 52.0;
-
-                      Widget shell = Stack(
-                        alignment: Alignment.centerLeft,
-                        children: [
-                          // Expanding accent tile.
-                          if (reduce)
-                            _AccentTile(
-                              width: targetW,
-                              active: _active,
-                              reduce: true,
-                              accent: accent,
-                            )
-                          else
-                            SingleMotionBuilder(
-                              motion: layoutMotion,
-                              value: targetW,
-                              builder: (context, width, child) => _AccentTile(
-                                width: width,
-                                active: _active,
-                                reduce: false,
-                                accent: accent,
-                              ),
-                            ),
-                          // Label — fades/slides out when active.
-                          Padding(
-                            padding: const EdgeInsets.only(left: 76, right: 20),
-                            child: _LabelFade(
-                              active: _active,
-                              reduce: reduce,
-                              style:
-                                  widget.labelStyle ??
-                                  const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w500,
-                                    letterSpacing: -0.36,
-                                    color: Colors.white,
-                                  ),
-                              child: widget.child,
-                            ),
+    // The label sizes the button; the tile lies over it, from 52px to all of
+    // the space inside the padding.
+    final face = ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 288, minHeight: 64),
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: bg, borderRadius: pill),
+        child: Padding(
+          padding: const EdgeInsets.all(6), // p-1.5
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              label,
+              Positioned.fill(
+                child: LayoutBuilder(
+                  builder: (context, box) => Align(
+                    alignment: Alignment.centerLeft,
+                    child: SingleMotionBuilder(
+                      value: _active ? 1 : 0,
+                      motion: beuiSpringLayout,
+                      active: !reduce,
+                      builder: (context, value, _) {
+                        final p = reduce ? (_active ? 1.0 : 0.0) : value;
+                        final rest = math.min(52.0, box.maxWidth);
+                        return _AccentTile(
+                          width: (rest + (box.maxWidth - rest) * p).clamp(
+                            0.0,
+                            box.maxWidth,
                           ),
-                        ],
-                      );
+                          active: _active,
+                          reduce: reduce,
+                          accent: accent,
+                          chevron: bg,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
 
-                      if (reduce) return shell;
-                      return SingleMotionBuilder(
-                        motion: pressMotion,
-                        value: scaleTarget,
-                        builder: (context, scale, child) =>
-                            Transform.scale(scale: scale, child: child),
-                        child: shell,
-                      );
-                    },
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: _enabled,
+      onTap: widget.onPressed,
+      child: FocusableActionDetector(
+        focusNode: widget.focusNode,
+        enabled: _enabled,
+        mouseCursor: _enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onFocusChange: (v) => setState(() => _focused = v),
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed?.call();
+              return null;
+            },
+          ),
+        },
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: Listener(
+            onPointerDown: (_) => _setPressed(true),
+            onPointerUp: (_) => _setPressed(false),
+            onPointerCancel: (_) => _setPressed(false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: widget.onPressed,
+              child: SingleMotionBuilder(
+                motion: beuiSpringPress,
+                value: _pressed && _enabled && !reduce ? 0.97 : 1,
+                builder: (context, scale, child) =>
+                    Transform.scale(scale: scale, child: child),
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 150),
+                  opacity: _enabled ? 1 : 0.5,
+                  child: BeuiFocusRing(
+                    focused: _focused && BeuiInputModality.keyboard.value,
+                    borderRadius: pill,
+                    offset: 2,
+                    color: colors.primary,
+                    child: face,
                   ),
                 ),
               ),
@@ -201,8 +225,6 @@ class _BeuiExpandingArrowButtonState extends State<BeuiExpandingArrowButton> {
         ),
       ),
     );
-
-    return Semantics(button: true, enabled: _enabled, child: button);
   }
 }
 
@@ -212,67 +234,72 @@ class _AccentTile extends StatelessWidget {
     required this.active,
     required this.reduce,
     required this.accent,
+    required this.chevron,
   });
 
   final double width;
   final bool active;
   final bool reduce;
   final Color accent;
+  final Color chevron;
+
+  // Five 20px chevrons and the side padding. The trail needs this much width.
+  static const double _trailWidth = 124;
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      height: double.infinity,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: accent,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(
-            children: [
-              // Idle single chevron.
-              Positioned.fill(
-                child: AnimatedOpacity(
-                  duration: Duration(milliseconds: reduce ? 0 : 100),
-                  curve: beuiEaseOut,
-                  opacity: active ? 0 : 1,
-                  child: const Center(
-                    child: _DottedChevron(
-                      color: _neutral950,
-                      size: Size(20, 28),
-                    ),
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: double.infinity,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(26),
+      child: ColoredBox(
+        color: accent,
+        child: Stack(
+          children: [
+            // The one chevron at rest.
+            Positioned.fill(
+              child: AnimatedOpacity(
+                duration: Duration(milliseconds: reduce ? 0 : 100),
+                curve: beuiEaseOut,
+                opacity: active ? 0 : 1,
+                child: Center(
+                  child: _DottedChevron(
+                    color: chevron,
+                    size: const Size(20, 28),
                   ),
                 ),
               ),
-              // Active trail — only laid out once the tile is wide enough so
-              // five 20px chevrons fit (avoids Row overflow mid-spring).
-              if (active && width >= 140)
-                Positioned.fill(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        for (var i = 0; i < _arrowOpacity.length; i++)
-                          _TrailChevron(
-                            index: i,
-                            active: active,
-                            reduce: reduce,
-                            opacity: _arrowOpacity[i],
-                          ),
-                      ],
-                    ),
-                  ),
+            ),
+            // The trail. While the tile is still narrow it keeps the width it
+            // needs, and the tile's edge cuts it.
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: math.max(width, _trailWidth),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12), // px-3
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    for (var i = 0; i < _arrowOpacity.length; i++)
+                      _TrailChevron(
+                        index: i,
+                        active: active,
+                        reduce: reduce,
+                        color: chevron.withValues(
+                          alpha: chevron.a * _arrowOpacity[i],
+                        ),
+                      ),
+                  ],
                 ),
-            ],
-          ),
+              ),
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _TrailChevron extends StatelessWidget {
@@ -280,20 +307,19 @@ class _TrailChevron extends StatelessWidget {
     required this.index,
     required this.active,
     required this.reduce,
-    required this.opacity,
+    required this.color,
   });
 
   final int index;
   final bool active;
   final bool reduce;
-  final double opacity;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     final delay = active && !reduce
         ? Duration(milliseconds: 40 + index * 25)
         : Duration.zero;
-    final color = _neutral950.withValues(alpha: opacity);
 
     return _DelayedReveal(
       delay: delay,
@@ -333,7 +359,7 @@ class _DelayedRevealState extends State<_DelayedReveal>
   @override
   void initState() {
     super.initState();
-    _sync(immediate: true);
+    _sync();
   }
 
   @override
@@ -344,14 +370,14 @@ class _DelayedRevealState extends State<_DelayedReveal>
     }
   }
 
-  void _sync({bool immediate = false}) {
+  void _sync() {
     _timer?.cancel();
     if (widget.reduce) {
       _c.value = widget.active ? 1 : 0;
       return;
     }
     if (widget.active) {
-      if (immediate || widget.delay == Duration.zero) {
+      if (widget.delay == Duration.zero) {
         _c.forward(from: 0);
       } else {
         _c.value = 0;
@@ -404,19 +430,24 @@ class _LabelFade extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedOpacity(
-      duration: Duration(milliseconds: reduce ? 0 : 120),
-      curve: beuiEaseOut,
-      opacity: active ? 0 : 1,
-      child: AnimatedSlide(
-        duration: Duration(milliseconds: reduce ? 0 : 120),
-        curve: beuiEaseOut,
-        offset: active && !reduce ? const Offset(0.04, 0) : Offset.zero,
-        child: DefaultTextStyle(style: style, child: child),
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: active ? 1 : 0),
+    duration: Duration(milliseconds: reduce ? 0 : 120),
+    curve: beuiEaseOut,
+    builder: (context, p, child) => Opacity(
+      opacity: 1 - p,
+      child: Transform.translate(
+        offset: Offset(reduce ? 0 : 6 * p, 0),
+        child: child,
       ),
-    );
-  }
+    ),
+    child: DefaultTextStyle(
+      style: style,
+      softWrap: false,
+      overflow: TextOverflow.visible,
+      child: child,
+    ),
+  );
 }
 
 /// Source `DottedChevron` — five dots forming a chevron in a 20×28 viewBox.
@@ -699,8 +730,14 @@ class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
               child: BeuiFocusRing(
                 focused: focusVisible,
                 borderRadius: BorderRadius.circular(32),
+                offset: 2,
+                color: colors.primary,
                 child: SizedBox(
-                  height: 64,
+                  // `h-16`, taller where large text needs it.
+                  height: math.max(
+                    64,
+                    MediaQuery.textScalerOf(context).scale(16) * 1.5 + 16,
+                  ),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minWidth: 288),
                     child: DecoratedBox(
@@ -1069,8 +1106,6 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
   bool _pressed = false;
   bool _focused = false;
   Timer? _resetTimer;
-  final GlobalKey _trackKey = GlobalKey();
-  final GlobalKey _thumbKey = GlobalKey();
 
   @override
   void initState() {
@@ -1091,16 +1126,6 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
     if (_focused && mounted) setState(() {});
   }
 
-  void _measure() {
-    final track = _trackKey.currentContext?.size;
-    final thumb = _thumbKey.currentContext?.size;
-    if (track == null || thumb == null) return;
-    final next = math.max(track.width - thumb.width - 8, 0.0);
-    if ((next - _maxDistance).abs() > 0.5) {
-      setState(() => _maxDistance = next);
-    }
-  }
-
   void _complete() {
     if (_completedFired || _maxDistance == 0) return;
     _completedFired = true;
@@ -1110,6 +1135,7 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
       _dragging = false;
     });
     widget.onComplete?.call();
+    if (!mounted) return;
     _resetTimer?.cancel();
     _resetTimer = Timer(widget.resetDelay, _reset);
   }
@@ -1134,239 +1160,242 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
     }
   }
 
+  void _setPressed(bool value) {
+    if (mounted && _pressed != value) setState(() => _pressed = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final thumbColor =
-        widget.thumbColor ?? (_completed ? colors.background : colors.primary);
-    final thumbFg = _completed ? colors.foreground : colors.primaryForeground;
-    final fill = widget.fillColor ?? colors.primary;
-    final track = widget.trackColor ?? colors.muted;
     final t = BeuiTranslator.of(
       context,
       'slideActionButton',
       beuiSlideActionButtonMessages,
       widget.labels,
     );
-    final childName = widget.child is Text ? (widget.child as Text).data : null;
-    final completeText = widget.completeLabel is Text
-        ? (widget.completeLabel as Text).data ?? ''
-        : t('complete');
-    final focusVisible = _focused && BeuiInputModality.keyboard.value;
-    final layoutMotion = motionFor(context, beuiSpringLayout, isMovement: true);
-    final pressMotion = motionFor(context, beuiSpringPress, isMovement: true);
-    final safeMax = math.max(_maxDistance, 1.0);
-    final progress = (_x / safeMax).clamp(0.0, 1.0);
-    // Label fades across 0 → 0.35 → 0.65 of travel (source useTransform).
-    // Source useTransform(x, [0, .35, .65], [1, .75, 0]).
-    final labelOpacityClamped = progress <= 0.35
-        ? ui.lerpDouble(1.0, 0.75, progress / 0.35)!
-        : progress >= 0.65
-        ? 0.0
-        : ui.lerpDouble(0.75, 0.0, (progress - 0.35) / 0.30)!;
+    final child = widget.child;
+    final done = widget.completeLabel;
+    final doneText = done is Text ? done.data ?? '' : t('complete');
+    TextStyle text(Color color) => TextStyle(
+      fontSize: 14,
+      height: 20 / 14,
+      fontWeight: FontWeight.w500,
+      color: color,
+    );
 
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-
-    final xTarget = _x;
-    final scaleTarget = reduce || _completed
-        ? 1.0
-        : _pressed
-        ? 0.94
-        : 1.0;
-
-    Widget thumb = SizedBox(
-      key: _thumbKey,
-      width: 56,
-      height: 56,
+    return SizedBox(
+      width: 288, // w-72
+      height: 64, // h-16
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: thumbColor,
-          borderRadius: BorderRadius.circular(18),
+          color: widget.trackColor ?? colors.muted,
+          borderRadius: BorderRadius.circular(22),
+          // `ring-1 ring-primary/10`: a 1px ring just outside the track.
           boxShadow: [
             BoxShadow(
-              // Tailwind shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05). CSS blur is a
-              // 2 sigma box-shadow radius, so sigma 1 maps to 0.866 here.
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 0.866,
-              offset: const Offset(0, 1),
+              color: colors.primary.withValues(alpha: 0.1),
+              spreadRadius: 1,
             ),
           ],
         ),
-        child: IconTheme(
-          data: IconThemeData(color: thumbFg, size: 20),
-          child: Center(
-            child: CustomPaint(
-              size: const Size(20, 20),
-              painter: _SlideIconPainter(progress: progress, color: thumbFg),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    // Press scale on thumb.
-    if (!reduce) {
-      thumb = SingleMotionBuilder(
-        motion: pressMotion,
-        value: scaleTarget,
-        builder: (context, scale, child) =>
-            Transform.scale(scale: scale, child: child),
-        child: thumb,
-      );
-    }
-
-    Widget positionedThumb;
-    if (_dragging || reduce) {
-      positionedThumb = Transform.translate(
-        offset: Offset(xTarget, 0),
-        child: thumb,
-      );
-    } else {
-      positionedThumb = SingleMotionBuilder(
-        motion: layoutMotion,
-        value: xTarget,
-        builder: (context, x, child) =>
-            Transform.translate(offset: Offset(x, 0), child: child),
-        child: thumb,
-      );
-    }
-
-    return Semantics(
-      button: true,
-      label: childName ?? t('thumbLabel'),
-      child: SizedBox(
-        key: _trackKey,
-        height: 64,
-        width: 288,
-        child: DecoratedBox(
-          // Source track is `bg-primary/10 rounded-[22px]` with no ring.
-          decoration: BoxDecoration(
-            color: track,
-            borderRadius: BorderRadius.circular(22),
-            // ring-1 ring-primary/10: a 1px ring just outside the track.
-            boxShadow: [
-              BoxShadow(
-                color: colors.primary.withValues(alpha: 0.1),
-                spreadRadius: 1,
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: Stack(
-              children: [
-                // Fill.
-                Positioned.fill(
-                  child: Transform(
-                    alignment: Alignment.centerLeft,
-                    transform: Matrix4.diagonal3Values(progress, 1, 1),
-                    child: ColoredBox(color: fill),
-                  ),
-                ),
-                // Idle label.
-                Positioned.fill(
-                  child: Opacity(
-                    opacity: _completed ? 0 : labelOpacityClamped,
-                    // Aria-hidden in the source: the thumb carries the name.
-                    child: ExcludeSemantics(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 40),
-                          child: DefaultTextStyle(
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: colors.foreground,
-                            ),
-                            child: widget.child,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            _maxDistance = math.max(0, box.maxWidth - 56 - 8);
+            // One position drives the thumb, the fill, the label and the icon,
+            // so all four travel back together when the thumb is let go.
+            return SingleMotionBuilder(
+              motion: beuiSpringLayout,
+              value: _x,
+              active: !_dragging && !reduce,
+              builder: (context, moving, _) {
+                final x = _dragging || reduce ? _x : moving;
+                final progress = _maxDistance == 0 ? 0.0 : x / _maxDistance;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: Transform.scale(
+                          alignment: Alignment.centerLeft,
+                          scaleX: progress.clamp(0.0, 1.0),
+                          child: ColoredBox(
+                            color: widget.fillColor ?? colors.primary,
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                // Complete label.
-                Positioned.fill(
-                  child: AnimatedOpacity(
-                    duration: Duration(milliseconds: reduce ? 0 : 150),
-                    curve: beuiEaseOut,
-                    opacity: _completed ? 1 : 0,
-                    child: Center(
-                      child: DefaultTextStyle(
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: colors.primaryForeground,
+                    Positioned.fill(
+                      // `aria-hidden` in the source: the thumb has the name.
+                      child: ExcludeSemantics(
+                        child: Opacity(
+                          opacity: _labelOpacity(progress),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 40),
+                            child: Center(
+                              child: DefaultTextStyle.merge(
+                                style: text(colors.foreground),
+                                child: child,
+                              ),
+                            ),
+                          ),
                         ),
-                        child: widget.completeLabel ?? Text(t('complete')),
                       ),
                     ),
-                  ),
-                ),
-                // Thumb.
-                // Status speech for the completed label. A live region around
-                // an empty box never speaks, so the announcer carries it.
-                BeuiAnnouncer(_completed ? completeText : ''),
-                Positioned(
-                  left: 4,
-                  top: 4,
-                  child: GestureDetector(
-                    key: const ValueKey('beui-slide-action-thumb'),
-                    onPanStart: _completed
-                        ? null
-                        : (_) => setState(() {
-                            _dragging = true;
-                            _pressed = true;
-                          }),
-                    onPanUpdate: _completed
-                        ? null
-                        : (d) => setState(() {
-                            _x = (_x + d.delta.dx).clamp(0.0, _maxDistance);
-                          }),
-                    onPanEnd: _completed
-                        ? null
-                        : (_) {
-                            setState(() => _pressed = false);
-                            _onDragEnd();
-                          },
-                    onPanCancel: _completed
-                        ? null
-                        : () {
-                            setState(() {
-                              _pressed = false;
-                              _dragging = false;
-                              _x = 0;
-                            });
-                          },
-                    child: FocusableActionDetector(
-                      enabled: !_completed,
-                      onShowFocusHighlight: (value) {
-                        if (mounted) setState(() => _focused = value);
-                      },
-                      actions: <Type, Action<Intent>>{
-                        ActivateIntent: CallbackAction<ActivateIntent>(
-                          onInvoke: (_) {
-                            _complete();
-                            return null;
-                          },
+                    Positioned.fill(
+                      child: ExcludeSemantics(
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            duration: Duration(milliseconds: reduce ? 0 : 150),
+                            curve: beuiEaseOut,
+                            opacity: _completed ? 1 : 0,
+                            child: Center(
+                              child: _completed
+                                  ? DefaultTextStyle.merge(
+                                      style: text(colors.primaryForeground),
+                                      child: done ?? Text(doneText),
+                                    )
+                                  : null,
+                            ),
+                          ),
                         ),
-                      },
-                      child: BeuiFocusRing(
-                        focused: focusVisible,
-                        borderRadius: BorderRadius.circular(18),
-                        child: positionedThumb,
                       ),
                     ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      child: BeuiAnnouncer(_completed ? doneText : ''),
+                    ),
+                    Positioned(
+                      left: 4 + x,
+                      top: 4,
+                      child: _thumb(
+                        colors,
+                        reduce,
+                        progress.clamp(0.0, 1.0),
+                        child is Text && child.data != null
+                            ? child.data!
+                            : t('thumbLabel'),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
         ),
       ),
     );
   }
+
+  /// `useTransform(x, [0, 35%, 65%], [1, 0.75, 0])`.
+  static double _labelOpacity(double progress) => progress <= 0
+      ? 1
+      : progress < 0.35
+      ? 1 - 0.25 * progress / 0.35
+      : progress < 0.65
+      ? 0.75 * (0.65 - progress) / 0.3
+      : 0;
+
+  Widget _thumb(
+    BeuiColors colors,
+    bool reduce,
+    double progress,
+    String label,
+  ) => Semantics(
+    container: true,
+    button: true,
+    enabled: !_completed,
+    label: label,
+    onTap: _completed ? null : _complete,
+    excludeSemantics: true,
+    child: FocusableActionDetector(
+      mouseCursor: _completed
+          ? SystemMouseCursors.basic
+          : _dragging
+          ? SystemMouseCursors.grabbing
+          : SystemMouseCursors.grab,
+      onFocusChange: (value) => setState(() => _focused = value),
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            _complete();
+            return null;
+          },
+        ),
+      },
+      child: Listener(
+        onPointerDown: (_) => _setPressed(true),
+        onPointerUp: (_) => _setPressed(false),
+        onPointerCancel: (_) => _setPressed(false),
+        child: GestureDetector(
+          key: const ValueKey('beui-slide-action-thumb'),
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: _completed
+              ? null
+              : (_) => setState(() => _dragging = true),
+          onHorizontalDragUpdate: _completed
+              ? null
+              : (drag) => setState(
+                  () => _x = (_x + drag.delta.dx).clamp(0.0, _maxDistance),
+                ),
+          onHorizontalDragEnd: _completed ? null : (_) => _onDragEnd(),
+          onHorizontalDragCancel: _completed
+              ? null
+              : () => setState(() {
+                  _dragging = false;
+                  _x = 0;
+                }),
+          child: SingleMotionBuilder(
+            motion: beuiSpringPress,
+            value: _pressed && !_completed && !reduce ? 0.94 : 1,
+            builder: (context, scale, child) =>
+                Transform.scale(scale: scale, child: child),
+            child: BeuiFocusRing(
+              focused: _focused && BeuiInputModality.keyboard.value,
+              borderRadius: BorderRadius.circular(18),
+              // Over the fill the ring needs the other color to be seen.
+              color: progress > 0.5 ? colors.primaryForeground : colors.primary,
+              offset: 1,
+              child: Container(
+                width: 56, // size-14
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color:
+                      widget.thumbColor ??
+                      (_completed ? colors.background : colors.primary),
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: const [
+                    // shadow-sm
+                    BoxShadow(
+                      color: Color(0x0D000000),
+                      blurRadius: 0.866,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: CustomPaint(
+                  size: const Size(20, 20),
+                  painter: _SlideIconPainter(
+                    progress: progress,
+                    color: _completed
+                        ? colors.foreground
+                        : colors.primaryForeground,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Morphs arrow → checkmark as [progress] goes 0→1.
