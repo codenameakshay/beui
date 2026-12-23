@@ -340,10 +340,9 @@ class _BeuiExpandableActionBarState extends State<BeuiExpandableActionBar> {
                             height: r.height,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                // bg-muted/80
-                                color: colors.muted.withValues(
-                                  alpha: colors.muted.a * 0.8,
-                                ),
+                                // Source `bg-muted/80`. Here card and muted are one colour, so
+                                // that pill would not show on the bar.
+                                color: colors.primary.withValues(alpha: 0.07),
                                 borderRadius: BorderRadius.circular(999),
                               ),
                             ),

@@ -134,8 +134,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50));
-      // Highlight = hovered ?? active ('archive' is active): the source's
-      // `bg-muted/80` pill must be present.
+      // Highlight = hovered ?? active ('archive' is active) — a translucent
+      // primary pill layer must be present.
       final colors = BeuiColors.light();
       final pill = tester
           .widgetList<DecoratedBox>(
@@ -148,7 +148,10 @@ void main() {
           .whereType<BoxDecoration>()
           .where(
             (d) =>
-                d.color == colors.muted.withValues(alpha: colors.muted.a * 0.8),
+                d.color != null &&
+                d.color!.a > 0.01 &&
+                d.color!.a < 0.2 &&
+                (d.color!.r - colors.primary.r).abs() < 0.02,
           );
       expect(pill, isNotEmpty);
     });

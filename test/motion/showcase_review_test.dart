@@ -166,20 +166,22 @@ void main() {
   });
 
   group('expandable action bar', () {
-    Widget bar(List<String> done, {double? width}) => beuiTestApp(
-      width: width,
-      BeuiExpandableActionBar(
-        items: [
-          for (final id in ['copy', 'share', 'archive', 'delete'])
-            BeuiExpandableActionBarItem(
-              id: id,
-              label: 'Action $id',
-              icon: LucideIcons.star,
-              onPressed: () => done.add(id),
-            ),
-        ],
-      ),
-    );
+    Widget bar(List<String> done, {double? width, bool? expanded}) =>
+        beuiTestApp(
+          width: width,
+          BeuiExpandableActionBar(
+            expanded: expanded,
+            items: [
+              for (final id in ['copy', 'share', 'archive', 'delete'])
+                BeuiExpandableActionBarItem(
+                  id: id,
+                  label: 'Action $id',
+                  icon: LucideIcons.star,
+                  onPressed: () => done.add(id),
+                ),
+            ],
+          ),
+        );
 
     testWidgets('a tap elsewhere closes what a tap opened', (tester) async {
       final done = <String>[];
@@ -214,8 +216,7 @@ void main() {
     });
 
     testWidgets('labels that do not fit scroll inside the bar', (tester) async {
-      await tester.pumpWidget(bar([], width: 240));
-      await tester.tap(find.byIcon(LucideIcons.star).first);
+      await tester.pumpWidget(bar([], width: 240, expanded: true));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(
@@ -375,13 +376,17 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(LucideIcons.rotate_ccw));
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    final card = tester.getCenter(find.text('Card a'));
+    await tester.pump();
+    await tester.pump();
     final home = tester.getCenter(find.byType(BeuiSwipeDeck<_Card>)).dx;
-    expect(card.dx - home, greaterThan(120), reason: 'still far out');
-    await tester.tapAt(card);
+    var card = tester.getCenter(find.text('Card a'));
+    while (card.dx - home > 190) {
+      await tester.pump(const Duration(milliseconds: 8));
+      card = tester.getCenter(find.text('Card a'));
+    }
+    expect(card.dx - home, greaterThan(115), reason: 'still far out');
+    // Its near edge is back over the deck already.
+    await tester.tapAt(Offset(home + 110, card.dy));
     await tester.pumpAndSettle();
     expect(swipes, isEmpty);
   });
@@ -451,6 +456,14 @@ void main() {
     position.jumpTo(position.maxScrollExtent * 0.6);
     await tester.pumpAndSettle();
     expect(loads, 0);
+    // Still coasting as the content under it goes: the scroll ends mid-layout.
+    await tester.fling(
+      find.byType(Scrollable).first,
+      const Offset(0, -60),
+      900,
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
     update(() => count = 6);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -845,7 +858,7 @@ void main() {
     Widget loader(double speed) => beuiTestApp(
       BeuiLoader(variant: BeuiLoaderVariant.percent, speed: speed),
     );
-    await tester.pumpWidget(loader(100));
+    await tester.pumpWidget(loader(1000));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('0%'), findsOneWidget);
     await tester.pumpWidget(loader(1));

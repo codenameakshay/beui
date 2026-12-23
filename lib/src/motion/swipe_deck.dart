@@ -576,6 +576,9 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   final Stopwatch _clock = Stopwatch()..start();
   int _lastMicros = 0;
   double _dragVelocity = 0;
+  // Whether the finger has gone anywhere. A tap reports a drag too when nothing
+  // else wants it, and must not swipe a card that is still on its way back.
+  bool _moved = false;
   Timer? _hold;
   int _exitToken = 0;
 
@@ -735,6 +738,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     _skew.value = _skew.value;
     _lastMicros = _clock.elapsedMicroseconds;
     _dragVelocity = 0;
+    _moved = false;
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
@@ -742,6 +746,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     final seconds = math.max((now - _lastMicros) / 1e6, 1 / 120);
     _lastMicros = now;
     final delta = details.primaryDelta ?? 0;
+    if (delta != 0) _moved = true;
     _dragVelocity = delta / seconds;
     _x.value = _x.value + delta;
     // Once a sideways drag is under way the card follows the finger freely.
@@ -752,7 +757,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   }
 
   void _onDragEnd(DragEndDetails details) =>
-      _release(details.primaryVelocity ?? 0);
+      _moved ? _release(details.primaryVelocity ?? 0) : _goHome(0);
 
   void _release(double velocity) {
     final dx = _x.value;

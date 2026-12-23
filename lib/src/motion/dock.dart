@@ -299,9 +299,9 @@ class _BeuiDockState extends State<BeuiDock> {
             child: IgnorePointer(
               child: _DockPill(
                 rect: _pillRect!,
-                color: colors.muted.withValues(
-                  alpha: colors.muted.a * 0.6,
-                ), // bg-muted/60
+                // Source `bg-muted/60`. Here card and muted are one colour, so that
+                // pill would not show on the bar.
+                color: colors.primary.withValues(alpha: 0.05),
                 reduce: reduce,
               ),
             ),
