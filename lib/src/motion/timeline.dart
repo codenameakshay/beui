@@ -191,7 +191,7 @@ class _BeuiTimelineState extends State<BeuiTimeline>
   int? _glideTarget;
   bool _dragging = false;
   bool _dragMoved = false;
-  double _dragStartX = 0;
+  double _dragDistance = 0;
   double _dragStartPosition = 0;
   double _step = 1;
   bool _reduce = false;
@@ -318,15 +318,17 @@ class _BeuiTimelineState extends State<BeuiTimeline>
     _stopGlide();
     setState(() => _dragging = true);
     _dragMoved = false;
-    _dragStartX = details.globalPosition.dx;
+    _dragDistance = 0;
     _dragStartPosition = _track.value;
   }
 
   void _dragUpdate(DragUpdateDetails details) {
     if (!_dragging || widget.events.isEmpty) return;
     _dragMoved = true;
-    final raw =
-        _dragStartPosition - (details.globalPosition.dx - _dragStartX) / _step;
+    // Summed, not read from the pointer: a screen reader's scroll action has
+    // a distance and no pointer.
+    _dragDistance += details.delta.dx;
+    final raw = _dragStartPosition - _dragDistance / _step;
     _scrub(
       raw < 0
           ? raw * _rubberBand
@@ -431,7 +433,7 @@ class _BeuiTimelineState extends State<BeuiTimeline>
           hint: t('hint'),
           child: SizedBox(
             height: widget.height,
-            width: double.infinity,
+            width: width,
             child: ClipRect(
               child: Listener(
                 onPointerDown: _pointerDown,
