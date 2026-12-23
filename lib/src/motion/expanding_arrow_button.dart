@@ -2,11 +2,17 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_input_modality.dart';
 
 // Source accent for ExpandingArrowButton (hardcoded `bg-lime-300` in React).
 const _lime300 = Color(0xFFBEF264);
@@ -457,6 +463,16 @@ class _DottedChevronPainter extends CustomPainter {
 // Hold action button
 // ---------------------------------------------------------------------------
 
+/// English strings for [BeuiHoldActionButton]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `holdActionButton`, the same keys as the source's
+/// `holdActionButtonMessages`.
+const Map<String, String> beuiHoldActionButtonMessages = {
+  'holding': 'Keep holding',
+  'complete': 'Done',
+};
+
 /// Fill direction for [BeuiHoldActionButton].
 enum BeuiHoldActionDirection {
   /// Liquid fill rises from the bottom (source `vertical`).
@@ -469,40 +485,42 @@ enum BeuiHoldActionDirection {
 /// Hold-to-confirm CTA with a liquid fill — port of `HoldActionButton`.
 ///
 /// Press and hold for [holdDuration]; the fill animates linearly and fires
-/// [onHoldComplete] when it finishes. Release early to cancel. Reduced motion
-/// cross-fades the fill instead of translating it.
+/// [onHoldComplete] when it finishes. Releasing early, moving off the button,
+/// or losing focus cancels. Space and Enter hold it from the keyboard. Reduced
+/// motion fades the fill instead of translating it.
 class BeuiHoldActionButton extends StatefulWidget {
   /// Creates a hold-action button.
   const BeuiHoldActionButton({
     required this.child,
     this.direction = BeuiHoldActionDirection.vertical,
-    this.holdingLabel = const Text('Keep holding'),
-    this.completeLabel = const Text('Done'),
+    this.holdingLabel,
+    this.completeLabel,
     this.holdDuration = const Duration(milliseconds: 1600),
     this.onHoldComplete,
     this.fillColor,
     this.backgroundColor,
     this.foregroundColor,
     this.enabled = true,
+    this.labels,
     super.key,
   });
 
-  /// Idle label.
+  /// Idle label. Its text is also the accessible name.
   final Widget child;
 
   /// Fill direction.
   final BeuiHoldActionDirection direction;
 
-  /// Label while holding.
-  final Widget holdingLabel;
+  /// Label while holding. Null uses the `holding` string.
+  final Widget? holdingLabel;
 
-  /// Label after a successful hold.
-  final Widget completeLabel;
+  /// Label after a successful hold. Null uses the `complete` string.
+  final Widget? completeLabel;
 
   /// Time the user must hold to complete.
   final Duration holdDuration;
 
-  /// Called once when the hold reaches completion.
+  /// Called once when the hold reaches completion while still held.
   final VoidCallback? onHoldComplete;
 
   /// Liquid fill colour. Defaults to sky-400.
@@ -514,8 +532,12 @@ class BeuiHoldActionButton extends StatefulWidget {
   /// Label colour. Defaults to theme [BeuiColors.primaryForeground].
   final Color? foregroundColor;
 
-  /// Whether the button accepts input.
+  /// Whether the button accepts input. False dims it to 50%.
   final bool enabled;
+
+  /// Overrides for the built-in strings, keyed as [beuiHoldActionButtonMessages].
+  /// These win over the nearest `BeuiLocaleProvider`.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiHoldActionButton> createState() => _BeuiHoldActionButtonState();
@@ -523,15 +545,22 @@ class BeuiHoldActionButton extends StatefulWidget {
 
 class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _fill = AnimationController(
-    vsync: this,
-    duration: widget.holdDuration,
-  )..addStatusListener(_onStatus);
+  late final AnimationController _fill;
+  final FocusNode _focusNode = FocusNode(debugLabel: 'BeuiHoldActionButton');
 
   bool _holding = false;
   bool _completed = false;
   bool _completedFired = false;
-  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fill = AnimationController(vsync: this, duration: widget.holdDuration)
+      ..addStatusListener(_onStatus);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
 
   @override
   void didUpdateWidget(BeuiHoldActionButton old) {
@@ -541,12 +570,32 @@ class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
     }
   }
 
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    _focusNode.dispose();
+    _fill.dispose();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
+
   void _onStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && _holding && !_completedFired) {
       _completedFired = true;
       setState(() => _completed = true);
-      widget.onHoldComplete?.call();
+      if (mounted) widget.onHoldComplete?.call();
     }
+  }
+
+  void _onFocusChange(bool focused) {
+    if (!mounted) return;
+    setState(() => _focused = focused);
+    // A key held while focus leaves never delivers its key-up here.
+    if (!focused) _cancelHold();
   }
 
   void _startHold() {
@@ -555,170 +604,221 @@ class _BeuiHoldActionButtonState extends State<BeuiHoldActionButton>
     setState(() {
       _holding = true;
       _completed = false;
-      _pressed = true;
     });
     _fill.forward(from: 0);
   }
 
   void _cancelHold() {
-    if (!_holding && !_pressed) return;
+    if (!_holding && _fill.value == 0) return;
     setState(() {
       _holding = false;
       _completed = false;
-      _pressed = false;
     });
-    // Source cancels with a 0.24s EASE_OUT reverse.
+    // Source cancels with a 0.24s EASE_OUT reverse; reduced motion uses 0.15s.
+    final reduce = MediaQuery.disableAnimationsOf(context);
     _fill.animateBack(
       0,
-      duration: const Duration(milliseconds: 240),
+      duration: Duration(milliseconds: reduce ? 150 : 240),
       curve: beuiEaseOut,
     );
   }
 
-  @override
-  void dispose() {
-    _fill.dispose();
-    super.dispose();
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.space && key != LogicalKeyboardKey.enter) {
+      return KeyEventResult.ignored;
+    }
+    // Repeats are their own event type, so a held key starts one hold only.
+    if (event is KeyDownEvent) {
+      _startHold();
+    } else if (event is KeyUpEvent) {
+      _cancelHold();
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    if (!widget.enabled || (event.buttons & kPrimaryButton) == 0) return;
+    _focusNode.requestFocus();
+    _startHold();
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (!_holding) return;
+    // Leaving the button abandons the hold, wherever the pointer then goes.
+    final box = context.findRenderObject();
+    if (box is! RenderBox) return;
+    final local = box.globalToLocal(event.position);
+    if (!(Offset.zero & box.size).contains(local)) _cancelHold();
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(
+      context,
+      'holdActionButton',
+      beuiHoldActionButtonMessages,
+      widget.labels,
+    );
     final bg = widget.backgroundColor ?? colors.primary;
     final fg = widget.foregroundColor ?? colors.primaryForeground;
     final fill = widget.fillColor ?? const Color(0xFF38BDF8); // sky-400
     final active = _holding || _completed;
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
     final pressMotion = motionFor(context, beuiSpringPress, isMovement: true);
     final scaleTarget = !widget.enabled || reduce
         ? 1.0
-        : _pressed
+        : _holding
         ? 0.98
         : 1.0;
+    final child = widget.child;
+    final name = child is Text ? child.data : null;
 
     Widget shell = Semantics(
       button: true,
       enabled: widget.enabled,
-      child: FocusableActionDetector(
-        enabled: widget.enabled,
-        child: Listener(
-          onPointerDown: widget.enabled ? (_) => _startHold() : null,
-          onPointerUp: widget.enabled ? (_) => _cancelHold() : null,
-          onPointerCancel: widget.enabled ? (_) => _cancelHold() : null,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 150),
-            opacity: widget.enabled ? 1 : 0.5,
-            child: SizedBox(
-              height: 64,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 288),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // Liquid fill. `Positioned.fill` keeps this layer out
-                        // of the Stack's sizing — a StackFit.expand child would
-                        // stretch the button to the incoming maxWidth, defeating
-                        // the source's `min-w-72` hug.
-                        Positioned.fill(
-                          child: AnimatedBuilder(
-                            animation: _fill,
-                            builder: (context, child) {
-                              if (reduce) {
-                                return Opacity(
-                                  opacity: active ? 1 : 0,
-                                  child: ColoredBox(color: fill),
-                                );
-                              }
-                              final t = _fill.value;
-                              final isH =
-                                  widget.direction ==
-                                  BeuiHoldActionDirection.horizontal;
-                              return FractionalTranslation(
-                                translation: isH
-                                    ? Offset(t - 1, 0)
-                                    : Offset(0, 1.15 * (1 - t)),
-                                child: LayoutBuilder(
-                                  builder: (context, box) => Stack(
-                                    // The wave deliberately overhangs the fill
-                                    // (source `-top-5` / `-right-5`); the
-                                    // button's own ClipRRect trims it, which is
-                                    // what leaves a sliver visible at rest.
-                                    clipBehavior: Clip.none,
-                                    fit: StackFit.expand,
-                                    children: [
-                                      ColoredBox(color: fill),
-                                      if (isH)
-                                        // `absolute -right-5 top-0 h-[200%] w-6`
-                                        Positioned(
-                                          top: 0,
-                                          right: -20,
-                                          width: 24,
-                                          height: box.maxHeight * 2,
-                                          child: _HoldWave(
-                                            horizontal: true,
-                                            color: fill,
-                                          ),
-                                        )
-                                      else
-                                        // `absolute -top-5 left-0 h-6 w-[200%]`
-                                        Positioned(
-                                          top: -20,
-                                          left: 0,
-                                          width: box.maxWidth * 2,
-                                          height: 24,
-                                          child: _HoldWave(
-                                            horizontal: false,
-                                            color: fill,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        // Labels — `px-8` gutter (source `px-8`), so a long
-                        // label grows the button past `min-w-72` symmetrically.
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 32),
-                          child: DefaultTextStyle(
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: -0.16,
-                              color: fg,
+      label: name,
+      excludeSemantics: name != null,
+      child: Focus(
+        focusNode: _focusNode,
+        canRequestFocus: widget.enabled,
+        onFocusChange: _onFocusChange,
+        onKeyEvent: _onKeyEvent,
+        child: MouseRegion(
+          onExit: (_) => _cancelHold(),
+          child: Listener(
+            onPointerDown: _onPointerDown,
+            onPointerMove: _onPointerMove,
+            onPointerUp: (_) => _cancelHold(),
+            onPointerCancel: (_) => _cancelHold(),
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 150),
+              opacity: widget.enabled ? 1 : 0.5,
+              child: BeuiFocusRing(
+                focused: focusVisible,
+                borderRadius: BorderRadius.circular(32),
+                child: SizedBox(
+                  height: 64,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 288),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: bg,
+                        // rounded-[9999px] on a 64px box: a full pill.
+                        borderRadius: BorderRadius.circular(32),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(32),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            // Liquid fill. `Positioned.fill` keeps this layer
+                            // out of the Stack's sizing, so the button hugs its
+                            // label (source `min-w-72`) instead of stretching.
+                            Positioned.fill(
+                              child: AnimatedBuilder(
+                                animation: _fill,
+                                builder: (context, _) {
+                                  if (reduce) {
+                                    // Source fades the fill in over the hold.
+                                    return Opacity(
+                                      opacity: _fill.value,
+                                      child: ColoredBox(color: fill),
+                                    );
+                                  }
+                                  final isH =
+                                      widget.direction ==
+                                      BeuiHoldActionDirection.horizontal;
+                                  final t = _fill.value;
+                                  return FractionalTranslation(
+                                    translation: isH
+                                        ? Offset(t - 1, 0)
+                                        : Offset(0, 1.15 * (1 - t)),
+                                    child: LayoutBuilder(
+                                      builder: (context, box) => Stack(
+                                        // The wave deliberately overhangs the
+                                        // fill (source `-top-5` / `-right-5`);
+                                        // the button's ClipRRect trims it.
+                                        clipBehavior: Clip.none,
+                                        fit: StackFit.expand,
+                                        children: [
+                                          ColoredBox(color: fill),
+                                          if (isH)
+                                            // `absolute -right-5 top-0 h-[200%] w-6`
+                                            Positioned(
+                                              top: 0,
+                                              right: -20,
+                                              width: 24,
+                                              height: box.maxHeight * 2,
+                                              child: _HoldWave(
+                                                horizontal: true,
+                                                color: fill,
+                                                active: active,
+                                              ),
+                                            )
+                                          else
+                                            // `absolute -top-5 left-0 h-6 w-[200%]`
+                                            Positioned(
+                                              top: -20,
+                                              left: 0,
+                                              width: box.maxWidth * 2,
+                                              height: 24,
+                                              child: _HoldWave(
+                                                horizontal: false,
+                                                color: fill,
+                                                active: active,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                _CrossFadeLabel(
-                                  visible: !active,
-                                  reduce: reduce,
-                                  child: widget.child,
+                            // Labels: `px-8` gutter, `text-base font-medium`.
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 32,
+                              ),
+                              child: DefaultTextStyle.merge(
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: -0.16,
+                                  color: fg,
                                 ),
-                                _CrossFadeLabel(
-                                  visible: _holding && !_completed,
-                                  reduce: reduce,
-                                  child: widget.holdingLabel,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    _CrossFadeLabel(
+                                      visible: !active,
+                                      reduce: reduce,
+                                      child: child,
+                                    ),
+                                    _CrossFadeLabel(
+                                      visible: _holding && !_completed,
+                                      reduce: reduce,
+                                      child:
+                                          widget.holdingLabel ??
+                                          Text(t('holding')),
+                                    ),
+                                    _CrossFadeLabel(
+                                      visible: _completed,
+                                      reduce: reduce,
+                                      child:
+                                          widget.completeLabel ??
+                                          Text(t('complete')),
+                                    ),
+                                  ],
                                 ),
-                                _CrossFadeLabel(
-                                  visible: _completed,
-                                  reduce: reduce,
-                                  child: widget.completeLabel,
-                                ),
-                              ],
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -753,11 +853,16 @@ class _CrossFadeLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedOpacity(
-      duration: Duration(milliseconds: reduce ? 0 : 120),
-      curve: beuiEaseOut,
-      opacity: visible ? 1 : 0,
-      child: child,
+    // A label that is faded out is also out of the semantics tree, as the
+    // source's `aria-hidden` on it.
+    return ExcludeSemantics(
+      excluding: !visible,
+      child: AnimatedOpacity(
+        duration: Duration(milliseconds: reduce ? 0 : 120),
+        curve: beuiEaseOut,
+        opacity: visible ? 1 : 0,
+        child: child,
+      ),
     );
   }
 }
@@ -767,10 +872,19 @@ class _CrossFadeLabel extends StatelessWidget {
 /// Sized by the [Positioned] that hosts it (200% of the fill along the scroll
 /// axis, 24px across), and painted `preserveAspectRatio="none"` — the source
 /// SVG's viewBox is stretched to fill, exactly as the browser does.
+///
+/// While [active] it loops `translate(-50%)` every 1.1s, linear, as the source
+/// does with `repeat: Infinity`. The path's period is half its length, so each
+/// loop lands on the same pixels and the seam does not show.
 class _HoldWave extends StatefulWidget {
-  const _HoldWave({required this.horizontal, required this.color});
+  const _HoldWave({
+    required this.horizontal,
+    required this.color,
+    required this.active,
+  });
   final bool horizontal;
   final Color color;
+  final bool active;
 
   @override
   State<_HoldWave> createState() => _HoldWaveState();
@@ -778,14 +892,30 @@ class _HoldWave extends StatefulWidget {
 
 class _HoldWaveState extends State<_HoldWave>
     with SingleTickerProviderStateMixin {
-  // Single forward pass — a forever-repeat pins pumpAndSettle in tests. The
-  // path's period is exactly half its length, so the resting pose at t=1
-  // (translate -50%, the source's `active` target) is pixel-identical to the
-  // pose at t=0; only the scroll *during* a hold is shortened.
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  )..forward();
+  static const Duration _period = Duration(milliseconds: 1100);
+  late final AnimationController _c;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = AnimationController(vsync: this, duration: _period);
+    if (widget.active) _c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(_HoldWave old) {
+    super.didUpdateWidget(old);
+    if (widget.active == old.active) return;
+    if (widget.active) {
+      _c.repeat();
+    } else {
+      // Source eases back to rest (`translateY(0%)`) at the same pace, once.
+      _c.stop();
+      if (_c.value > 0) {
+        _c.animateTo(0, duration: _period * _c.value, curve: Curves.linear);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -869,6 +999,16 @@ class _WavePainter extends CustomPainter {
 // Slide action button
 // ---------------------------------------------------------------------------
 
+/// English strings for [BeuiSlideActionButton]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `slideActionButton`, the same keys as the source's
+/// `slideActionButtonMessages`.
+const Map<String, String> beuiSlideActionButtonMessages = {
+  'complete': 'Complete',
+  'thumbLabel': 'Slide action',
+};
+
 /// Drag-the-thumb-to-confirm control — port of `SlideActionButton`.
 ///
 /// The thumb springs with [beuiSpringLayout] on release; crossing [threshold]
@@ -877,21 +1017,22 @@ class BeuiSlideActionButton extends StatefulWidget {
   /// Creates a slide-to-confirm control.
   const BeuiSlideActionButton({
     required this.child,
-    this.completeLabel = const Text('Complete'),
+    this.completeLabel,
     this.threshold = 0.82,
     this.resetDelay = const Duration(milliseconds: 1200),
     this.onComplete,
     this.thumbColor,
     this.fillColor,
     this.trackColor,
+    this.labels,
     super.key,
   });
 
   /// Idle track label.
   final Widget child;
 
-  /// Label shown after completion.
-  final Widget completeLabel;
+  /// Label shown after completion. Null uses the `complete` string.
+  final Widget? completeLabel;
 
   /// Fraction of max drag distance required to complete (0–1).
   final double threshold;
@@ -908,8 +1049,12 @@ class BeuiSlideActionButton extends StatefulWidget {
   /// Fill colour behind the thumb. Defaults to theme primary.
   final Color? fillColor;
 
-  /// Track background. Defaults to primary at 10% alpha.
+  /// Track background. Defaults to theme [BeuiColors.muted].
   final Color? trackColor;
+
+  /// Overrides for the built-in strings, keyed as [beuiSlideActionButtonMessages].
+  /// These win over the nearest `BeuiLocaleProvider`.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiSlideActionButton> createState() => _BeuiSlideActionButtonState();
@@ -922,14 +1067,28 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
   bool _completed = false;
   bool _completedFired = false;
   bool _pressed = false;
+  bool _focused = false;
   Timer? _resetTimer;
   final GlobalKey _trackKey = GlobalKey();
   final GlobalKey _thumbKey = GlobalKey();
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _resetTimer?.cancel();
     super.dispose();
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
   }
 
   void _measure() {
@@ -983,17 +1142,29 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
         widget.thumbColor ?? (_completed ? colors.background : colors.primary);
     final thumbFg = _completed ? colors.foreground : colors.primaryForeground;
     final fill = widget.fillColor ?? colors.primary;
-    final track = widget.trackColor ?? colors.primary.withValues(alpha: 0.1);
+    final track = widget.trackColor ?? colors.muted;
+    final t = BeuiTranslator.of(
+      context,
+      'slideActionButton',
+      beuiSlideActionButtonMessages,
+      widget.labels,
+    );
+    final childName = widget.child is Text ? (widget.child as Text).data : null;
+    final completeText = widget.completeLabel is Text
+        ? (widget.completeLabel as Text).data ?? ''
+        : t('complete');
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
     final layoutMotion = motionFor(context, beuiSpringLayout, isMovement: true);
     final pressMotion = motionFor(context, beuiSpringPress, isMovement: true);
     final safeMax = math.max(_maxDistance, 1.0);
     final progress = (_x / safeMax).clamp(0.0, 1.0);
     // Label fades across 0 → 0.35 → 0.65 of travel (source useTransform).
-    final labelOpacityClamped = progress <= 0
-        ? 1.0
+    // Source useTransform(x, [0, .35, .65], [1, .75, 0]).
+    final labelOpacityClamped = progress <= 0.35
+        ? ui.lerpDouble(1.0, 0.75, progress / 0.35)!
         : progress >= 0.65
         ? 0.0
-        : ui.lerpDouble(1.0, 0.0, ((progress - 0.35) / 0.30).clamp(0.0, 1.0))!;
+        : ui.lerpDouble(0.75, 0.0, (progress - 0.35) / 0.30)!;
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
 
@@ -1014,8 +1185,10 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 4,
+              // Tailwind shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05). CSS blur is a
+              // 2 sigma box-shadow radius, so sigma 1 maps to 0.866 here.
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 0.866,
               offset: const Offset(0, 1),
             ),
           ],
@@ -1061,7 +1234,7 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
 
     return Semantics(
       button: true,
-      label: 'Slide action',
+      label: childName ?? t('thumbLabel'),
       child: SizedBox(
         key: _trackKey,
         height: 64,
@@ -1071,6 +1244,13 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
           decoration: BoxDecoration(
             color: track,
             borderRadius: BorderRadius.circular(22),
+            // ring-1 ring-primary/10: a 1px ring just outside the track.
+            boxShadow: [
+              BoxShadow(
+                color: colors.primary.withValues(alpha: 0.1),
+                spreadRadius: 1,
+              ),
+            ],
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(22),
@@ -1088,16 +1268,19 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
                 Positioned.fill(
                   child: Opacity(
                     opacity: _completed ? 0 : labelOpacityClamped,
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 40),
-                        child: DefaultTextStyle(
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: colors.foreground,
+                    // Aria-hidden in the source: the thumb carries the name.
+                    child: ExcludeSemantics(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 40),
+                          child: DefaultTextStyle(
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: colors.foreground,
+                            ),
+                            child: widget.child,
                           ),
-                          child: widget.child,
                         ),
                       ),
                     ),
@@ -1116,12 +1299,15 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
                           fontWeight: FontWeight.w500,
                           color: colors.primaryForeground,
                         ),
-                        child: widget.completeLabel,
+                        child: widget.completeLabel ?? Text(t('complete')),
                       ),
                     ),
                   ),
                 ),
                 // Thumb.
+                // Status speech for the completed label. A live region around
+                // an empty box never speaks, so the announcer carries it.
+                BeuiAnnouncer(_completed ? completeText : ''),
                 Positioned(
                   left: 4,
                   top: 4,
@@ -1155,6 +1341,9 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
                           },
                     child: FocusableActionDetector(
                       enabled: !_completed,
+                      onShowFocusHighlight: (value) {
+                        if (mounted) setState(() => _focused = value);
+                      },
                       actions: <Type, Action<Intent>>{
                         ActivateIntent: CallbackAction<ActivateIntent>(
                           onInvoke: (_) {
@@ -1163,7 +1352,11 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
                           },
                         ),
                       },
-                      child: positionedThumb,
+                      child: BeuiFocusRing(
+                        focused: focusVisible,
+                        borderRadius: BorderRadius.circular(18),
+                        child: positionedThumb,
+                      ),
                     ),
                   ),
                 ),
