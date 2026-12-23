@@ -480,7 +480,10 @@ class _BeuiSelectState extends State<BeuiSelect>
       _syncActive();
       final values = widget.options.map((option) => option.value).toSet();
       for (final value in _rowFocusNodes.keys.toList()) {
-        if (!values.contains(value)) _rowFocusNodes.remove(value)?.dispose();
+        if (values.contains(value)) continue;
+        final node = _rowFocusNodes.remove(value);
+        // Its row still holds it until this frame is built.
+        WidgetsBinding.instance.addPostFrameCallback((_) => node?.dispose());
       }
       _updateHighlight();
       if (_isOpen) _focusActiveAfterFrame();

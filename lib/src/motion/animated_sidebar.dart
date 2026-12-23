@@ -9,6 +9,8 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import 'shared_layout_bg.dart';
 
 // ---------------------------------------------------------------------------
@@ -2076,6 +2078,8 @@ class _MenuButtonState extends State<_MenuButton> {
                           padding: const EdgeInsets.only(left: 10),
                           child: Text(
                             item.label,
+                            // The row is named by its label, shown or not.
+                            semanticsLabel: '',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -2199,7 +2203,7 @@ class _MenuButtonState extends State<_MenuButton> {
         selected: widget.isActive,
         expanded: widget.isSectionOpen,
         label: item.label,
-        child: button,
+        child: _RowKeys(onPressed: widget.onTap, child: button),
       ),
     );
   }
@@ -2249,6 +2253,45 @@ class _CollapsingLabel extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// Puts a row in the tab order: Enter and Space press it, and it shows a ring.
+class _RowKeys extends StatefulWidget {
+  const _RowKeys({required this.onPressed, required this.child});
+
+  /// Null for a disabled row, which is not a stop.
+  final VoidCallback? onPressed;
+  final Widget child;
+
+  @override
+  State<_RowKeys> createState() => _RowKeysState();
+}
+
+class _RowKeysState extends State<_RowKeys> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => BeuiFocusableDetector(
+    enabled: widget.onPressed != null,
+    onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+    shortcuts: const {
+      SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+      SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+    },
+    actions: {
+      ActivateIntent: CallbackAction<ActivateIntent>(
+        onInvoke: (_) {
+          widget.onPressed?.call();
+          return null;
+        },
+      ),
+    },
+    child: BeuiFocusRing(
+      focused: _focused,
+      borderRadius: BorderRadius.circular(999),
+      child: widget.child,
+    ),
+  );
 }
 
 class _Submenu extends StatelessWidget {
@@ -2302,10 +2345,20 @@ class _Submenu extends StatelessWidget {
     if (reduce) {
       // Movement (the height collapse below) drops under reduced motion;
       // opacity stays, so the list stays mounted and only fades.
-      return AnimatedOpacity(
-        duration: const Duration(milliseconds: 120),
-        opacity: open ? 1 : 0,
-        child: list,
+      return ExcludeFocus(
+        excluding: !open,
+        child: ClipRect(
+          // Closed it takes no room, so nothing unseen can be pressed.
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: open ? 1 : 0,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 120),
+              opacity: open ? 1 : 0,
+              child: list,
+            ),
+          ),
+        ),
       );
     }
 
@@ -2371,6 +2424,7 @@ class _SubButtonState extends State<_SubButton> {
             Expanded(
               child: Text(
                 widget.item.label,
+                semanticsLabel: '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -2405,31 +2459,34 @@ class _SubButtonState extends State<_SubButton> {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        cursor: widget.item.disabled
-            ? SystemMouseCursors.forbidden
-            : SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: widget.onTap == null
-              ? null
-              : (_) => setState(() => _pressed = true),
-          onTapUp: widget.onTap == null
-              ? null
-              : (_) => setState(() => _pressed = false),
-          onTapCancel: widget.onTap == null
-              ? null
-              : () => setState(() => _pressed = false),
-          onTap: widget.onTap,
-          child: Opacity(
-            opacity: widget.item.disabled ? 0.4 : 1,
-            child: Semantics(
-              button: true,
-              selected: widget.isActive,
-              label: widget.item.label,
-              child: body,
+      child: _RowKeys(
+        onPressed: widget.onTap,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          cursor: widget.item.disabled
+              ? SystemMouseCursors.forbidden
+              : SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: widget.onTap == null
+                ? null
+                : (_) => setState(() => _pressed = true),
+            onTapUp: widget.onTap == null
+                ? null
+                : (_) => setState(() => _pressed = false),
+            onTapCancel: widget.onTap == null
+                ? null
+                : () => setState(() => _pressed = false),
+            onTap: widget.onTap,
+            child: Opacity(
+              opacity: widget.item.disabled ? 0.4 : 1,
+              child: Semantics(
+                button: true,
+                selected: widget.isActive,
+                label: widget.item.label,
+                child: body,
+              ),
             ),
           ),
         ),

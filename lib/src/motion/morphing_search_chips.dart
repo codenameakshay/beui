@@ -839,13 +839,19 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
                     ),
                   if (chips.isNotEmpty) const SizedBox(width: 2),
                   Expanded(
-                    child: Semantics(
-                      textField: true,
-                      label: _label,
-                      hint: _tr('hint'),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 0),
-                        child: _searchField(colors),
+                    // One node: the name, the hint and the text.
+                    child: MergeSemantics(
+                      child: Semantics(
+                        // The placeholder names an empty field, and leaves with it.
+                        label:
+                            _controller.text.isEmpty && _label == _placeholder
+                            ? null
+                            : _label,
+                        hint: _tr('hint'),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 0),
+                          child: _searchField(colors),
+                        ),
                       ),
                     ),
                   ),
