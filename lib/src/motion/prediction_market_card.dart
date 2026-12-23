@@ -574,34 +574,31 @@ class _OddsButtonState extends State<_OddsButton> {
         'outcome': widget.outcomeLabel,
         'percent': widget.percent,
       }),
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 64),
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: widget.accent.withValues(alpha: active ? 0.15 : 0.1),
-          borderRadius: BorderRadius.circular(20), // rounded-full
-          border: Border.all(color: widget.accent.withValues(alpha: .25)),
-          boxShadow: [
-            BoxShadow(
-              color: widget.accent.withValues(alpha: .2),
-              offset: const Offset(0, 3),
+      child: CustomPaint(
+        painter: _LipPainter(widget.accent.withValues(alpha: .2)),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 64),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: widget.accent.withValues(alpha: active ? 0.15 : 0.1),
+            borderRadius: BorderRadius.circular(20), // rounded-full
+            border: Border.all(color: widget.accent.withValues(alpha: .25)),
+          ),
+          child: BeuiActionSwapText(
+            value: active ? action : percent,
+            text: active ? action : percent,
+            variant: BeuiActionSwapVariant.roll,
+            style: TextStyle(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? widget.labelColor
+                  : yes
+                  ? const Color(0xff047857)
+                  : const Color(0xffbe123c),
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
             ),
-          ],
-        ),
-        child: BeuiActionSwapText(
-          value: active ? action : percent,
-          text: active ? action : percent,
-          variant: BeuiActionSwapVariant.roll,
-          style: TextStyle(
-            color: Theme.of(context).brightness == Brightness.dark
-                ? widget.labelColor
-                : yes
-                ? const Color(0xff047857)
-                : const Color(0xffbe123c),
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
           ),
         ),
       ),
@@ -866,4 +863,32 @@ class _SparklinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
       oldDelegate.samples != samples || oldDelegate.color != color;
+}
+
+/// The button's 3px lip (`shadow-[0_3px_0]`), only where it shows below the
+/// button: CSS keeps a shadow out from under a see-through box, Flutter does
+/// not.
+class _LipPainter extends CustomPainter {
+  const _LipPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final face = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(20),
+    );
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRRect(face.shift(const Offset(0, 3))),
+        Path()..addRRect(face),
+      ),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LipPainter oldDelegate) => oldDelegate.color != color;
 }

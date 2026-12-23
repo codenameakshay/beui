@@ -1,4 +1,5 @@
 import 'package:beui/beui.dart';
+import 'package:beui/src/motion/_focus_ring.dart';
 import 'package:beui/src/motion/_input_modality.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -14,16 +15,9 @@ Future<void> _run(WidgetTester tester, int ms) async {
   }
 }
 
-/// The focus ring: a container with the ring's outer shadow.
-Finder _ring() => find.byWidgetPredicate(
-  (w) =>
-      w is Container &&
-      w.decoration is BoxDecoration &&
-      (w.decoration! as BoxDecoration).boxShadow?.any(
-            (s) => s.spreadRadius > 0,
-          ) ==
-          true,
-);
+/// The focus ring, while it shows.
+Finder _ring() =>
+    find.byWidgetPredicate((w) => w is BeuiFocusRing && w.focused);
 
 /// The box's border colour, read from its animated container.
 Color _borderColor(WidgetTester tester) {

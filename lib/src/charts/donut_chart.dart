@@ -1052,17 +1052,22 @@ class BeuiDonutLegend extends StatelessWidget {
                               color: active ? colors.muted : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
                               // An outline, not a shadow: a shadow fills a row
-                              // that has no colour of its own.
-                              border: focusVisible || selected
-                                  ? Border.all(
-                                      color: focusVisible
-                                          ? colors.focusRing
-                                          : colors.border,
-                                      width: focusVisible ? 2 : 1,
-                                      strokeAlign:
-                                          BorderSide.strokeAlignOutside,
-                                    )
-                                  : null,
+                              // that has no colour of its own. Never null:
+                              // Flutter animates a border from null inside the
+                              // box, and the row would jump.
+                              border: Border.all(
+                                color: focusVisible
+                                    ? colors.focusRing
+                                    : selected
+                                    ? colors.border
+                                    : colors.border.withValues(alpha: 0),
+                                width: focusVisible
+                                    ? 2
+                                    : selected
+                                    ? 1
+                                    : 0,
+                                strokeAlign: BorderSide.strokeAlignOutside,
+                              ),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,

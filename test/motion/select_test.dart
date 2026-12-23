@@ -212,7 +212,10 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       trigger = _triggerContainer(tester);
-      expect((trigger.decoration! as BoxDecoration).boxShadow, isNotEmpty);
+      expect(
+        (trigger.foregroundDecoration! as BoxDecoration).border?.top.width,
+        2,
+      );
       await tester.pumpAndSettle();
     });
 
@@ -227,7 +230,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        (_triggerContainer(tester).decoration! as BoxDecoration).boxShadow,
+        (_triggerContainer(tester).foregroundDecoration! as BoxDecoration)
+            .border,
         isNull,
       );
     });

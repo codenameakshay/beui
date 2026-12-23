@@ -6,6 +6,7 @@ import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_focus_ring.dart';
 import '../_input_modality.dart';
 
 /// Visual style of a [BeuiButton].
@@ -248,18 +249,13 @@ class _BeuiButtonState extends State<BeuiButton> {
     }
 
     // Focus ring (keyboard only) — an a11y addition over the source's plain
-    // button. Always rendered (shadow toggled, not the widget) so toggling
+    // button. Always rendered (the ring toggled, not the widget) so toggling
     // focus never restructures the tree and resets descendant State.
-    box = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: _focusVisible
-            ? [
-                BoxShadow(color: colors.focusRing, spreadRadius: 3),
-                BoxShadow(color: colors.background, spreadRadius: 1),
-              ]
-            : null,
-      ),
+    box = BeuiFocusRing(
+      focused: _focusVisible,
+      // A gap of 1px that shows whatever the button sits on.
+      offset: 1,
+      borderRadius: radius,
       child: box,
     );
 

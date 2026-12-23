@@ -940,16 +940,21 @@ class _BeuiSelectState extends State<BeuiSelect>
                           _triggerNear(progress, radius),
                           radius,
                         ),
-                        boxShadow: _triggerFocused
-                            ? [
-                                BoxShadow(
-                                  color: colors.foreground.withValues(
-                                    alpha: 0.2,
-                                  ),
-                                  spreadRadius: 2,
-                                ),
-                              ]
+                      ),
+                      // An outline over the pill: a shadow would fill the
+                      // compact one, which has no colour of its own.
+                      foregroundDecoration: BoxDecoration(
+                        border: _triggerFocused
+                            ? Border.all(
+                                color: colors.foreground.withValues(alpha: 0.2),
+                                width: 2,
+                                strokeAlign: BorderSide.strokeAlignOutside,
+                              )
                             : null,
+                        borderRadius: _triggerCorners(
+                          _triggerNear(progress, radius),
+                          radius,
+                        ),
                       ),
                       padding: compact
                           ? const EdgeInsets.symmetric(horizontal: 8)

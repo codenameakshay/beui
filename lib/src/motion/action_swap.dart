@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '_focus_ring.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_cascade_text.dart';
@@ -405,18 +406,13 @@ class _BeuiActionSwapButtonState extends State<BeuiActionSwapButton> {
       ),
     );
 
-    // Keyboard focus ring (a11y), matching the base button — the shadow is
+    // Keyboard focus ring (a11y), matching the base button — the ring is
     // toggled, not the widget, so focus changes never restructure the subtree.
-    box = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: _focusVisible
-            ? [
-                BoxShadow(color: colors.ring, spreadRadius: 3),
-                BoxShadow(color: colors.background, spreadRadius: 1),
-              ]
-            : null,
-      ),
+    box = BeuiFocusRing(
+      focused: _focusVisible,
+      // A gap of 1px that shows whatever the button sits on.
+      offset: 1,
+      borderRadius: radius,
       child: box,
     );
 

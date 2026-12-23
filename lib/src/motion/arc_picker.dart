@@ -582,7 +582,7 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
       focused: widget.disabled ? null : _focused,
       child: Focus(
         focusNode: _focusNode,
-        canRequestFocus: !widget.disabled,
+        canRequestFocus: !widget.disabled && widget.options.isNotEmpty,
         // The picker around it is the named stop.
         includeSemantics: false,
         onKeyEvent: (node, event) {

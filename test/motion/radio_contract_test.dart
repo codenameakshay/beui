@@ -1,5 +1,6 @@
 import 'package:beui/src/motion/_input_modality.dart';
 import 'package:beui/src/motion/radio.dart';
+import 'package:beui/src/motion/_focus_ring.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,16 +14,9 @@ Future<void> _run(WidgetTester tester, int ms) async {
   }
 }
 
-/// The focus ring: a container with the ring's outer shadow.
-Finder _ring() => find.byWidgetPredicate(
-  (w) =>
-      w is Container &&
-      w.decoration is BoxDecoration &&
-      (w.decoration! as BoxDecoration).boxShadow?.any(
-            (s) => s.spreadRadius > 0,
-          ) ==
-          true,
-);
+/// The focus ring, while it shows.
+Finder _ring() =>
+    find.byWidgetPredicate((w) => w is BeuiFocusRing && w.focused);
 
 Future<void> _pump(
   WidgetTester tester, {

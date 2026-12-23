@@ -290,8 +290,10 @@ void main() {
                 )
                 .first,
           );
-      BorderSide? focusOutline(String id) =>
-          (rowPaint(id).decoration as BoxDecoration).border?.top;
+      BorderSide? focusOutline(String id) {
+        final side = (rowPaint(id).decoration as BoxDecoration).border!.top;
+        return side.width == 0 ? null : side;
+      }
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump(Duration.zero);

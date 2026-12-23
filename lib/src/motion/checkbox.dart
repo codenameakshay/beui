@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '_focus_ring.dart';
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
@@ -251,16 +252,11 @@ class _BeuiCheckboxState extends State<BeuiCheckbox> {
       ),
     );
 
-    final ringed = Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius + 4),
-        boxShadow: focusVisible
-            ? [
-                BoxShadow(color: colors.ring, spreadRadius: 4),
-                BoxShadow(color: colors.background, spreadRadius: 2),
-              ]
-            : null,
-      ),
+    final ringed = BeuiFocusRing(
+      focused: focusVisible,
+      // ring-offset-2, showing whatever the control sits on.
+      offset: 2,
+      borderRadius: BorderRadius.circular(radius),
       child: box,
     );
 

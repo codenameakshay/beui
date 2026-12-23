@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '_focus_ring.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
@@ -302,16 +303,11 @@ class _BeuiRadioItemState<T> extends State<BeuiRadioItem<T>> {
       ),
     );
 
-    final ringed = Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: focusVisible
-            ? [
-                BoxShadow(color: colors.ring, spreadRadius: 4),
-                BoxShadow(color: colors.background, spreadRadius: 2),
-              ]
-            : null,
-      ),
+    final ringed = BeuiFocusRing(
+      focused: focusVisible,
+      // ring-offset-2, showing whatever the control sits on.
+      offset: 2,
+      borderRadius: BorderRadius.circular(999),
       child: ring,
     );
 

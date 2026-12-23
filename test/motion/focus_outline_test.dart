@@ -50,16 +50,50 @@ void main() {
     );
   });
 
-  testWidgets('donut legend rows are outlined', (tester) async {
-    await focus(
-      tester,
-      const BeuiDonutChart(
-        selectedId: 'a',
-        segments: [
-          BeuiDonutSegment(id: 'a', label: 'One', value: 3),
-          BeuiDonutSegment(id: 'b', label: 'Two', value: 5),
-        ],
+  testWidgets('a donut legend row is outlined and does not move', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        width: 600,
+        const BeuiDonutChart(
+          selectedId: 'b',
+          segments: [
+            BeuiDonutSegment(id: 'a', label: 'One', value: 3),
+            BeuiDonutSegment(id: 'b', label: 'Two', value: 5),
+          ],
+        ),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(find.byWidgetPredicate(_shadowOnNothing), findsNothing);
+    final row = find.byKey(const ValueKey('donut-legend-a'));
+    final before = tester.getRect(row);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.getRect(row), before);
+    }
+  });
+
+  testWidgets('see-through controls stay see-through with focus', (
+    tester,
+  ) async {
+    for (final control in <Widget>[
+      BeuiButton(
+        variant: BeuiButtonVariant.ghost,
+        onPressed: () {},
+        child: const Text('Ghost'),
+      ),
+      BeuiCheckbox(value: false, label: 'Box', onChanged: (_) {}),
+      const BeuiRadioGroup<String>(
+        defaultValue: 'x',
+        items: [BeuiRadioItem(value: 'x', label: 'X')],
+      ),
+      const BeuiCollapsible(child: BeuiCollapsibleTrigger(child: Text('More'))),
+    ]) {
+      await focus(tester, control);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 }
