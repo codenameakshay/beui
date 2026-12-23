@@ -4,10 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../overlay/beui_overlay.dart';
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '../tokens/icons.dart';
 import '_engine.dart';
+
+/// English defaults for [BeuiMorphingSearch]. Every key is used.
+///
+/// Override one string per search with `labels`, or app-wide with
+/// `BeuiLocaleProvider` under the `morphingSearch` namespace.
+const Map<String, String> beuiMorphingSearchMessages = {
+  'placeholder': 'Search',
+  'empty': 'No results found.',
+  'dialog': 'Search',
+  'results': 'Search results',
+};
 
 /// A searchable entry shown by [BeuiMorphingSearch].
 @immutable
@@ -46,23 +58,24 @@ class BeuiMorphingSearch extends StatefulWidget {
   /// Creates a morphing search surface.
   const BeuiMorphingSearch({
     required this.items,
-    this.placeholder = 'Search',
+    this.placeholder,
     this.shortcut = 'f',
     this.iconOnly = false,
-    this.emptyMessage = 'No results found.',
+    this.emptyMessage,
     this.open,
     this.defaultOpen = false,
     this.onOpenChange,
     this.onQueryChange,
     this.onSelect,
+    this.labels,
     super.key,
   });
 
   /// Searchable results.
   final List<BeuiMorphingSearchItem> items;
 
-  /// Field and trigger label.
-  final String placeholder;
+  /// Field and trigger label. Null uses the `placeholder` message.
+  final String? placeholder;
 
   /// Single-key global shortcut; an empty string disables it.
   final String shortcut;
@@ -70,8 +83,11 @@ class BeuiMorphingSearch extends StatefulWidget {
   /// Renders the closed trigger as a compact icon.
   final bool iconOnly;
 
-  /// Empty-results label.
-  final String emptyMessage;
+  /// Text shown when no item matches. Null uses the `empty` message.
+  final String? emptyMessage;
+
+  /// Overrides any built-in string (see [beuiMorphingSearchMessages]).
+  final Map<String, String>? labels;
 
   /// Controlled open state.
   final bool? open;
@@ -263,10 +279,18 @@ class _BeuiMorphingSearchState extends State<BeuiMorphingSearch> {
     final reduce = morphMotion is NoMotion;
     final results = _results;
     if (_active >= results.length) _active = math.max(0, results.length - 1);
+    final t = BeuiTranslator.of(
+      context,
+      'morphingSearch',
+      beuiMorphingSearchMessages,
+      widget.labels,
+    );
+    final placeholder = widget.placeholder ?? t('placeholder');
+    final emptyMessage = widget.emptyMessage ?? t('empty');
     final trigger = Semantics(
       key: _triggerKey,
       button: true,
-      label: widget.placeholder,
+      label: placeholder,
       expanded: _open,
       child: SizedBox(
         key: const ValueKey('beui-morphing-search-trigger'),
@@ -283,7 +307,7 @@ class _BeuiMorphingSearchState extends State<BeuiMorphingSearch> {
             foregroundColor: colors.mutedForeground,
             side: BorderSide(color: colors.border),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(24), // rounded-full
             ),
             padding: EdgeInsets.symmetric(horizontal: widget.iconOnly ? 0 : 14),
           ),
@@ -293,10 +317,7 @@ class _BeuiMorphingSearchState extends State<BeuiMorphingSearch> {
               if (!widget.iconOnly) ...[
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    widget.placeholder,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: Text(placeholder, overflow: TextOverflow.ellipsis),
                 ),
                 if (widget.shortcut.isNotEmpty)
                   _KeyHint(
@@ -379,12 +400,12 @@ class _BeuiMorphingSearchState extends State<BeuiMorphingSearch> {
               scopesRoute: true,
               namesRoute: true,
               explicitChildNodes: true,
-              label: 'Search',
+              label: t('dialog'),
               child: Material(
                 color: colors.background.withValues(alpha: .9),
                 clipBehavior: Clip.antiAlias,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16), // rounded-2xl
                   side: BorderSide(color: colors.border),
                 ),
                 child: Column(
@@ -419,7 +440,7 @@ class _BeuiMorphingSearchState extends State<BeuiMorphingSearch> {
                               },
                               onEditingComplete: () {},
                               decoration: InputDecoration.collapsed(
-                                hintText: widget.placeholder,
+                                hintText: placeholder,
                               ),
                               style: TextStyle(
                                 fontSize: 14,
@@ -457,97 +478,103 @@ class _BeuiMorphingSearchState extends State<BeuiMorphingSearch> {
                                 ? Padding(
                                     padding: const EdgeInsets.all(24),
                                     child: Text(
-                                      widget.emptyMessage,
+                                      emptyMessage,
                                       style: TextStyle(
                                         color: colors.mutedForeground,
                                       ),
                                     ),
                                   )
-                                : ListView.builder(
-                                    controller: _resultsScroll,
-                                    shrinkWrap: true,
-                                    padding: const EdgeInsets.all(8),
-                                    itemCount: results.length,
-                                    itemBuilder: (context, index) {
-                                      final item = results[index];
-                                      return Semantics(
-                                        key: _resultKeys.putIfAbsent(
-                                          index,
-                                          GlobalKey.new,
-                                        ),
-                                        selected: index == _active,
-                                        child: Material(
-                                          color: index == _active
-                                              ? colors.foreground.withValues(
-                                                  alpha: .06,
-                                                )
-                                              : Colors.transparent,
-                                          borderRadius: BorderRadius.circular(
-                                            8,
+                                : Semantics(
+                                    container: true,
+                                    label: t('results'),
+                                    child: ListView.builder(
+                                      controller: _resultsScroll,
+                                      shrinkWrap: true,
+                                      padding: const EdgeInsets.all(8),
+                                      itemCount: results.length,
+                                      itemBuilder: (context, index) {
+                                        final item = results[index];
+                                        return Semantics(
+                                          key: _resultKeys.putIfAbsent(
+                                            index,
+                                            GlobalKey.new,
                                           ),
-                                          child: InkWell(
-                                            onHover: (hover) {
-                                              if (hover) {
-                                                setState(() => _active = index);
-                                              }
-                                            },
-                                            onTap: () => _select(item),
+                                          selected: index == _active,
+                                          child: Material(
+                                            color: index == _active
+                                                ? colors.foreground.withValues(
+                                                    alpha: .06,
+                                                  )
+                                                : Colors.transparent,
                                             borderRadius: BorderRadius.circular(
-                                              8,
+                                              999, // rounded-full
                                             ),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 10,
-                                                  ),
-                                              child: Row(
-                                                children: [
-                                                  if (item.icon != null) ...[
-                                                    Icon(
-                                                      item.icon,
-                                                      size: 16,
-                                                      color: colors
-                                                          .mutedForeground,
+                                            child: InkWell(
+                                              onHover: (hover) {
+                                                if (hover) {
+                                                  setState(
+                                                    () => _active = index,
+                                                  );
+                                                }
+                                              },
+                                              onTap: () => _select(item),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 16, // px-4
+                                                      vertical: 10,
                                                     ),
-                                                    const SizedBox(width: 10),
-                                                  ],
-                                                  Expanded(
-                                                    child: Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: [
-                                                        Text(
-                                                          item.title,
-                                                          style: TextStyle(
-                                                            fontSize: 14,
-                                                            fontWeight:
-                                                                FontWeight.w500,
-                                                            color: colors
-                                                                .foreground,
-                                                          ),
-                                                        ),
-                                                        if (item.description
-                                                            case final description?)
+                                                child: Row(
+                                                  children: [
+                                                    if (item.icon != null) ...[
+                                                      Icon(
+                                                        item.icon,
+                                                        size: 16,
+                                                        color: colors
+                                                            .mutedForeground,
+                                                      ),
+                                                      const SizedBox(width: 10),
+                                                    ],
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
                                                           Text(
-                                                            description,
+                                                            item.title,
                                                             style: TextStyle(
-                                                              fontSize: 12,
+                                                              fontSize: 14,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w500,
                                                               color: colors
-                                                                  .mutedForeground,
+                                                                  .foreground,
                                                             ),
                                                           ),
-                                                      ],
+                                                          if (item.description
+                                                              case final description?)
+                                                            Text(
+                                                              description,
+                                                              style: TextStyle(
+                                                                fontSize: 12,
+                                                                color: colors
+                                                                    .mutedForeground,
+                                                              ),
+                                                            ),
+                                                        ],
+                                                      ),
                                                     ),
-                                                  ),
-                                                ],
+                                                  ],
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      );
-                                    },
+                                        );
+                                      },
+                                    ),
                                   ),
                           ),
                         ),
