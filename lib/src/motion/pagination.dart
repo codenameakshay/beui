@@ -3,11 +3,26 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_focus_ring.dart';
 import '_engine.dart';
+
+/// English defaults for [BeuiPagination]. Every key is used.
+///
+/// `{count}` fills `back` and `forward`; `{page}` fills `page`. Override one
+/// string per pagination with `labels`, or app-wide with `BeuiLocaleProvider`
+/// under the `pagination` namespace.
+const Map<String, String> beuiPaginationMessages = {
+  'label': 'Pagination',
+  'previous': 'Previous page',
+  'next': 'Next page',
+  'back': 'Back {count} pages',
+  'forward': 'Forward {count} pages',
+  'page': 'Page {page}',
+};
 
 /// The two distinct gap positions emitted by [beuiPaginationRange].
 enum BeuiPaginationGap {
@@ -184,8 +199,9 @@ class BeuiPagination extends StatefulWidget {
     this.jump = 5,
     this.getHref,
     this.linkBuilder,
-    this.semanticLabel = 'Pagination',
+    this.semanticLabel,
     this.style,
+    this.labels,
     super.key,
   });
 
@@ -216,11 +232,15 @@ class BeuiPagination extends StatefulWidget {
   /// Optional router-specific link widget. Without it, controls remain buttons.
   final BeuiPaginationLinkBuilder? linkBuilder;
 
-  /// Navigation landmark label; defaults to `Pagination`.
-  final String semanticLabel;
+  /// Navigation landmark label. Null uses [labels], then the English default
+  /// `Pagination`.
+  final String? semanticLabel;
 
   /// Optional decoration for the navigation row.
   final BoxDecoration? style;
+
+  /// Overrides any built-in string (see [beuiPaginationMessages]).
+  final Map<String, String>? labels;
 
   @override
   State<BeuiPagination> createState() => _BeuiPaginationState();
@@ -252,6 +272,12 @@ class _BeuiPaginationState extends State<BeuiPagination> {
       _total,
       siblings: widget.siblings,
       boundaries: widget.boundaries,
+    );
+    final t = BeuiTranslator.of(
+      context,
+      'pagination',
+      beuiPaginationMessages,
+      widget.labels,
     );
 
     Widget button({
@@ -326,14 +352,14 @@ class _BeuiPaginationState extends State<BeuiPagination> {
 
     final previous = button(
       target: current - 1,
-      label: 'Previous page',
+      label: t('previous'),
       disabled: current == 1,
       child: Icon(LucideIcons.chevron_left, size: 16),
       key: const ValueKey('pagination-previous'),
     );
     final next = button(
       target: current + 1,
-      label: 'Next page',
+      label: t('next'),
       disabled: current == _total,
       child: Icon(LucideIcons.chevron_right, size: 16),
       key: const ValueKey('pagination-next'),
@@ -342,7 +368,7 @@ class _BeuiPaginationState extends State<BeuiPagination> {
     return Semantics(
       container: true,
       explicitChildNodes: true,
-      label: widget.semanticLabel,
+      label: widget.semanticLabel ?? t('label'),
       child: DecoratedBox(
         decoration: widget.style ?? const BoxDecoration(),
         child: Row(
@@ -358,6 +384,7 @@ class _BeuiPaginationState extends State<BeuiPagination> {
               compact: compact,
               reduce: reduce,
               colors: colors,
+              strings: t,
               makeButton: button,
             ),
             SizedBox(width: compact ? 2 : 4),
@@ -584,6 +611,7 @@ class _PaginationWindow extends StatefulWidget {
     required this.compact,
     required this.reduce,
     required this.colors,
+    required this.strings,
     required this.makeButton,
     super.key,
   });
@@ -594,6 +622,7 @@ class _PaginationWindow extends StatefulWidget {
   final bool compact;
   final bool reduce;
   final BeuiColors colors;
+  final BeuiTranslator strings;
   final _MakeButton makeButton;
 
   @override
@@ -741,7 +770,7 @@ class _PaginationWindowState extends State<_PaginationWindow> {
               height: rect.height,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: widget.colors.foreground,
+                  color: widget.colors.primary,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -773,7 +802,7 @@ class _PaginationWindowState extends State<_PaginationWindow> {
             ),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: widget.colors.foreground,
+                color: widget.colors.primary,
                 shape: BoxShape.circle,
               ),
             ),
@@ -855,11 +884,11 @@ class _PaginationWindowState extends State<_PaginationWindow> {
     final child = switch (item) {
       BeuiPaginationPage(:final page) => widget.makeButton(
         target: page,
-        label: 'Page $page',
+        label: widget.strings('page', {'page': page}),
         selected: isCurrent,
         hoverBackground: !isCurrent,
         foreground: isCurrent
-            ? widget.colors.background
+            ? widget.colors.primaryForeground
             : widget.colors.mutedForeground,
         background: Colors.transparent,
         child: Stack(alignment: Alignment.center, children: [Text('$page')]),
@@ -931,12 +960,9 @@ class _PaginationWindowState extends State<_PaginationWindow> {
   Widget _ellipsis(BeuiPaginationGap direction, Key renderKey) {
     final back = direction == BeuiPaginationGap.start;
     final target = widget.current + (back ? -widget.jump : widget.jump);
-    final label = back
-        ? 'Back ${widget.jump} pages'
-        : 'Forward ${widget.jump} pages';
     return widget.makeButton(
       target: target,
-      label: label,
+      label: widget.strings(back ? 'back' : 'forward', {'count': widget.jump}),
       foreground: widget.colors.mutedForeground,
       child: _EllipsisGlyph(back: back, reduce: widget.reduce),
       key: ValueKey('pagination-gap-${direction.name}'),
