@@ -1,15 +1,22 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../locale/beui_locale.dart';
 import '_format.dart';
 
 /// Resolves the number surface's formatter without depending on widget state.
+///
+/// [locale] is `true`, `false` or a BCP 47 tag. `true` uses [contextFormat]
+/// (the [BeuiLocaleProvider]'s formatter) when there is one. Otherwise, and for
+/// a tag, grouping follows the en-US convention: Flutter core has no
+/// locale-aware number formatting, so a tag needs [formatNumber] to be honoured.
 String beuiFormatTickerNumber({
   required num value,
   required int decimals,
-  required bool locale,
+  required Object locale,
   required String Function(int value)? legacyFormat,
   required String Function(num roundedValue)? formatNumber,
+  BeuiNumberFormatter? contextFormat,
 }) {
   if (formatNumber == null && legacyFormat != null) {
     if (!value.isFinite) {
@@ -26,7 +33,10 @@ String beuiFormatTickerNumber({
   if (places > 100) {
     throw RangeError.range(places, 0, 100, 'decimals');
   }
-  if (locale) return _localeString(rounded, places);
+  if (locale == true && contextFormat != null) {
+    return contextFormat(rounded);
+  }
+  if (locale != false) return _localeString(rounded, places);
   return _sourceFixed(rounded, places);
 }
 

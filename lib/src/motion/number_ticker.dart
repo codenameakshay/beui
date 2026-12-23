@@ -3,6 +3,7 @@ import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:flutter/widgets.dart';
 
+import '../locale/beui_locale.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_number_ticker_format.dart';
@@ -45,12 +46,16 @@ class BeuiNumberTicker extends StatefulWidget {
     this.blur = false,
     this.locale = false,
     this.startOnView = true,
+    this.animateOnMount = true,
     this.decimals = 0,
     this.format,
     this.formatNumber,
     this.style,
     super.key,
-  });
+  }) : assert(
+         locale is bool || locale is String,
+         'locale is a bool or a BCP 47 tag',
+       );
 
   /// The current value, rounded to [decimals] places before display.
   final num value;
@@ -78,14 +83,25 @@ class BeuiNumberTicker extends StatefulWidget {
   /// Add a small blur during digit rolls (source `blur`).
   final bool blur;
 
-  /// Insert locale group separators (thousands commas).
-  final bool locale;
+  /// Insert locale group separators (thousands commas). `true` uses the
+  /// [BeuiLocaleProvider]'s `formatNumber` when one is set, and en-US grouping
+  /// otherwise. A BCP 47 tag, such as `'de-DE'`, pins the locale. Flutter core
+  /// has no locale-aware grouping, so a tag is honoured through [formatNumber]
+  /// and otherwise groups the en-US way.
+  ///
+  /// Source `locale: boolean | string`. Must be a `bool` or a `String`.
+  final Object locale;
 
   /// Hold the entrance until 60% of the ticker is visible in the nearest
   /// enclosing scrollable (source `startOnView`, default true; `amount: 0.6`,
   /// once only). Without an enclosing scrollable the ticker counts as visible
   /// and arms on the first layout.
   final bool startOnView;
+
+  /// Play the roll on first mount (source `animateOnMount`, default true). Set
+  /// false to show the first value as it is and roll only on later changes,
+  /// such as a slider-driven price.
+  final bool animateOnMount;
 
   /// Legacy integer formatter, retained for compatibility.
   ///
@@ -114,23 +130,27 @@ class _BeuiNumberTickerState extends State<BeuiNumberTicker>
   static const double _inViewAmount = 0.6;
 
   // Whether the entrance has been triggered (mount, or in-view arming). Until
-  // then every digit column holds at 0 — the source's gated `animate`.
-  late bool _armed = !widget.startOnView;
+  // then every digit column holds at 0 — the source's gated `animate`. Without
+  // animateOnMount the digits are armed from the start and show their value.
+  late bool _armed = !widget.startOnView || !widget.animateOnMount;
 
   // Whether the staggered entrance reveal has already played. After it has,
   // live value changes roll every digit with no per-digit delay (source).
-  bool _entered = false;
+  late bool _entered = !widget.animateOnMount;
   Timer? _enterTimer;
 
-  @override
-  void initState() {
-    super.initState();
-    if (_armed) _startEnterWindow();
-  }
+  // The locale provider's number formatter, read in didChangeDependencies so
+  // the formatting path never touches a context (the arming callbacks run
+  // outside build).
+  BeuiNumberFormatter? _localeFormat;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _localeFormat = BeuiLocaleProvider.maybeOf(context)?.formatNumber;
+    // The reveal window needs the formatted text, so it starts here rather
+    // than in initState.
+    if (_armed && !_entered) _startEnterWindow();
     // startOnView needs an enclosing scrollable to measure against; without
     // one the widget counts as fully visible — arm on the first layout.
     if (!_armed && Scrollable.maybeOf(context) == null) {
@@ -155,7 +175,14 @@ class _BeuiNumberTickerState extends State<BeuiNumberTicker>
   /// The stagger is a one-shot entrance flourish; a single timer drops the
   /// per-digit delay once the reveal window has passed.
   void _startEnterWindow() {
-    final text = _format();
+    if (_entered || _enterTimer != null) return;
+    final String text;
+    try {
+      text = _format();
+    } catch (_) {
+      // Invalid input: build reports it. Nothing to time here.
+      return;
+    }
     final total = widget.duration + widget.stagger * (text.length - 1);
     _enterTimer = Timer(total, () {
       if (mounted) setState(() => _entered = true);
@@ -175,6 +202,7 @@ class _BeuiNumberTickerState extends State<BeuiNumberTicker>
       locale: widget.locale,
       legacyFormat: widget.format,
       formatNumber: widget.formatNumber,
+      contextFormat: _localeFormat,
     );
     final pad = widget.pad;
     return pad != null ? s.padLeft(pad, '0') : s;
@@ -223,6 +251,7 @@ class _BeuiNumberTickerState extends State<BeuiNumberTicker>
             blur: widget.blur,
             reduce: reduce,
             armed: reduce || _armed,
+            animateOnMount: widget.animateOnMount,
             style: style,
           ),
         );
@@ -263,6 +292,7 @@ class _Digit extends StatefulWidget {
     required this.blur,
     required this.reduce,
     required this.armed,
+    required this.animateOnMount,
     required this.style,
     super.key,
   });
@@ -273,6 +303,7 @@ class _Digit extends StatefulWidget {
   final bool blur;
   final bool reduce;
   final bool armed;
+  final bool animateOnMount;
   final TextStyle style;
 
   @override
@@ -293,7 +324,8 @@ class _DigitState extends State<_Digit> {
   // Roll bookkeeping for the blur window: [_prevTarget] is where the column
   // was last told to sit; each change is a new roll and bumps [_rollGen],
   // which re-keys (restarts) the blur's fixed time window.
-  int _prevTarget = 0;
+  // Without animateOnMount a digit starts on its own value: no roll, no blur.
+  late int _prevTarget = widget.animateOnMount ? 0 : widget.digit;
   int _rollGen = 0;
 
   @override
@@ -425,7 +457,7 @@ class _DigitState extends State<_Digit> {
     // so this mirrors the source's `{ duration, ease: EASE_OUT }` tween.
     Widget digitRoll = SingleMotionBuilder(
       value: target.toDouble(),
-      from: 0,
+      from: widget.animateOnMount ? 0 : widget.digit.toDouble(),
       motion: motionFor(
         context,
         CurvedMotion(widget.duration, beuiEaseOut),

@@ -204,7 +204,7 @@ void main() {
         expect(opacity(LucideIcons.eye_off), 0);
         expect(
           tester.getSize(find.bySemanticsLabel('Show card details')),
-          const Size(40, 40),
+          const Size(36, 36), // upstream size-9 (was size-10)
         );
         await tester.tap(find.bySemanticsLabel('Show card details'));
         await tester.pump();
