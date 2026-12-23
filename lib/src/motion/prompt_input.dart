@@ -494,14 +494,23 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   // The text as of the last edit, to see whether a slash was just typed.
   String _lastText = '';
 
+  // The caller's own handler on a focus node it passed in. It runs first, and
+  // goes back on the node when the composer lets go of it.
+  FocusOnKeyEventCallback? _callerKeys;
+  // Enter was taken on the way down, so its repeats must not type newlines.
+  bool _enterTaken = false;
+  // Escape already closed the list through the overlay, before the key
+  // reached the field. The field still has to keep it from what is around.
+  bool _escapeTaken = false;
+
   /// Bumped each time Enter is swallowed mid-stream, to flash the stop button.
   int _stopPulse = 0;
 
   // Auto-grow measurement cache — see [_composerHeight].
   String? _measuredText;
   double? _measuredWidth;
-  double? _measuredFontSize;
-  double? _measuredLineHeight;
+  TextStyle? _measuredStyle;
+  TextScaler? _measuredScaler;
   int? _measuredMaxRows;
   int _measuredRows = 0;
 
@@ -538,9 +547,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       _ownsFocus = true;
       _focusNode = FocusNode(debugLabel: 'BeuiPromptInput');
     }
-    _focusNode
-      ..addListener(_onFocusChange)
-      ..onKeyEvent = _onFieldKey;
+    _attachFocus();
     _lastText = _controller.text;
     _controller.addListener(_onTextTick);
     _internalModel =
@@ -565,14 +572,13 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       }
       _controller.addListener(_onTextTick);
       _lastText = _controller.text;
-    } else if (widget.value != null &&
-        widget.value != oldWidget.value &&
-        widget.value != _controller.text) {
-      // Controlled external update.
-      _controller.value = TextEditingValue(
-        text: widget.value!,
-        selection: TextSelection.collapsed(offset: widget.value!.length),
-      );
+    } else if (widget.value != null) {
+      // Compared with the field, not with the last value: a parent that caps
+      // an edit passes the same value again.
+      _showValue();
+    } else if (oldWidget.value != null && widget.controller == null) {
+      // Controlled back to null: the field starts again from its default.
+      _controller.text = widget.defaultValue;
     }
 
     // A controlled model going back to null hands the picker back to its own
@@ -584,9 +590,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
     }
 
     if (widget.focusNode != oldWidget.focusNode) {
-      _focusNode
-        ..removeListener(_onFocusChange)
-        ..onKeyEvent = null;
+      _detachFocus();
       if (_ownsFocus) _focusNode.dispose();
       if (widget.focusNode != null) {
         _ownsFocus = false;
@@ -595,21 +599,52 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
         _ownsFocus = true;
         _focusNode = FocusNode(debugLabel: 'BeuiPromptInput');
       }
-      _focusNode
-        ..addListener(_onFocusChange)
-        ..onKeyEvent = _onFieldKey;
+      _attachFocus();
+      _focused = _focusNode.hasFocus;
     }
   }
 
   @override
   void dispose() {
     _controller.removeListener(_onTextTick);
-    _focusNode
-      ..removeListener(_onFocusChange)
-      ..onKeyEvent = null;
+    _detachFocus();
     if (_ownsController) _controller.dispose();
     if (_ownsFocus) _focusNode.dispose();
     super.dispose();
+  }
+
+  void _attachFocus() {
+    _callerKeys = _focusNode.onKeyEvent;
+    _focusNode
+      ..addListener(_onFocusChange)
+      ..onKeyEvent = _onFieldKey;
+  }
+
+  void _detachFocus() {
+    _focusNode
+      ..removeListener(_onFocusChange)
+      ..onKeyEvent = _callerKeys;
+    _callerKeys = null;
+  }
+
+  /// Puts the controlled value back in the field when the two differ.
+  void _showValue() {
+    final value = widget.value;
+    if (value == null || value == _controller.text) return;
+    _controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  /// Reports an edit. A parent that has not taken it by the next frame keeps
+  /// its own text in the field, as a controlled textarea does.
+  void _report(String text) {
+    widget.onValueChange?.call(text);
+    if (widget.value == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showValue();
+    });
   }
 
   void _onFocusChange() {
@@ -670,12 +705,21 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   }
 
   KeyEventResult _onFieldKey(FocusNode node, KeyEvent event) {
+    final caller = _callerKeys?.call(node, event) ?? KeyEventResult.ignored;
+    if (caller != KeyEventResult.ignored) return caller;
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) _enterTaken = false;
+    final escapeTaken = _escapeTaken;
+    _escapeTaken = false;
     final key = event.logicalKey;
     final isEnter =
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter;
     final shift = HardwareKeyboard.instance.isShiftPressed;
+    if (key == LogicalKeyboardKey.escape && escapeTaken) {
+      return KeyEventResult.handled;
+    }
+    if (isEnter && _enterTaken) return KeyEventResult.handled;
     // Nothing is captured while an IME composition is active.
     final composing = _controller.value.composing;
     final isComposing = composing.isValid && !composing.isCollapsed;
@@ -695,6 +739,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
         if ((isEnter && !shift) || key == LogicalKeyboardKey.tab) {
           final active = slash.active;
           if (active != null) _pickCommand(active);
+          _enterTaken = isEnter;
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.escape) {
@@ -725,6 +770,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       widget.onSubmitBlocked?.call(BeuiPromptBlockedReason.empty);
       return KeyEventResult.ignored;
     }
+    _enterTaken = true;
     _submit();
     return KeyEventResult.handled;
   }
@@ -757,14 +803,14 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
     );
   }
 
-  TextStyle _hiddenComposerStyle(BeuiAgentTheme agent) {
-    final m = _composerMetrics(agent);
-    return TextStyle(
-      fontSize: m.fontSize,
-      height: m.height,
-      leadingDistribution: TextLeadingDistribution.even,
-      letterSpacing: 0,
-    );
+  /// The style the field draws with: [_composerStyle] over the theme's own
+  /// input style, which is where the font family comes from.
+  TextStyle _drawnStyle(BuildContext context, TextStyle style) {
+    final theme = Theme.of(context);
+    final base = theme.useMaterial3
+        ? theme.textTheme.bodyLarge
+        : theme.textTheme.titleMedium;
+    return base?.merge(style) ?? style;
   }
 
   StrutStyle _composerStrut(BeuiAgentTheme agent) {
@@ -779,14 +825,6 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
     );
   }
 
-  double _resolvedLineHeight(BeuiAgentTheme agent) {
-    final m = _composerMetrics(agent);
-    return m.height * m.fontSize;
-  }
-
-  double _resolvedFontSize(BeuiAgentTheme agent) =>
-      _composerMetrics(agent).fontSize;
-
   /// The source's `resizeTextarea`: measure the wrapped text in a mirror of the
   /// field's content box, then clamp the row count to [minRows]…[maxRows].
   ///
@@ -795,24 +833,30 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   /// keep it cheap:
   ///
   ///  * The result is memoised on everything it depends on (text, available
-  ///    width, resolved font size and line height), so a rebuild that changes
+  ///    width, drawn style and text scale), so a rebuild that changes
   ///    none of them — a focus change, a hover, an animation tick — reuses it.
   ///  * The painter is capped at [maxRows] lines. Past that the row count is
   ///    clamped anyway, so laying out the remaining thousands of lines only to
   ///    throw the number away is pure waste; `maxLines` makes it stop.
   double _composerHeight(BuildContext context, double maxWidth) {
     final agent = BeuiAgentTheme.of(context);
-    final lineHeight = _resolvedLineHeight(agent);
-    final fontSize = _resolvedFontSize(agent);
-    // The field's content box is inset by the source's `px-2`.
-    final textWidth = maxWidth.isFinite ? maxWidth - 16 : double.infinity;
+    final metrics = _composerMetrics(agent);
+    final scaler = MediaQuery.textScalerOf(context);
+    final lineHeight = scaler.scale(metrics.fontSize) * metrics.height;
+    final style = _drawnStyle(
+      context,
+      _composerStyle(BeuiColors.resolve(context), agent),
+    );
+    // The field's content box is inset by the source's `px-2`, and an editable
+    // keeps room for its 2px caret and a 1px gap at the end of the line.
+    final textWidth = maxWidth.isFinite ? maxWidth - 16 - 3 : double.infinity;
     final text = _controller.text;
 
     final cacheHit =
         _measuredText == text &&
         _measuredWidth == textWidth &&
-        _measuredFontSize == fontSize &&
-        _measuredLineHeight == lineHeight &&
+        _measuredStyle == style &&
+        _measuredScaler == scaler &&
         _measuredMaxRows == widget.maxRows;
 
     if (!cacheHit) {
@@ -820,7 +864,8 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       if (textWidth.isFinite && textWidth > 0) {
         final painter = TextPainter(
           // The source appends a zero-width space so a trailing newline counts.
-          text: TextSpan(text: '$text​', style: _hiddenComposerStyle(agent)),
+          text: TextSpan(text: '$text​', style: style),
+          textScaler: scaler,
           strutStyle: _composerStrut(agent),
           textDirection: Directionality.of(context),
           maxLines: widget.maxRows,
@@ -830,8 +875,8 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       }
       _measuredText = text;
       _measuredWidth = textWidth;
-      _measuredFontSize = fontSize;
-      _measuredLineHeight = lineHeight;
+      _measuredStyle = style;
+      _measuredScaler = scaler;
       _measuredMaxRows = widget.maxRows;
       _measuredRows = rows;
     }
@@ -923,7 +968,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       _cursorQuery = null;
       _glide = false;
     });
-    widget.onValueChange?.call(next);
+    _report(next);
     widget.onCommand?.call(command.value);
     _focusNode.requestFocus();
   }
@@ -933,6 +978,12 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
     final slash = _resolveSlash();
     if (slash.slashAt < 0) return;
     setState(() => _dismissedAt = slash.slashAt);
+  }
+
+  /// Escape, heard by the overlay before the key reaches the field.
+  void _dismissFromOverlay() {
+    _escapeTaken = _focusNode.hasPrimaryFocus;
+    _dismissCommands();
   }
 
   // ---------------------------------------------------------------------------
@@ -1054,7 +1105,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                           ),
                         ),
                         onChanged: (v) {
-                          widget.onValueChange?.call(v);
+                          _report(v);
                           if (widget.value == null) setState(() {});
                         },
                       ),
@@ -1077,6 +1128,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
               onActionsOpenChange: (v) => setState(() => _actionsOpen = v),
               onAction: (v) {
                 widget.onAction?.call(v);
+                if (!mounted) return;
                 setState(() => _actionsOpen = false);
               },
               leadingAction: widget.leadingAction,
@@ -1106,7 +1158,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
         open: slash.open,
         barrier: false,
         trapFocus: false,
-        onDismiss: _dismissCommands,
+        onDismiss: _dismissFromOverlay,
         enterDuration: const Duration(milliseconds: 180),
         exitDuration: const Duration(milliseconds: 120),
         overlayBuilder: (context, animation, link) => _CommandsOverlay(
@@ -1134,8 +1186,10 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
 // Attachment rail
 // ---------------------------------------------------------------------------
 
-/// Chip height — sized so a 20px thumbnail clears its 4px inset on both sides.
-const double _chipHeight = 28;
+/// Chip height: 28px, so a 20px thumbnail clears its 4px inset on both sides,
+/// and taller when large text needs it.
+double _chipHeight(BuildContext context) =>
+    math.max(28, MediaQuery.textScalerOf(context).scale(12) * 1.5 + 8);
 
 /// The horizontal chip rail above the field.
 ///
@@ -1167,7 +1221,7 @@ class _AttachmentRail extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: SizedBox(
-        height: _chipHeight,
+        height: _chipHeight(context),
         child: Semantics(
           container: true,
           explicitChildNodes: true,
@@ -1346,7 +1400,7 @@ class _AttachmentChip extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: SizedBox(height: _chipHeight, child: body),
+        child: SizedBox(height: _chipHeight(context), child: body),
       ),
     );
   }
@@ -1383,7 +1437,24 @@ class _UploadWashState extends State<_UploadWash>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     );
-    if (widget.progress == null && !widget.reduce) _sweep.repeat();
+    _syncSweep();
+  }
+
+  @override
+  void didUpdateWidget(_UploadWash old) {
+    super.didUpdateWidget(old);
+    _syncSweep();
+  }
+
+  /// Runs only while there is no progress to show.
+  void _syncSweep() {
+    final sweeping = widget.progress == null && !widget.reduce;
+    if (sweeping == _sweep.isAnimating) return;
+    if (sweeping) {
+      _sweep.repeat();
+    } else {
+      _sweep.stop();
+    }
   }
 
   @override
