@@ -375,12 +375,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Upstream names each tick by its place in the rail, not its preview
+      // text: "Go to {sender} message {index} of {total}".
       expect(
-        find.bySemanticsLabel(RegExp(r'Go to user message: Custom A')),
+        find.bySemanticsLabel('Go to user message 1 of 6'),
         findsOneWidget,
       );
       expect(
-        find.bySemanticsLabel(RegExp(r'Go to assistant message: Custom B')),
+        find.bySemanticsLabel('Go to assistant message 2 of 6'),
         findsOneWidget,
       );
     });

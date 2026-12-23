@@ -534,14 +534,14 @@ void main() {
       await tester.pumpWidget(scroller(controller: controller));
       await tester.pumpAndSettle();
 
-      expect(find.text('Jump to latest'), findsNothing);
+      expect(find.byIcon(LucideIcons.arrow_down), findsNothing);
 
       controller.jumpTo(0);
       await tester.pump();
       await tester.drag(find.text('row 1'), const Offset(0, 30));
       await tester.pumpAndSettle();
 
-      expect(find.text('Jump to latest'), findsOneWidget);
+      expect(find.byIcon(LucideIcons.arrow_down), findsOneWidget);
     });
 
     testWidgets('tapping it returns to the live edge', (tester) async {
@@ -555,7 +555,7 @@ void main() {
       await tester.drag(find.text('row 1'), const Offset(0, 30));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Jump to latest'));
+      await tester.tap(find.byIcon(LucideIcons.arrow_down));
       await tester.pumpAndSettle();
 
       expect(
@@ -575,10 +575,11 @@ void main() {
       await tester.pump();
       await tester.drag(find.text('row 1'), const Offset(0, 30));
       await tester.pumpAndSettle();
-      expect(find.text('Jump to latest'), findsNothing);
+      expect(find.byIcon(LucideIcons.arrow_down), findsNothing);
     });
 
     testWidgets('counts messages that arrive while detached', (tester) async {
+      final handle = tester.ensureSemantics();
       final controller = ScrollController();
       addTearDown(controller.dispose);
       final counts = <int>[];
@@ -619,7 +620,10 @@ void main() {
 
       expect(counts, isNotEmpty);
       expect(counts.last, 3);
-      expect(find.text('Jump to latest'), findsOneWidget);
+      // The button is icon-only now (source `size-8`), so its name is the
+      // accessible label rather than visible text.
+      expect(find.bySemanticsLabel('Jump to latest'), findsOneWidget);
+      handle.dispose();
     });
 
     testWidgets('has the full interactive contract', (tester) async {
@@ -1053,54 +1057,57 @@ void main() {
       expect(mid, lessThan(settled));
     });
 
-    testWidgets('a collapsible bubble expands through intermediate heights', (
-      tester,
-    ) async {
-      const long =
-          'One two three four five six seven eight nine ten. Eleven twelve '
-          'thirteen fourteen fifteen sixteen seventeen eighteen nineteen. '
-          'Twenty twentyone twentytwo twentythree twentyfour twentyfive.';
+    // Upstream opens a collapsible at its full height at once and wipes the new
+    // lines in with a mask; the height no longer animates.
+    testWidgets(
+      'a collapsible bubble opens at full height and wipes its text in',
+      (tester) async {
+        const long =
+            'One two three four five six seven eight nine ten. Eleven twelve '
+            'thirteen fourteen fifteen sixteen seventeen eighteen nineteen. '
+            'Twenty twentyone twentytwo twentythree twentyfour twentyfive.';
 
-      await tester.pumpWidget(
-        _app(
-          Center(
-            child: SizedBox(
-              width: 240,
-              child: BeuiMessageBubble(
-                animateIn: false,
-                child: BeuiMessageBubbleContent(
-                  child: BeuiMessageBubbleCollapsible(
-                    collapsedLines: 2,
-                    child: Text(long),
+        await tester.pumpWidget(
+          _app(
+            Center(
+              child: SizedBox(
+                width: 240,
+                child: BeuiMessageBubble(
+                  animateIn: false,
+                  child: BeuiMessageBubbleContent(
+                    child: BeuiMessageBubbleCollapsible(
+                      collapsedLines: 2,
+                      child: Text(long),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      final collapsed = tester
-          .getSize(find.byType(BeuiMessageBubbleCollapsible))
-          .height;
+        final collapsed = tester
+            .getSize(find.byType(BeuiMessageBubbleCollapsible))
+            .height;
 
-      await tester.tap(find.text('Show more'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 80));
-      final mid = tester
-          .getSize(find.byType(BeuiMessageBubbleCollapsible))
-          .height;
+        await tester.tap(find.text('Show more'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        final mid = tester
+            .getSize(find.byType(BeuiMessageBubbleCollapsible))
+            .height;
 
-      await tester.pumpAndSettle();
-      final open = tester
-          .getSize(find.byType(BeuiMessageBubbleCollapsible))
-          .height;
+        await tester.pumpAndSettle();
+        final open = tester
+            .getSize(find.byType(BeuiMessageBubbleCollapsible))
+            .height;
 
-      expect(open, greaterThan(collapsed));
-      expect(mid, greaterThan(collapsed));
-      expect(mid, lessThan(open));
-    });
+        expect(open, greaterThan(collapsed));
+        // The box is at full height from the first frame, not a tween.
+        expect(mid, open);
+      },
+    );
 
     testWidgets('reduced motion snaps the collapse without throwing', (
       tester,

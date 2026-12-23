@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show FontFeature, ImageFilter;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
@@ -16,6 +17,33 @@ import '_focus_ring.dart';
 import '_hit_target.dart';
 import '_transcript.dart';
 import 'message.dart';
+import 'tooltip.dart';
+
+/// English strings for [BeuiMessageScroller]. Override per instance with
+/// `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `messageScroller`, the same keys as the source's
+/// `messageScrollerMessages`. `{index}` and `{total}` fill the rail's labels.
+/// Order: per-instance `labels`, the app's provider, then the themed
+/// [BeuiAgentStrings] for the keys it covers, then these English defaults.
+const Map<String, String> beuiMessageScrollerMessages = {
+  'label': 'Conversation',
+  'jumpToLatest': 'Jump to latest',
+  'navigationLabel': 'Message navigation',
+  'preview': 'Message',
+  'goToUser': 'Go to user message {index} of {total}',
+  'goToAssistant': 'Go to assistant message {index} of {total}',
+  'goToMessage': 'Go to conversation message {index} of {total}',
+};
+
+/// A translated string. A key the caller or the app overrides wins; otherwise
+/// the themed [BeuiAgentStrings] value is used, so a theme keeps working.
+String _themedOr(BeuiTranslator t, String key, String themed) {
+  final overridden =
+      (t.labels?.containsKey(key) ?? false) ||
+      (t.provided?.containsKey(key) ?? false);
+  return overridden ? t(key) : themed;
+}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -267,6 +295,7 @@ class BeuiMessageScroller extends StatefulWidget {
     this.showJumpToLatest = true,
     this.jumpToLatestLabel,
     this.onUnreadCountChange,
+    this.labels,
     super.key,
   }) : itemCount = null,
        itemBuilder = null;
@@ -306,6 +335,7 @@ class BeuiMessageScroller extends StatefulWidget {
     this.showJumpToLatest = true,
     this.jumpToLatestLabel,
     this.onUnreadCountChange,
+    this.labels,
     super.key,
   }) : child = null,
        assert(itemCount >= 0);
@@ -383,21 +413,27 @@ class BeuiMessageScroller extends StatefulWidget {
   /// Scroll physics for the viewport. Defaults to platform clamping physics.
   final ScrollPhysics? scrollPhysics;
 
-  /// Shows the built-in "jump to latest" pill when the reader has scrolled
-  /// away from the live edge (default true).
+  /// Shows the built-in "jump to latest" button when the reader has scrolled
+  /// away from the live edge while following output (source `jumpButton`,
+  /// default true).
   ///
-  /// The pill carries an unread count of messages that arrived while detached.
-  /// Set false to render nothing and drive your own affordance from
-  /// [onFollowChange] / [onUnreadCountChange] + [BeuiMessageScrollerState.scrollToEnd].
+  /// The button is an icon-only circle with a tooltip. Set false to render
+  /// nothing and drive your own affordance from [onFollowChange] /
+  /// [onUnreadCountChange] + [BeuiMessageScrollerState.scrollToEnd].
   final bool showJumpToLatest;
 
-  /// Accessible label and tooltip for the jump-to-latest pill. Overrides
+  /// Accessible label and tooltip for the jump-to-latest button. Overrides
   /// [BeuiAgentStrings.jumpToLatest] for this scroller.
   final String? jumpToLatestLabel;
 
   /// Reports the number of messages that have arrived since the reader left
-  /// the live edge. Fires with 0 when the reader returns.
+  /// the live edge. Fires with 0 when the reader returns. The count is no
+  /// longer drawn on the button, matching the source.
   final ValueChanged<int>? onUnreadCountChange;
+
+  /// Per-instance strings, keyed as [beuiMessageScrollerMessages]. They win
+  /// over the app's provider and the themed defaults.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiMessageScroller> createState() => BeuiMessageScrollerState();
@@ -595,14 +631,17 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
 
     if (useSmooth) {
       _animatingFollow = true;
+      // The guard holds until this glide has actually finished, however long
+      // the frames take. A 320ms timer used to release it first under load, and
+      // the rest of a long glide then read as the reader scrolling away. The
+      // timer below is only a fallback for a glide that never reports back.
+      // Token-gated so a *later* follow's guard is never cleared by an earlier
+      // timer — the re-arm loop the audit found.
       _controller
           .animateTo(max, duration: _followDuration, curve: Curves.easeOut)
           .whenComplete(() => _clearProgrammatic(token));
-      // Source clears the guard after ~320ms even if animation is interrupted.
-      // Token-gated so a *later* follow's guard is never cleared by an earlier
-      // timer — the re-arm loop the audit found.
       _programmaticClear = Timer(
-        _followDuration,
+        _programmaticFallback,
         () => _clearProgrammatic(token),
       );
     } else {
@@ -615,6 +654,10 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
 
   /// Live-edge glide duration, matching the source's programmatic-scroll lock.
   static const Duration _followDuration = Duration(milliseconds: 320);
+
+  /// Longest a programmatic scroll may hold the guard if it never reports its
+  /// end (source: 1200ms with `scrollend`, 320ms without).
+  static const Duration _programmaticFallback = Duration(milliseconds: 1200);
 
   /// Releases the programmatic guard if [token] is still the current scroll.
   void _clearProgrammatic(int token) {
@@ -658,7 +701,7 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     ).whenComplete(() => _clearProgrammatic(token));
     if (useSmooth) {
       _programmaticClear = Timer(
-        _followDuration,
+        _programmaticFallback,
         () => _clearProgrammatic(token),
       );
     } else {
@@ -666,10 +709,35 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     }
   }
 
+  /// This scroller's strings: `labels`, then the app's provider, then English.
+  BeuiTranslator _translator() => BeuiTranslator.of(
+    context,
+    'messageScroller',
+    beuiMessageScrollerMessages,
+    widget.labels,
+  );
+
+  /// The rail tick's accessible name, through the translator (source
+  /// `goToUser` / `goToAssistant` / `goToMessage`, with the position and total).
+  String _tickLabel(
+    BeuiTranslator t,
+    BeuiMessageFrom? from,
+    int index,
+    int total,
+  ) {
+    final key = from == BeuiMessageFrom.user
+        ? 'goToUser'
+        : from == BeuiMessageFrom.assistant
+        ? 'goToAssistant'
+        : 'goToMessage';
+    return t(key, {'index': index, 'total': total});
+  }
+
   List<BeuiMessageScrollerRailItem> _resolvedRailItems() {
     final explicit = widget.railItems;
     if (explicit != null) return explicit;
 
+    final preview = _translator()('preview');
     final out = <BeuiMessageScrollerRailItem>[];
     for (final id in _anchorOrder) {
       final a = _anchors[id];
@@ -677,7 +745,7 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
       out.add(
         BeuiMessageScrollerRailItem(
           id: a.id,
-          label: a.label ?? 'Message',
+          label: a.label ?? preview,
           description: a.description,
           from: a.from,
         ),
@@ -844,7 +912,6 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = BeuiColors.resolve(context);
     final railItems = _resolvedRailItems();
     final isOverflowing =
         _controller.hasClients && _controller.position.maxScrollExtent > 1;
@@ -861,7 +928,9 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     // role, so a non-English app relabels the transcript once instead of at
     // every call site.
     final strings = BeuiAgentTheme.of(context).strings;
-    final transcriptLabel = widget.label ?? strings.conversation;
+    final t = _translator();
+    final transcriptLabel =
+        widget.label ?? _themedOr(t, 'label', strings.conversation);
 
     final viewport = _ScrollerFocus(
       onKey: _onKey,
@@ -907,9 +976,9 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
             child: Align(
               child: _JumpToLatest(
                 visible: widget.followOutput && !isFollowing,
-                label: widget.jumpToLatestLabel ?? strings.jumpToLatest,
-                unread: _unread,
-                colors: colors,
+                label:
+                    widget.jumpToLatestLabel ??
+                    _themedOr(t, 'jumpToLatest', strings.jumpToLatest),
                 onTap: () {
                   _setFollowing(true);
                   scrollToEnd(smooth: true);
@@ -950,9 +1019,17 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
                 end: 4,
                 width: 28,
                 child: _MessageRail(
-                  label: widget.navigationLabel ?? strings.messageNavigation,
+                  label:
+                      widget.navigationLabel ??
+                      _themedOr(
+                        t,
+                        'navigationLabel',
+                        strings.messageNavigation,
+                      ),
                   items: railItems,
                   maxPreviewWidth: hostWidth,
+                  tickLabel: (from, index, total) =>
+                      _tickLabel(t, from, index, total),
                   activeId: _activeRailId.isEmpty
                       ? (railItems.isNotEmpty ? railItems.last.id : '')
                       : _activeRailId,
@@ -1017,39 +1094,39 @@ class _ScrollerFocusState extends State<_ScrollerFocus> {
 // Jump-to-latest pill
 // ---------------------------------------------------------------------------
 
-/// Pill exit — deliberately faster than the spring entrance, per the repo
-/// motion rules.
-const _jumpExitMotion = CurvedMotion(Duration(milliseconds: 140), beuiEaseOut);
+/// Enter: 200ms EASE_OUT, rising 8px while it scales up from 0.95 (source
+/// `JUMP_IN`). Exit: 140ms, faster, per the repo motion rules (source
+/// `JUMP_OUT`).
+const _jumpInMotion = CurvedMotion(Duration(milliseconds: 200), beuiEaseOut);
+const _jumpOutMotion = CurvedMotion(Duration(milliseconds: 140), beuiEaseOut);
 
-/// Reduced-motion cross-fade for the pill: no travel, no scale, keep opacity.
-const _jumpReduceMotion = CurvedMotion(
-  Duration(milliseconds: 120),
-  beuiEaseOut,
-);
+/// The distance the button rises over on entrance (source `y: 8`).
+const double _jumpRise = 8;
 
-/// "Jump to latest" affordance shown while the reader is away from the live
-/// edge.
+/// The scale the button enters from (source `scale: 0.95`).
+const double _jumpStartScale = 0.95;
+
+/// "Jump to latest": an icon-only circle shown while the reader is away from the
+/// live edge (source `size-8 rounded-full border-(--color-border-strong)
+/// bg-card text-muted-foreground`, shadow `0 8px 24px -8px rgb(0 0 0 / 0.16)`,
+/// with an `ArrowDown` at `size-4`).
 ///
-/// The scroller already computed everything this needs — `_following`,
-/// `onFollowChange`, `scrollToEnd()` — and rendered nothing, so a reader who
-/// scrolled up during a stream had no way back other than dragging.
-///
-/// Visual language: a muted pill with a hairline edge, matching
-/// [BeuiMessageMarker]. It springs in (opacity + 8px rise + 0.92→1 scale) and
-/// leaves on a 140ms fade.
+/// Hover moves the glyph to `foreground`. Press scales to 0.97 on the press
+/// spring. A tooltip names it, and the accessible name is the same label. Enter
+/// and Space activate it, and it takes focus like any control.
 class _JumpToLatest extends StatefulWidget {
   const _JumpToLatest({
     required this.visible,
     required this.label,
-    required this.unread,
-    required this.colors,
     required this.onTap,
   });
 
+  /// Whether the button is shown. False animates it out and unmounts it.
   final bool visible;
+
+  /// The accessible name and tooltip text.
   final String label;
-  final int unread;
-  final BeuiColors colors;
+
   final VoidCallback onTap;
 
   @override
@@ -1061,32 +1138,58 @@ class _JumpToLatestState extends State<_JumpToLatest> {
   bool _pressed = false;
   bool _focused = false;
 
+  /// Keeps the button's element when its entrance transform comes and goes, so
+  /// a focused button keeps its focus when the entrance settles.
+  final GlobalKey _buttonKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     final agent = BeuiAgentTheme.of(context);
-    final colors = widget.colors;
+    final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final unread = widget.unread;
-    final label = unread > 0
-        ? '${widget.label}, $unread new ${unread == 1 ? 'message' : 'messages'}'
-        : widget.label;
 
-    // The slop wrapper is outermost, and that placement is
-    // load-bearing — an ancestor RenderBox rejects a pointer outside
-    // its own box before any child's hitTest runs, so a nested
-    // BeuiMinHitTarget is dead weight.
-    final pill = BeuiMinHitTarget(
+    final disc = Container(
+      width: 32, // size-8
+      height: 32,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: colors.card,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: colors.borderStrong,
+          width: agent.structure.borderWidth,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 24,
+            spreadRadius: -8,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Icon(
+        LucideIcons.arrow_down,
+        size: 16, // size-4
+        color: _hovered ? colors.foreground : colors.mutedForeground,
+      ),
+    );
+
+    // The slop wrapper is outermost, and that placement is load-bearing: an
+    // ancestor RenderBox rejects a pointer outside its own box before any
+    // child's hitTest runs.
+    final button = BeuiMinHitTarget(
       child: Semantics(
         button: true,
-        label: label,
-        child: Tooltip(
-          message: widget.label,
-          // The Semantics label above already names this control; a
-          // Tooltip that also contributes semantics makes a reader say it twice.
-          excludeFromSemantics: true,
+        label: widget.label,
+        child: BeuiTooltip(
+          content: Text(widget.label),
           child: FocusableActionDetector(
             mouseCursor: SystemMouseCursors.click,
-            onShowHoverHighlight: (v) => setState(() => _hovered = v),
+            onShowHoverHighlight: (v) => setState(() {
+              _hovered = v;
+              if (!v) _pressed = false;
+            }),
             onShowFocusHighlight: (v) => setState(() => _focused = v),
             shortcuts: const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -1108,59 +1211,14 @@ class _JumpToLatestState extends State<_JumpToLatest> {
               onTap: widget.onTap,
               child: BeuiFocusRing(
                 focused: _focused,
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(16),
                 child: SingleMotionBuilder(
                   // 0.97 is this library's press scale.
                   value: (_pressed && !reduce) ? 0.97 : 1.0,
                   motion: motionFor(context, beuiSpringPress, isMovement: true),
                   builder: (context, scale, child) =>
                       Transform.scale(scale: scale, child: child),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: _hovered ? colors.secondary : colors.muted,
-                      borderRadius: agent.shapes.pill,
-                      border: Border.all(
-                        color: colors.borderStrong,
-                        width: agent.structure.borderWidth,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: colors.foreground.withValues(alpha: 0.10),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        10,
-                        6,
-                        12,
-                        6,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.arrow_down,
-                            size: 14,
-                            color: colors.foreground,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            widget.label,
-                            style: agent.typography.action.copyWith(
-                              color: colors.foreground,
-                            ),
-                          ),
-                          if (unread > 0) ...[
-                            const SizedBox(width: 6),
-                            _UnreadBadge(count: unread, colors: colors),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+                  child: disc,
                 ),
               ),
             ),
@@ -1169,85 +1227,36 @@ class _JumpToLatestState extends State<_JumpToLatest> {
       ),
     );
 
-    final target = widget.visible ? 1.0 : 0.0;
-    final base = widget.visible ? beuiSpringSwap : _jumpExitMotion;
-
-    if (reduce) {
-      // Movement dropped, opacity kept — per channel, per the project rule.
-      return SingleMotionBuilder(
-        value: target,
-        motion: motionFor(context, _jumpReduceMotion, isMovement: false),
-        builder: (context, t, child) {
-          final v = t.clamp(0.0, 1.0);
-          if (v <= 0.001) return const SizedBox.shrink();
-          return IgnorePointer(
-            ignoring: !widget.visible,
-            child: ExcludeSemantics(
-              excluding: !widget.visible,
-              child: Opacity(opacity: v, child: child),
-            ),
-          );
-        },
-        child: pill,
-      );
-    }
-
     return SingleMotionBuilder(
-      value: target,
-      motion: motionFor(context, base, isMovement: true),
+      value: widget.visible ? 1.0 : 0.0,
+      motion: widget.visible ? _jumpInMotion : _jumpOutMotion,
       builder: (context, t, child) {
         final v = t.clamp(0.0, 1.0);
         if (v <= 0.001) return const SizedBox.shrink();
+        // Settled: the button is returned bare, with no `Opacity` or `Transform`
+        // left in the tree to hold a layer.
+        final settled = widget.visible && v >= 0.999;
+        Widget out = child!;
+        if (!settled) {
+          // Movement (the rise and the scale) drops under reduced motion. The
+          // fade keeps its timing.
+          if (!reduce) {
+            out = Transform.translate(
+              offset: Offset(0, _jumpRise * (1 - v)),
+              child: Transform.scale(
+                scale: _jumpStartScale + (1 - _jumpStartScale) * v,
+                child: out,
+              ),
+            );
+          }
+          out = Opacity(opacity: v, child: out);
+        }
         return IgnorePointer(
           ignoring: !widget.visible,
-          child: ExcludeSemantics(
-            excluding: !widget.visible,
-            child: Opacity(
-              opacity: v,
-              child: Transform.translate(
-                offset: Offset(0, 8 * (1 - v)),
-                child: Transform.scale(scale: 0.92 + 0.08 * v, child: child),
-              ),
-            ),
-          ),
+          child: ExcludeSemantics(excluding: !widget.visible, child: out),
         );
       },
-      child: pill,
-    );
-  }
-}
-
-/// Count of messages that landed while the reader was away.
-class _UnreadBadge extends StatelessWidget {
-  const _UnreadBadge({required this.count, required this.colors});
-
-  final int count;
-  final BeuiColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 18),
-        height: 18,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 5),
-        decoration: BoxDecoration(
-          color: colors.foreground,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          count > 99 ? '99+' : '$count',
-          style: TextStyle(
-            fontSize: 11,
-            height: 1,
-            letterSpacing: 0,
-            fontWeight: FontWeight.w600,
-            color: colors.background,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ),
+      child: KeyedSubtree(key: _buttonKey, child: button),
     );
   }
 }
@@ -1327,12 +1336,16 @@ class _MessageRail extends StatefulWidget {
     required this.activeId,
     required this.onSelect,
     required this.maxPreviewWidth,
+    required this.tickLabel,
   });
 
   final String label;
   final List<BeuiMessageScrollerRailItem> items;
   final String activeId;
   final ValueChanged<String> onSelect;
+
+  /// The accessible name of the tick at `index` (1-based) of `total`.
+  final String Function(BeuiMessageFrom? from, int index, int total) tickLabel;
 
   /// Width of the transcript the rail overlays — the ceiling for the preview
   /// card.
@@ -1420,6 +1433,7 @@ class _MessageRailState extends State<_MessageRail> {
             for (var i = 0; i < n; i++)
               _MessageRailTick(
                 item: items[i],
+                label: widget.tickLabel(items[i].from, i + 1, n),
                 selected: items[i].id == widget.activeId,
                 highlighted: i == highlightedIndex,
                 scale: _scaleFor(i, highlightedIndex),
@@ -1562,6 +1576,7 @@ class _MessageRailState extends State<_MessageRail> {
 class _MessageRailTick extends StatelessWidget {
   const _MessageRailTick({
     required this.item,
+    required this.label,
     required this.selected,
     required this.highlighted,
     required this.scale,
@@ -1575,6 +1590,9 @@ class _MessageRailTick extends StatelessWidget {
   });
 
   final BeuiMessageScrollerRailItem item;
+
+  /// The tick's accessible name (source `ariaLabel`).
+  final String label;
   final bool selected;
   final bool highlighted;
   final double scale;
@@ -1616,16 +1634,10 @@ class _MessageRailTick extends StatelessWidget {
             builder: (context, value, _) => scaled(value),
           );
 
-    final sender = item.from == BeuiMessageFrom.user
-        ? 'user'
-        : item.from == BeuiMessageFrom.assistant
-        ? 'assistant'
-        : 'conversation';
-
     return Semantics(
       button: true,
       selected: selected,
-      label: 'Go to $sender message: ${item.label}',
+      label: label,
       child: MouseRegion(
         onEnter: (_) => onHover(true),
         cursor: SystemMouseCursors.click,

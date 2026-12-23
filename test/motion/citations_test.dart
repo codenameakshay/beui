@@ -566,12 +566,14 @@ void main() {
       await tester.pumpAndSettle();
 
       final hovered = rowDecoration();
-      // A real affordance, not a foreground 0.8 → 1.0 title shift.
-      expect(hovered.color!.a, closeTo(0.5, 0.01));
+      // A real affordance, not a foreground 0.8 → 1.0 title shift. Upstream
+      // hovers with `bg-foreground/[0.04]` on `rounded-lg`, and a lit row uses
+      // `/[0.07]` (was `muted` at 0.5 on a 6px radius).
+      expect(hovered.color!.a, closeTo(0.04, 0.01));
       expect(
         hovered.borderRadius,
-        BorderRadius.circular(6),
-        reason: 'the 6px radius the row already declared',
+        BorderRadius.circular(8),
+        reason: 'rounded-lg, 8px',
       );
     });
   });

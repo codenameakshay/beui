@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
@@ -10,6 +11,18 @@ import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
+
+/// English strings for [BeuiCitations] and its markers. Override per list with
+/// `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `citations`, the same keys as the source's `citationsMessages`.
+/// `{index}` fills the marker's name. Order: per-instance `labels` (from the
+/// list a marker belongs to, for markers), the app's provider, then these
+/// English defaults.
+const Map<String, String> beuiCitationsMessages = {
+  'title': 'Sources',
+  'viewCitation': 'View citation {index}',
+};
 
 // ---------------------------------------------------------------------------
 // Motion tokens (local curves mirroring the source's per-transition timings)
@@ -124,6 +137,22 @@ class _CitationAnchors {
   static final Map<String, List<String>> _order = <String, List<String>>{};
   static final Map<String, _CitationRevision> _revisions =
       <String, _CitationRevision>{};
+  static final Map<String, BeuiMessages?> _labels = <String, BeuiMessages?>{};
+
+  /// The strings the list under [prefix] was given, for its markers to use.
+  static BeuiMessages? labelsFor(String prefix) => _labels[prefix];
+
+  static void setLabels(String prefix, BeuiMessages? labels) {
+    if (labels == null) {
+      _labels.remove(prefix);
+    } else {
+      _labels[prefix] = labels;
+    }
+  }
+
+  /// The citation a marker last led to under [prefix], lit in its list.
+  static String? highlightedFor(String prefix) =>
+      _revisions[prefix]?.highlighted;
 
   static GlobalKey keyFor(String prefix, String citationId) {
     final bucket = _keys.putIfAbsent(prefix, () => <String, GlobalKey>{});
@@ -184,42 +213,104 @@ class _CitationAnchors {
     _order.remove(prefix);
   }
 
-  /// Opens the host panel (if any) and scrolls to the target row.
+  /// Lights the row for [citationId] under [prefix], opens the host panel if
+  /// one is folded, and brings the row into view.
+  ///
+  /// Upstream does this through the page's URL hash. Flutter has no hash, so the
+  /// registry is the link: it already knows every row by id, so the marker
+  /// reaches its row directly, wherever the marker sits in the tree.
   static bool scrollTo(
     String prefix,
     String citationId, {
     bool reduce = false,
   }) {
     _openers[prefix]?.call(citationId);
-    final target = _keys[prefix]?[citationId]?.currentContext;
-    if (target == null) {
-      // Panel may still be closed / building — retry next frame after open.
+    _revisionFor(prefix).highlight(citationId);
+    // Measure after the frame that opens the panel has built the row. Measuring
+    // now would read the folded panel, where the row may not exist yet, or sits
+    // where it will not be once the panel is open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealRow(prefix, citationId, reduce: reduce, attemptsLeft: 3);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+    return true;
+  }
+
+  /// Scrolls [citationId]'s row into view by the least it takes: nothing when it
+  /// is already visible, its top to the top edge when it is above, its bottom to
+  /// the bottom edge when it is below.
+  ///
+  /// A folded panel builds its rows one frame after it opens, so a row that is
+  /// not there yet is looked for again on the next frames, up to [attemptsLeft].
+  static void _revealRow(
+    String prefix,
+    String citationId, {
+    required bool reduce,
+    required int attemptsLeft,
+  }) {
+    final ctx = _keys[prefix]?[citationId]?.currentContext;
+    // A row can have a context before it has a size: a folded panel can keep
+    // its rows mounted but unlaid-out. Treat that as not there yet, rather than
+    // reading geometry that does not exist.
+    final box = ctx?.findRenderObject();
+    final laidOut = box is RenderBox && box.hasSize;
+    if (ctx == null || !laidOut) {
+      if (attemptsLeft <= 0) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final ctx = _keys[prefix]?[citationId]?.currentContext;
-        if (ctx == null) return;
-        Scrollable.ensureVisible(
-          ctx,
-          alignment: 0.1,
-          duration: reduce ? Duration.zero : const Duration(milliseconds: 280),
-          curve: beuiEaseOut,
+        _revealRow(
+          prefix,
+          citationId,
+          reduce: reduce,
+          attemptsLeft: attemptsLeft - 1,
         );
       });
-      return false;
+      return;
     }
+    final policy = _minimalScrollPolicy(ctx);
+    if (policy == null) return;
     Scrollable.ensureVisible(
-      target,
-      alignment: 0.1,
+      ctx,
+      alignmentPolicy: policy,
       duration: reduce ? Duration.zero : const Duration(milliseconds: 280),
       curve: beuiEaseOut,
     );
-    return true;
   }
+
+  /// Which edge a row must move to in order to show, or null when it is already
+  /// fully visible in its scroll view.
+  static ScrollPositionAlignmentPolicy? _minimalScrollPolicy(
+    BuildContext context,
+  ) {
+    final row = context.findRenderObject();
+    final viewport = Scrollable.maybeOf(context)?.context.findRenderObject();
+    if (row is! RenderBox || viewport is! RenderBox) return null;
+    if (!row.hasSize || !viewport.hasSize) return null;
+    final top = row.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    final bottom = top + row.size.height;
+    if (top < 0) return ScrollPositionAlignmentPolicy.keepVisibleAtStart;
+    if (bottom > viewport.size.height) {
+      return ScrollPositionAlignmentPolicy.keepVisibleAtEnd;
+    }
+    return null;
+  }
+
+  static _CitationRevision _revisionFor(String prefix) =>
+      _revisions.putIfAbsent(prefix, _CitationRevision.new);
 }
 
-/// Notifier for one prefix's row order. A named subclass purely because
-/// `notifyListeners` is protected on [ChangeNotifier].
+/// Notifier for one prefix: its row order, and which row a marker lit. A named
+/// subclass purely because `notifyListeners` is protected on [ChangeNotifier].
 class _CitationRevision extends ChangeNotifier {
   void bump() => notifyListeners();
+
+  /// The citation a marker last led to, lit until another marker is followed.
+  String? highlighted;
+
+  void highlight(String? id) {
+    if (highlighted == id) return;
+    highlighted = id;
+    notifyListeners();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -347,6 +438,12 @@ class _BeuiCitationState extends State<BeuiCitation> {
       'marker derive it, or fix the number at the call site.',
     );
     final display = registered ?? widget.index;
+    final t = BeuiTranslator.of(
+      context,
+      'citations',
+      beuiCitationsMessages,
+      _CitationAnchors.labelsFor(widget.idPrefix),
+    );
 
     // Outermost. Inside a WidgetSpan the paragraph hands each inline child the
     // pointer position unfiltered, so the slop is reachable — but only if
@@ -383,8 +480,9 @@ class _BeuiCitationState extends State<BeuiCitation> {
               label:
                   widget.label ??
                   (display == null
-                      ? 'View citation'
-                      : 'View citation $display'),
+                      // Without a number the name is the bare phrase.
+                      ? t('viewCitation', {'index': ''}).trim()
+                      : t('viewCitation', {'index': display})),
               child: Transform.translate(
                 // -translate-y-0.5 (2 logical px)
                 offset: const Offset(0, -2),
@@ -395,7 +493,7 @@ class _BeuiCitationState extends State<BeuiCitation> {
                   // badge reflowed the whole paragraph.
                   child: BeuiFocusRing(
                     focused: _focused,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(999),
                     child: Container(
                       constraints: const BoxConstraints(
                         minWidth: 16,
@@ -405,10 +503,14 @@ class _BeuiCitationState extends State<BeuiCitation> {
                         vertical: 2, // py-0.5
                       ),
                       decoration: BoxDecoration(
-                        color: colors.muted.withValues(
-                          alpha: 0.6,
-                        ), // bg-muted/60
-                        borderRadius: BorderRadius.circular(6), // rounded-md
+                        // A foreground tint, not muted: muted is the bubble
+                        // colour, so a muted marker would vanish inside one.
+                        color: colors.foreground.withValues(
+                          alpha: _hovered ? 0.12 : 0.07,
+                        ), // bg-foreground/[0.07], hover /[0.12]
+                        borderRadius: BorderRadius.circular(
+                          999,
+                        ), // rounded-full
                       ),
                       // NOTE: no `alignment:` on the Container — that inserts an
                       // unbounded Align, which inside a WidgetSpan grabs the whole
@@ -420,8 +522,8 @@ class _BeuiCitationState extends State<BeuiCitation> {
                         child: Text(
                           display?.toString() ?? '·',
                           style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 11, // text-[11px]
+                            fontWeight: FontWeight.w500, // font-medium
                             height: 1,
                             // Tailwind tracking is `normal`; pin it so an ambient
                             // Material text theme cannot widen the badge.
@@ -660,9 +762,28 @@ class _BeuiCitationListState extends State<BeuiCitationList> {
   late String _resolvedPrefix =
       widget.idPrefix ?? 'citation-list-${identityHashCode(this)}';
 
+  /// The prefix's registry, which tells this list when a marker lights a row.
+  Listenable? _revision;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscribe();
+  }
+
+  void _subscribe() {
+    _revision = _CitationAnchors.revisionFor(_resolvedPrefix)
+      ..addListener(_onRegistryChanged);
+  }
+
+  void _onRegistryChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void didUpdateWidget(BeuiCitationList old) {
     super.didUpdateWidget(old);
+    final previous = _resolvedPrefix;
     if (widget.idPrefix != null && widget.idPrefix != _resolvedPrefix) {
       // Drop anchors registered under the previous auto/old prefix.
       if (old.idPrefix == null || old.idPrefix != widget.idPrefix) {
@@ -670,12 +791,17 @@ class _BeuiCitationListState extends State<BeuiCitationList> {
       }
       _resolvedPrefix = widget.idPrefix!;
     }
+    if (previous != _resolvedPrefix) {
+      _revision?.removeListener(_onRegistryChanged);
+      _subscribe();
+    }
     final ids = widget.citations.map((c) => c.id).toSet();
     _CitationAnchors.prune(_resolvedPrefix, ids);
   }
 
   @override
   void dispose() {
+    _revision?.removeListener(_onRegistryChanged);
     // Only clear when we own a unique auto-generated prefix; shared prefixes
     // (e.g. nested under BeuiCitations) stay registered for the parent.
     if (widget.idPrefix == null) {
@@ -698,6 +824,8 @@ class _BeuiCitationListState extends State<BeuiCitationList> {
       widget.citations.map((c) => c.id).toList(growable: false),
     );
 
+    final lit = _CitationAnchors.highlightedFor(_resolvedPrefix);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -715,6 +843,7 @@ class _BeuiCitationListState extends State<BeuiCitationList> {
               child: _CitationRow(
                 citation: widget.citations[i],
                 index: i + 1,
+                highlighted: widget.citations[i].id == lit,
                 onCitationTap: widget.onCitationTap,
               ),
             ),
@@ -750,6 +879,7 @@ class BeuiCitations extends StatefulWidget {
     this.onCitationTap,
     this.idPrefix,
     this.emptyPlaceholder,
+    this.labels,
     super.key,
   });
 
@@ -798,6 +928,11 @@ class BeuiCitations extends StatefulWidget {
   /// A grounded answer with nothing behind it is a real state, and it used to
   /// render as `Sources 0` over an empty box.
   final Widget? emptyPlaceholder;
+
+  /// Per-instance strings, keyed as [beuiCitationsMessages]. `title` names the
+  /// header; `viewCitation` is the name of this list's markers. They win over the
+  /// app's provider and the English defaults.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiCitations> createState() => _BeuiCitationsState();
@@ -858,6 +993,13 @@ class _BeuiCitationsState extends State<BeuiCitations> {
       _resolvedPrefix,
       widget.citations.map((citation) => citation.id).toList(growable: false),
     );
+    _CitationAnchors.setLabels(_resolvedPrefix, widget.labels);
+    final t = BeuiTranslator.of(
+      context,
+      'citations',
+      beuiCitationsMessages,
+      widget.labels,
+    );
 
     // Advisory, not fatal: a URL-only row is a legitimate (and now correctly
     // *static*) configuration, so this guides rather than crashes.
@@ -879,14 +1021,15 @@ class _BeuiCitationsState extends State<BeuiCitations> {
 
     return Semantics(
       container: true,
-      label: 'Sources',
+      label: t('title'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _CitationsHeader(
             open: _currentOpen,
-            title: widget.title ?? const Text('Sources'),
+            title: widget.title ?? Text(t('title')),
+            titleText: t('title'),
             count: widget.citations.length,
             colors: colors,
             reduce: reduce,
@@ -936,6 +1079,7 @@ class _CitationsHeader extends StatefulWidget {
   const _CitationsHeader({
     required this.open,
     required this.title,
+    required this.titleText,
     required this.count,
     required this.colors,
     required this.reduce,
@@ -944,6 +1088,9 @@ class _CitationsHeader extends StatefulWidget {
 
   final bool open;
   final Widget title;
+
+  /// The title as text, for the accessible name.
+  final String titleText;
   final int count;
   final BeuiColors colors;
   final bool reduce;
@@ -985,10 +1132,10 @@ class _CitationsHeaderState extends State<_CitationsHeader> {
           child: Semantics(
             button: true,
             expanded: widget.open,
-            label: 'Sources, ${widget.count}',
+            label: '${widget.titleText}, ${widget.count}',
             child: BeuiFocusRing(
               focused: _focused,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(999),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 32), // min-h-8
                 child: Padding(
@@ -1019,14 +1166,15 @@ class _CitationsHeaderState extends State<_CitationsHeader> {
                           vertical: 2, // py-0.5
                         ),
                         decoration: BoxDecoration(
-                          color: colors.muted,
+                          // bg-foreground/[0.06]
+                          color: colors.foreground.withValues(alpha: 0.06),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
                           '${widget.count}',
                           style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 11, // text-[11px]
+                            fontWeight: FontWeight.w500, // font-medium
                             height: 1.2,
                             letterSpacing: 0,
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -1060,11 +1208,16 @@ class _CitationRow extends StatefulWidget {
   const _CitationRow({
     required this.citation,
     required this.index,
+    required this.highlighted,
     required this.onCitationTap,
   });
 
   final BeuiCitationItem citation;
   final int index;
+
+  /// Whether a marker just led here. A lit row stays lit until another marker
+  /// is followed (source `highlighted`).
+  final bool highlighted;
   final ValueChanged<BeuiCitationItem>? onCitationTap;
 
   @override
@@ -1091,13 +1244,13 @@ class _CitationRowState extends State<_CitationRow> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
-    final highlighted = _hovered || _focused;
-    final titleColor = highlighted
+    final pointed = _hovered || _focused;
+    final titleColor = pointed
         ? colors.foreground
         : colors.foreground.withValues(alpha: 0.8);
     // 0.7 at rest (was 0.4 → 1.79:1). The external-link glyph is one of the two
     // things that tell a reader this source can be verified.
-    final linkColor = highlighted
+    final linkColor = pointed
         ? colors.mutedForeground
         : colors.mutedForeground.withValues(alpha: 0.7);
 
@@ -1159,13 +1312,13 @@ class _CitationRowState extends State<_CitationRow> {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: colors.foreground.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(999), // rounded-full
                 ),
                 child: Text(
                   '${widget.index}',
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 11, // text-[11px]
+                    fontWeight: FontWeight.w500, // font-medium
                     height: 1,
                     letterSpacing: 0,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -1189,11 +1342,27 @@ class _CitationRowState extends State<_CitationRow> {
       ),
     );
 
+    // The lit row and the hover share one surface: /[0.07] when lit, /[0.04]
+    // under the pointer otherwise (source `rounded-lg`, `duration-200`).
+    final surface = AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: beuiEaseOut,
+      decoration: BoxDecoration(
+        color: widget.highlighted
+            ? colors.foreground.withValues(alpha: 0.07)
+            : (_hovered
+                  ? colors.foreground.withValues(alpha: 0.04)
+                  : Colors.transparent),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: content,
+    );
+
     if (!_interactive) {
       return Semantics(
         container: true,
         label: 'Citation ${widget.index}',
-        child: content,
+        child: surface,
       );
     }
 
@@ -1221,21 +1390,8 @@ class _CitationRowState extends State<_CitationRow> {
             onTap: _activate,
             child: BeuiFocusRing(
               focused: _focused,
-              borderRadius: BorderRadius.circular(6),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                curve: beuiEaseOut,
-                decoration: BoxDecoration(
-                  // A real hover affordance at the declared 6px radius. The
-                  // row used to answer the pointer with a foreground
-                  // 0.8 → 1.0 title shift and nothing else.
-                  color: _hovered
-                      ? colors.muted.withValues(alpha: 0.5)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: content,
-              ),
+              borderRadius: BorderRadius.circular(8),
+              child: surface,
             ),
           ),
         ),
