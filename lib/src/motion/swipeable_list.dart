@@ -359,7 +359,14 @@ class _SwipeRowState extends State<_SwipeRow>
 
   /// The arrow keys move the row the way a swipe would, and Escape closes it.
   KeyEventResult _onToggleKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyRepeatEvent) {
+      // A held arrow opens the row once. Its repeats must not move focus away.
+      return event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+              event.logicalKey == LogicalKeyboardKey.arrowRight
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
     final open = widget.openSide;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.arrowLeft:
@@ -537,6 +544,11 @@ class _SwipeRowState extends State<_SwipeRow>
     // zero-velocity re-settle when onOpenChanged flips openSide.
     _settleX(_targetXFor(next), velocity: velocity);
     widget.onOpenChanged(next);
+    // An owner that turns the change down may not rebuild at all.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _dragging || _commandedTarget == _targetX) return;
+      _settleX(_targetX);
+    });
   }
 
   void _onDragCancel() {

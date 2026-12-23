@@ -271,7 +271,8 @@ class _GooPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _GooPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _GooPainter oldDelegate) =>
+      oldDelegate.primary != primary || oldDelegate.background != background;
 }
 
 /// A round trigger that opens a stack of action pills.

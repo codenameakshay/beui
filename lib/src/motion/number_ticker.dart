@@ -230,7 +230,7 @@ class _BeuiNumberTickerState extends State<BeuiNumberTicker>
     // Key each digit slot by place value (position from the right) so a
     // changing digit keeps its identity and rolls to the new value instead of
     // remounting from 0 — the source's `g-${len-1-i}` keying.
-    final chars = text.split('');
+    final chars = text.characters.toList();
     for (var i = 0; i < chars.length; i++) {
       final char = chars[i];
       final place = chars.length - 1 - i;
@@ -267,6 +267,8 @@ class _BeuiNumberTickerState extends State<BeuiNumberTicker>
       child: ExcludeSemantics(
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          // A number reads left to right in every language.
+          textDirection: TextDirection.ltr,
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: children,
@@ -327,6 +329,10 @@ class _DigitState extends State<_Digit> {
   // Without animateOnMount a digit starts on its own value: no roll, no blur.
   late int _prevTarget = widget.animateOnMount ? 0 : widget.digit;
   int _rollGen = 0;
+
+  // The blur comes, restarts and goes around the roll. The key keeps the roll
+  // itself running, or each of those would start it over from 0.
+  final GlobalKey _rollKey = GlobalKey();
 
   @override
   void initState() {
@@ -456,6 +462,7 @@ class _DigitState extends State<_Digit> {
     // tokens would overshoot — an odometer must settle exactly on its number —
     // so this mirrors the source's `{ duration, ease: EASE_OUT }` tween.
     Widget digitRoll = SingleMotionBuilder(
+      key: _rollKey,
       value: target.toDouble(),
       from: widget.animateOnMount ? 0 : widget.digit.toDouble(),
       motion: motionFor(

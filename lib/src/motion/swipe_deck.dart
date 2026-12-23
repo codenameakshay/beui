@@ -624,6 +624,12 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(covariant _DeckCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A card held when another lands on top of it gets no release: send it home.
+    if (widget.exit == null && widget.depth > 0 && oldWidget.depth == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.exit == null && widget.depth > 0) _goHome(0);
+      });
+    }
     if (identical(widget.exit, oldWidget.exit)) return;
     // Starting an animation notifies listeners, which may be mid-build here,
     // so the change plays after this frame, as the source's effect does.
@@ -748,8 +754,6 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   void _onDragEnd(DragEndDetails details) =>
       _release(details.primaryVelocity ?? 0);
 
-  void _onDragCancel() => _release(0);
-
   void _release(double velocity) {
     final dx = _x.value;
     final threshold = widget.threshold;
@@ -764,6 +768,10 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
       widget.onRelease(direction, velocity);
       return;
     }
+    _goHome(velocity);
+  }
+
+  void _goHome(double velocity) {
     if (widget.reduce) {
       _x.value = 0;
       _y.value = 0;
@@ -799,7 +807,6 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
             onHorizontalDragStart: active ? _onDragStart : null,
             onHorizontalDragUpdate: active ? _onDragUpdate : null,
             onHorizontalDragEnd: active ? _onDragEnd : null,
-            onHorizontalDragCancel: active ? _onDragCancel : null,
             child: Container(
               decoration: BoxDecoration(
                 color: colors.card,

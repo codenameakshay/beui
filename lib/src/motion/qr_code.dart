@@ -665,8 +665,12 @@ class _BeuiQrCodeState extends State<BeuiQrCode>
     }
     // From rest, start at full rate: each piece already eases out of rest.
     if (_clock == 0 || _clock == _total) _rate = _shown ? 1 : -_exitRate;
-    _last = Duration.zero;
-    if (!_ticker.isActive) _ticker.start();
+    // Mid-run the ticker keeps its own time: starting over here would make the
+    // next frame count everything since it began.
+    if (!_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
   }
 
   void _onTick(Duration elapsed) {
@@ -720,15 +724,20 @@ class _BeuiQrCodeState extends State<BeuiQrCode>
       ),
     );
     // A ring drawn over the canvas edge, so the canvas keeps its exact size.
-    final framed = DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.border),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: SizedBox.square(dimension: size, child: canvas),
+    // In less room than that it shrinks whole (source `max-w-full`): a cropped
+    // code does not scan.
+    final framed = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: colors.border),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox.square(dimension: size, child: canvas),
+        ),
       ),
     );
     if (!_shown) {

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_focus_ring.dart';
+import '_input_modality.dart';
 import '_engine.dart';
 
 /// Surface treatment for [BeuiCard].
@@ -54,7 +55,7 @@ class BeuiCard extends StatefulWidget {
   State<BeuiCard> createState() => _BeuiCardState();
 }
 
-class _BeuiCardState extends State<BeuiCard> {
+class _BeuiCardState extends State<BeuiCard> with BeuiInputModalityAware {
   bool _pressed = false;
   bool _hovered = false;
   bool _descendantFocused = false;
@@ -62,6 +63,11 @@ class _BeuiCardState extends State<BeuiCard> {
   void _setPressed(BuildContext context, bool value) {
     if (_pressed == value) return;
     setState(() => _pressed = value);
+  }
+
+  @override
+  void onModalityChanged() {
+    if (_descendantFocused) setState(() {});
   }
 
   @override
@@ -141,9 +147,10 @@ class _BeuiCardState extends State<BeuiCard> {
       descendantsAreFocusable: true,
       onFocusChange: (focused) => setState(() => _descendantFocused = focused),
       child: BeuiFocusRing(
-        focused: _descendantFocused,
+        // Source `has-focus-visible:outline-foreground`, interactive cards only.
+        focused: widget.interactive && _descendantFocused && focusFromKeyboard,
         borderRadius: BorderRadius.circular(16),
-        color: colors.focusRing.withValues(alpha: 0.2),
+        color: colors.foreground,
         child: surface,
       ),
     );

@@ -362,7 +362,7 @@ class _BeuiAlertIconState extends State<BeuiAlertIcon> {
   Widget build(BuildContext context) {
     final state = _AlertScope.of(context, 'BeuiAlertIcon');
     return Padding(
-      padding: const EdgeInsets.only(top: 2, right: 12),
+      padding: const EdgeInsetsDirectional.only(top: 2, end: 12),
       child: IconTheme.merge(
         data: const IconThemeData(size: 16),
         child: SizedBox(

@@ -816,17 +816,17 @@ class _MorphSlot extends StatelessWidget {
         final blur = (1 - opacity) * beuiBlurSigma(_morphBlurPx);
         final rotation = isPanel ? 0.0 : (1 - move) * (math.pi / 4);
 
-        Widget result = child!;
-        if (blur > 0.01) {
-          result = ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: blur,
-              sigmaY: blur,
-              tileMode: TileMode.decal,
-            ),
-            child: result,
-          );
-        }
+        // Always here, only switched off: taking the filter away would start the
+        // form over and drop its focus.
+        final result = ImageFiltered(
+          enabled: blur > 0.01,
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur,
+            sigmaY: blur,
+            tileMode: TileMode.decal,
+          ),
+          child: child,
+        );
         return Opacity(
           opacity: opacity,
           child: Transform.translate(
@@ -865,17 +865,17 @@ class _ViewSlot extends StatelessWidget {
         if (reduce) return Opacity(opacity: t, child: child);
         final dy = (1 - t) * 8;
         final blur = (1 - t) * beuiBlurSigma(4);
-        Widget result = child!;
-        if (blur > 0.01) {
-          result = ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: blur,
-              sigmaY: blur,
-              tileMode: TileMode.decal,
-            ),
-            child: result,
-          );
-        }
+        // Always here, only switched off: taking the filter away would start the
+        // form over and drop its focus.
+        final result = ImageFiltered(
+          enabled: blur > 0.01,
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur,
+            sigmaY: blur,
+            tileMode: TileMode.decal,
+          ),
+          child: child,
+        );
         return Opacity(
           opacity: t,
           child: Transform.translate(offset: Offset(0, dy), child: result),

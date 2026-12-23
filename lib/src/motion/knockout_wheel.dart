@@ -478,6 +478,10 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
   String? _pointed;
   String? _focused;
 
+  // A finger never leaves the mark it lit, so while one holds a pin the next tap
+  // that is not on a mark ends it.
+  bool _pinned = false;
+
   String? get _active => _pointed ?? _focused;
 
   /// The strings in force for this build. Null until the first build, because
@@ -557,7 +561,10 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
     for (final node in _wheel.nodes) {
       _focusNodes.putIfAbsent(node.id, () => FocusNode(debugLabel: node.id));
     }
-    if (_pointed != null && !_byId.containsKey(_pointed)) _pointed = null;
+    if (_pointed != null && !_byId.containsKey(_pointed)) {
+      _pointed = null;
+      _pinned = false;
+    }
     if (_focused != null && !_byId.containsKey(_focused)) _focused = null;
   }
 
@@ -592,9 +599,17 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
   // that just took the slot.
   void _setPointed(String id, {required bool pointed}) {
     if (pointed) {
-      if (_pointed != id) setState(() => _pointed = id);
+      if (_pointed != id) {
+        setState(() {
+          _pointed = id;
+          _pinned = false;
+        });
+      }
     } else if (_pointed == id) {
-      setState(() => _pointed = null);
+      setState(() {
+        _pointed = null;
+        _pinned = false;
+      });
     }
   }
 
@@ -607,8 +622,16 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
   }
 
   void _toggle(String id) {
-    setState(() => _pointed = _pointed == id ? null : id);
+    setState(() {
+      _pointed = _pointed == id ? null : id;
+      _pinned = _pointed != null;
+    });
     if (_pointed == null) _focusNodes[id]?.unfocus();
+  }
+
+  void _unpin() {
+    if (!_pinned) return;
+    _toggle(_pointed!);
   }
 
   /// Round · teams · score for a decided match; a rim node is just a team. A
@@ -726,6 +749,14 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
                 ),
               ),
             ),
+            if (_pinned)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: _unpin,
+                ),
+              ),
             // An invisible hit area per mark, laid over the painted wheel in
             // screen units so it tracks the stage as it scales.
             for (final node in nodes)
@@ -770,7 +801,11 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
               minWidth: available.isFinite ? available : 0,
             ),
             child: Center(
-              child: SizedBox(width: side, height: side, child: stage),
+              child: TapRegion(
+                consumeOutsideTaps: _pinned,
+                onTapOutside: _pinned ? (_) => _unpin() : null,
+                child: SizedBox(width: side, height: side, child: stage),
+              ),
             ),
           ),
         );

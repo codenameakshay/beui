@@ -254,6 +254,13 @@ class _BeuiDockState extends State<BeuiDock> {
       centers.add(cursor + w / 2);
       cursor += w + widget.gap;
     }
+    if (Directionality.of(context) == TextDirection.rtl) {
+      // The row runs from the right, so the first item is the farthest along.
+      final width = cursor - widget.gap + _barPaddingH;
+      for (var i = 0; i < centers.length; i++) {
+        centers[i] = width - centers[i];
+      }
+    }
 
     final row = Row(
       mainAxisSize: MainAxisSize.min,
@@ -292,7 +299,9 @@ class _BeuiDockState extends State<BeuiDock> {
             child: IgnorePointer(
               child: _DockPill(
                 rect: _pillRect!,
-                color: colors.primary.withValues(alpha: 0.05), // bg-primary/5
+                color: colors.muted.withValues(
+                  alpha: colors.muted.a * 0.6,
+                ), // bg-muted/60
                 reduce: reduce,
               ),
             ),

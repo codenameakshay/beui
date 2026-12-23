@@ -363,7 +363,7 @@ class _BeuiKnockoutBracketState extends State<BeuiKnockoutBracket> {
                             children: [
                               for (var r = 0; r < rounds.length; r++)
                                 _ReflowSlot(
-                                  key: ValueKey('title-${rounds[r].name}'),
+                                  key: ValueKey('title-$r-${rounds[r].name}'),
                                   target: Offset(_colX(r, page), 0),
                                   opacity: _isInWindow(r, page, visibleCols)
                                       ? 1
@@ -560,11 +560,16 @@ _BracketLayout _computeLayout(
   centers[page] = [
     for (var i = 0; i < base.matches.length; i++) _padY + i * _row + _cardH / 2,
   ];
+  // A round with fewer matches than the draw needs stands in with its last one,
+  // or the top of the stage when it has none yet.
+  double at(int round, int index) => centers[round].isEmpty
+      ? _padY + _cardH / 2
+      : centers[round][math.min(index, centers[round].length - 1)];
   // Later rounds: each match centers on its two feeders.
   for (var r = page + 1; r < rounds.length; r++) {
     centers[r] = [
       for (var k = 0; k < rounds[r].matches.length; k++)
-        (centers[r - 1][2 * k] + centers[r - 1][2 * k + 1]) / 2,
+        (at(r - 1, 2 * k) + at(r - 1, 2 * k + 1)) / 2,
     ];
   }
   // Behind rounds keep their natural spread (spacing halves each step out, each
@@ -574,7 +579,7 @@ _BracketLayout _computeLayout(
     final half = _row / (1 << (page - r + 1));
     centers[r] = [
       for (var i = 0; i < rounds[r].matches.length; i++)
-        centers[r + 1][i ~/ 2] + (i.isEven ? -half : half),
+        at(r + 1, i ~/ 2) + (i.isEven ? -half : half),
     ];
   }
 
@@ -585,8 +590,8 @@ _BracketLayout _computeLayout(
         _isInWindow(r, page, visibleCols) &&
         _isInWindow(r - 1, page, visibleCols);
     for (var k = 0; k < rounds[r].matches.length; k++) {
-      final yTop = centers[r - 1][2 * k];
-      final yBot = centers[r - 1][2 * k + 1];
+      final yTop = at(r - 1, 2 * k);
+      final yBot = at(r - 1, 2 * k + 1);
       connectors.add(
         _Connector(
           key: '$r-$k',

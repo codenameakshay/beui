@@ -90,7 +90,16 @@ class _BeuiMarqueeState extends State<BeuiMarquee>
   @override
   void didUpdateWidget(BeuiMarquee old) {
     super.didUpdateWidget(old);
-    if (widget.duration != old.duration) _controller.duration = widget.duration;
+    if (widget.duration != old.duration) {
+      _controller.duration = widget.duration;
+      // A loop under way keeps the period it started with.
+      if (_controller.isAnimating) _controller.repeat();
+    }
+    // With no region left to leave, nothing else would let it go again.
+    if (!widget.pauseOnHover && _paused) {
+      _paused = false;
+      _sync();
+    }
   }
 
   @override
@@ -100,6 +109,7 @@ class _BeuiMarqueeState extends State<BeuiMarquee>
   }
 
   void _measure() {
+    if (!mounted) return;
     final box = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
     final extent = _vertical ? box.size.height : box.size.width;
@@ -129,17 +139,28 @@ class _BeuiMarqueeState extends State<BeuiMarquee>
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
 
-    Widget track({Key? key}) => _vertical
-        ? Column(
-            key: key,
-            mainAxisSize: MainAxisSize.min,
-            children: _trackChildren(),
-          )
+    final direction = Directionality.of(context);
+    Widget row() => _vertical
+        ? Column(mainAxisSize: MainAxisSize.min, children: _trackChildren())
         : Row(
-            key: key,
             mainAxisSize: MainAxisSize.min,
+            textDirection: direction,
             children: _trackChildren(),
           );
+
+    // An item that grows later, such as a picture that loads, moves the seam.
+    Widget track() => SizeChangedLayoutNotifier(
+      key: _trackKey,
+      child: Directionality(textDirection: direction, child: row()),
+    );
+
+    // The copies only close the loop: one of each item is enough to read out or
+    // to reach with Tab.
+    Widget copy() => ExcludeSemantics(
+      child: ExcludeFocus(
+        child: Directionality(textDirection: direction, child: row()),
+      ),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -152,7 +173,7 @@ class _BeuiMarqueeState extends State<BeuiMarquee>
         if (_reduce || extent == null || extent <= 0) {
           // One keyed track: the measure pass, and all there is under reduced
           // motion, since the copies only exist to close the loop.
-          inner = track(key: _trackKey);
+          inner = track();
         } else {
           final fill = viewport.isFinite ? (viewport / extent).ceil() + 1 : 2;
           // Guard the degenerate tiny-track case (e.g. one small chip in a
@@ -167,8 +188,8 @@ class _BeuiMarqueeState extends State<BeuiMarquee>
           );
           final copies = math.max(2, math.min(fill, _maxCopies));
           final tracks = <Widget>[
-            track(key: _trackKey),
-            for (var i = 1; i < copies; i++) track(),
+            track(),
+            for (var i = 1; i < copies; i++) copy(),
           ];
           final strip = _vertical
               ? Column(mainAxisSize: MainAxisSize.min, children: tracks)
@@ -200,6 +221,21 @@ class _BeuiMarqueeState extends State<BeuiMarquee>
               : const NeverScrollableScrollPhysics(),
           clipBehavior: Clip.hardEdge,
           child: inner,
+        );
+        // The strip starts at the left edge whatever the language, or the moving
+        // copies would leave a gap behind them. The items keep their direction.
+        if (!_vertical && !_reduce) {
+          result = Directionality(
+            textDirection: TextDirection.ltr,
+            child: result,
+          );
+        }
+        result = NotificationListener<SizeChangedLayoutNotification>(
+          onNotification: (_) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+            return true;
+          },
+          child: result,
         );
 
         if (widget.fade) {

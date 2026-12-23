@@ -307,6 +307,12 @@ class _GlitchCodeState extends State<_GlitchCode>
     }
   }
 
+  @override
+  void didUpdateWidget(_GlitchCode oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.code != oldWidget.code) _display = widget.code;
+  }
+
   void _tick() {
     final elapsed = (_clock.value * _scrambleMs).round();
     if (elapsed - _lastTickMs < _tickMs && _clock.value < 1) return;
@@ -427,8 +433,9 @@ class BeuiNotFoundMagnetic extends StatelessWidget {
           child: ExcludeSemantics(
             child: Row(
               mainAxisSize: MainAxisSize.min,
+              textDirection: TextDirection.ltr,
               children: [
-                for (final ch in code.split(''))
+                for (final ch in code.characters)
                   BeuiMagnetic(
                     strength: 0.6,
                     child: Padding(
@@ -717,30 +724,36 @@ class _BeuiNotFoundStackedState extends State<BeuiNotFoundStacked> {
                       offset: Offset(0, 4),
                     ),
                   ]),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    spacing: 4,
-                    children: [
-                      Text(
-                        widget.code,
-                        style: TextStyle(
-                          fontSize: 72,
-                          fontWeight: FontWeight.w600,
-                          height: 1,
-                          letterSpacing: -2,
-                          color: colors.foreground,
-                        ),
+                  child: Center(
+                    // The card is a fixed box: larger text shrinks to fit it.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 4,
+                        children: [
+                          Text(
+                            widget.code,
+                            style: TextStyle(
+                              fontSize: 72,
+                              fontWeight: FontWeight.w600,
+                              height: 1,
+                              letterSpacing: -2,
+                              color: colors.foreground,
+                            ),
+                          ),
+                          Text(
+                            t('stackedCaption').toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.6,
+                              color: colors.mutedForeground,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        t('stackedCaption').toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.6,
-                          color: colors.mutedForeground,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
