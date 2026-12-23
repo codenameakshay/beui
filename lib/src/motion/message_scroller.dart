@@ -5,6 +5,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../locale/beui_locale.dart';
@@ -491,6 +492,9 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
   /// animation, and the next follow jumps instead.
   bool _animatingFollow = false;
 
+  /// The frame time of the last growth that was followed.
+  Duration _lastGrowth = const Duration(days: -1);
+
   /// Messages that arrived since the reader left the live edge.
   int _unread = 0;
 
@@ -718,7 +722,12 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     final max = _controller.position.maxScrollExtent;
     // Already there, or a glide is on its way to this very end.
     if (max == _lastMaxExtent && (_animatingFollow || _atEnd)) return;
-    scrollToEnd(smooth: widget.smooth);
+    // Growth close behind the last is a stream, and jumps. A glide for every
+    // token would trail the end for as long as the stream runs.
+    final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    final streaming = now - _lastGrowth < _followDuration;
+    _lastGrowth = now;
+    scrollToEnd(smooth: widget.smooth && !streaming);
   }
 
   /// The content or the viewport changed size: a row grew by itself, a lazy
@@ -1374,53 +1383,58 @@ class _JumpToLatestState extends State<_JumpToLatest> {
     // ancestor RenderBox rejects a pointer outside its own box before any
     // child's hitTest runs.
     final button = BeuiMinHitTarget(
-      // The name goes inside the tooltip, which merges what it holds into one
-      // node. Around it, the name and the tap would be two stops.
-      child: BeuiTooltip(
-        content: ExcludeSemantics(child: Text(widget.label)),
-        semanticLabel: widget.label,
-        child: Semantics(
-          button: true,
-          label: widget.unread > 0
-              ? '${widget.label}, ${widget.unread} new '
-                    '${widget.unread == 1 ? 'message' : 'messages'}'
-              : widget.label,
-          child: BeuiFocusableDetector(
-            mouseCursor: SystemMouseCursors.click,
-            onShowHoverHighlight: (v) => setState(() {
-              _hovered = v;
-              if (!v) _pressed = false;
-            }),
-            onShowFocusHighlight: (v) => setState(() => _focused = v),
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-            },
-            actions: <Type, Action<Intent>>{
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  widget.onTap();
-                  widget.onKeyboardTap();
-                  return null;
-                },
-              ),
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => setState(() => _pressed = true),
-              onTapUp: (_) => setState(() => _pressed = false),
-              onTapCancel: () => setState(() => _pressed = false),
-              onTap: widget.onTap,
-              child: BeuiFocusRing(
-                focused: _focused,
-                borderRadius: BorderRadius.circular(16),
-                child: SingleMotionBuilder(
-                  // 0.97 is this library's press scale.
-                  value: (_pressed && !reduce) ? 0.97 : 1.0,
-                  motion: motionFor(context, beuiSpringPress, isMovement: true),
-                  builder: (context, scale, child) =>
-                      Transform.scale(scale: scale, child: child),
-                  child: disc,
+      // One node: name, role, action, and the long press the tooltip adds.
+      child: MergeSemantics(
+        child: BeuiTooltip(
+          content: ExcludeSemantics(child: Text(widget.label)),
+          semanticLabel: widget.label,
+          child: Semantics(
+            button: true,
+            label: widget.unread > 0
+                ? '${widget.label}, ${widget.unread} new '
+                      '${widget.unread == 1 ? 'message' : 'messages'}'
+                : widget.label,
+            child: BeuiFocusableDetector(
+              mouseCursor: SystemMouseCursors.click,
+              onShowHoverHighlight: (v) => setState(() {
+                _hovered = v;
+                if (!v) _pressed = false;
+              }),
+              onShowFocusHighlight: (v) => setState(() => _focused = v),
+              shortcuts: const <ShortcutActivator, Intent>{
+                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+              },
+              actions: <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    widget.onTap();
+                    widget.onKeyboardTap();
+                    return null;
+                  },
+                ),
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) => setState(() => _pressed = true),
+                onTapUp: (_) => setState(() => _pressed = false),
+                onTapCancel: () => setState(() => _pressed = false),
+                onTap: widget.onTap,
+                child: BeuiFocusRing(
+                  focused: _focused,
+                  borderRadius: BorderRadius.circular(16),
+                  child: SingleMotionBuilder(
+                    // 0.97 is this library's press scale.
+                    value: (_pressed && !reduce) ? 0.97 : 1.0,
+                    motion: motionFor(
+                      context,
+                      beuiSpringPress,
+                      isMovement: true,
+                    ),
+                    builder: (context, scale, child) =>
+                        Transform.scale(scale: scale, child: child),
+                    child: disc,
+                  ),
                 ),
               ),
             ),

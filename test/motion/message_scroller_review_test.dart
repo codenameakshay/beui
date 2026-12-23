@@ -288,7 +288,9 @@ void main() {
     await tester.pumpAndSettle();
     final data = find.semantics
         .byPredicate(
-          (n) => !n.isMergedIntoParent && n.label == 'Jump to latest',
+          (n) =>
+              !n.isMergedIntoParent &&
+              n.getSemanticsData().label == 'Jump to latest',
         )
         .evaluate()
         .single
