@@ -191,6 +191,10 @@ class _BeuiCardDealerState<T extends BeuiCardDealerCard>
         .where((card) => card.zone == BeuiCardDealerZone.pile)
         .toList(growable: false);
 
+    // A card that leaves the hand takes its button along, so no exit or blur
+    // reports it. Dealt again, it must not come back lifted.
+    if (!hand.any((card) => card.id == _hoveredId)) _hoveredId = null;
+
     assert(
       widget.cards.map((card) => card.id).toSet().length == widget.cards.length,
       'BeuiCardDealer card IDs must be unique.',
@@ -700,6 +704,8 @@ class _BeuiCardDealerItemState<T extends BeuiCardDealerCard>
               onTap: callback,
               child: BeuiFocusRing(
                 focused: _focusVisible,
+                // Source: ring-offset-2.
+                offset: 2,
                 borderRadius: BorderRadius.circular(_cardRadius),
                 child: const SizedBox.expand(),
               ),
