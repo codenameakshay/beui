@@ -173,7 +173,9 @@ void main() {
       _stepper(formatValueText: (value) => '${value.toInt()} guests'),
     );
     expect(find.text('2'), findsOneWidget);
-    expect(find.bySemanticsLabel('2 guests'), findsOneWidget);
+    // The group reads its summary, and the announcer repeats the value as a
+    // live region, so the value text is found twice.
+    expect(find.bySemanticsLabel('2 guests'), findsWidgets);
   });
 
   testWidgets('hides decrement at minimum and keeps increment available', (

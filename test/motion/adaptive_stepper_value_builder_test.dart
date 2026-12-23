@@ -317,10 +317,16 @@ void main() {
         ),
       );
 
-      final parent = tester.getSemantics(find.bySemanticsLabel('Guests'));
-      expect(parent.getSemanticsData().value, '2 mines');
-      expect(find.bySemanticsLabel('2 mines'), findsOneWidget);
-      final output = tester.getSemantics(find.bySemanticsLabel('2 mines'));
+      // The group's name is its summary, which carries the value as read out.
+      final parent = tester.getSemantics(
+        find.bySemanticsLabel('Guests. Current value: 2 mines'),
+      );
+      expect(parent.label, 'Guests. Current value: 2 mines');
+      // The value, and the announcer's live copy of it: neither is tappable.
+      expect(find.bySemanticsLabel('2 mines'), findsWidgets);
+      final output = tester.getSemantics(
+        find.bySemanticsLabel('2 mines').first,
+      );
       expect(output.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
       expect(find.bySemanticsLabel('Child action'), findsNothing);
       expect(find.byType(ExcludeSemantics), findsWidgets);

@@ -4,15 +4,31 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 
 const _liquidMotion = CurvedMotion(
   Duration(milliseconds: 600),
   Cubic(0.22, 1.3, 0.71, 1),
 );
+
+/// English strings for [BeuiAdaptiveStepper]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `adaptiveStepper`, the same keys as the source's
+/// `adaptiveStepperMessages`. `{label}` is the group's name and `{value}` the
+/// value as read out, so the group's summary is one spoken sentence.
+const Map<String, String> beuiAdaptiveStepperMessages = {
+  'label': 'Quantity',
+  'summary': '{label}. Current value: {value}',
+  'decrease': 'Decrease value',
+  'increase': 'Increase value',
+};
 
 /// A bounded quantity control whose value surface expands into unavailable
 /// actions while preserving a fixed footprint.
@@ -33,7 +49,8 @@ class BeuiAdaptiveStepper extends StatefulWidget {
     this.step = 1,
     this.disabled = false,
     this.formatValueText,
-    this.semanticLabel = 'Quantity',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -64,8 +81,13 @@ class BeuiAdaptiveStepper extends StatefulWidget {
   /// Formats the value announced by assistive technology.
   final String Function(double value)? formatValueText;
 
-  /// Accessible name for the quantity control.
-  final String semanticLabel;
+  /// Accessible name for the quantity control. Defaults to the `label` string
+  /// (`Quantity`).
+  final String? semanticLabel;
+
+  /// Overrides any built-in string (see [beuiAdaptiveStepperMessages]). A
+  /// [semanticLabel] passed directly wins over these.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiAdaptiveStepper> createState() => _BeuiAdaptiveStepperState();
@@ -106,6 +128,14 @@ class _BeuiAdaptiveStepperState extends State<BeuiAdaptiveStepper> {
   @override
   void didUpdateWidget(covariant BeuiAdaptiveStepper oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A controlled value that goes back to null clears what was held for it:
+    // the uncontrolled value restarts from the default.
+    if (oldWidget.value != null && widget.value == null) {
+      final initial = widget.defaultValue.isFinite
+          ? widget.defaultValue
+          : _lower;
+      _internalValue = _clamp(initial, _lower, _upper);
+    }
     if (oldWidget.value != null && widget.value != null) {
       if (widget.value! > oldWidget.value!) {
         _direction = 1;
@@ -154,10 +184,20 @@ class _BeuiAdaptiveStepperState extends State<BeuiAdaptiveStepper> {
 
   @override
   Widget build(BuildContext context) {
+    final t = BeuiTranslator.of(
+      context,
+      'adaptiveStepper',
+      beuiAdaptiveStepperMessages,
+      widget.labels,
+    );
     final displayValue = _value == _value.truncateToDouble()
         ? _value.toInt().toString()
         : _value.toString();
-    final valueText = widget.formatValueText?.call(_value) ?? displayValue;
+    // The value through the provider's number formatter, when there is one.
+    final valueText =
+        widget.formatValueText?.call(_value) ??
+        t.formatNumber?.call(_value) ??
+        displayValue;
     return _AdaptiveStepperScope(
       value: _value,
       displayValue: displayValue,
@@ -170,11 +210,15 @@ class _BeuiAdaptiveStepperState extends State<BeuiAdaptiveStepper> {
       incrementFocus: _incrementFocus,
       decrement: (keyboard) => _step(false, restoreFocus: keyboard),
       increment: (keyboard) => _step(true, restoreFocus: keyboard),
+      t: t,
       child: Semantics(
         container: true,
         explicitChildNodes: true,
-        label: widget.semanticLabel,
-        value: valueText,
+        // The group reads its summary: its name, then the current value.
+        label: t('summary', {
+          'label': widget.semanticLabel ?? t('label'),
+          'value': valueText,
+        }),
         enabled: !widget.disabled,
         child: SizedBox(
           width: 216,
@@ -205,6 +249,7 @@ class _AdaptiveStepperScope extends InheritedWidget {
     required this.incrementFocus,
     required this.decrement,
     required this.increment,
+    required this.t,
     required super.child,
   });
 
@@ -219,6 +264,7 @@ class _AdaptiveStepperScope extends InheritedWidget {
   final FocusNode incrementFocus;
   final ValueChanged<bool> decrement;
   final ValueChanged<bool> increment;
+  final BeuiTranslator t;
 
   static _AdaptiveStepperScope of(BuildContext context) {
     final scope = context
@@ -238,7 +284,10 @@ class _AdaptiveStepperScope extends InheritedWidget {
       direction != oldWidget.direction ||
       atMin != oldWidget.atMin ||
       atMax != oldWidget.atMax ||
-      disabled != oldWidget.disabled;
+      disabled != oldWidget.disabled ||
+      t.labels != oldWidget.t.labels ||
+      t.provided != oldWidget.t.provided ||
+      t.formatNumber != oldWidget.t.formatNumber;
 }
 
 /// The decrement action, labelled “Decrease value”.
@@ -288,12 +337,14 @@ class BeuiAdaptiveStepperValue extends StatelessWidget {
     Widget output(Rect target) => Positioned.fromRect(
       rect: target,
       child: Semantics(
-        liveRegion: true,
         label: scope.valueText,
         value: scope.valueText,
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // A live region around a box with no text never speaks. The
+            // announcer says each new value.
+            Positioned(left: 0, top: 0, child: BeuiAnnouncer(scope.valueText)),
             ExcludeSemantics(
               child: valueBuilder == null
                   ? Center(
@@ -600,9 +651,26 @@ class _AdaptiveStepperAction extends StatefulWidget {
 
 class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
   bool _hovered = false;
-  bool _focused = false;
   bool _inputFocused = false;
   bool _pressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (_inputFocused && mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -618,7 +686,9 @@ class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
         : (hidden ? 32.0 : 0.0);
     final rect = Rect.fromLTWH(x, 0, 48, 48);
     final movement = motionFor(context, _liquidMotion, isMovement: true);
-    final label = widget.increase ? 'Increase value' : 'Decrease value';
+    final label = scope.t(widget.increase ? 'increase' : 'decrease');
+    // Focus shows as a ring only when the keyboard moved it.
+    final focusVisible = _inputFocused && BeuiInputModality.keyboard.value;
 
     Widget actionAt(Rect target) {
       final action = FocusableActionDetector(
@@ -642,8 +712,6 @@ class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
           ),
         },
         onFocusChange: (value) => setState(() => _inputFocused = value),
-        onShowFocusHighlight: (value) => setState(() => _focused = value),
-        onShowHoverHighlight: (value) => setState(() => _hovered = value),
         child: Listener(
           onPointerDown: (_) => setState(() => _pressed = true),
           onPointerUp: (_) => setState(() => _pressed = false),
@@ -669,8 +737,8 @@ class _AdaptiveStepperActionState extends State<_AdaptiveStepperAction> {
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(
-                      color: _focused ? colors.ring : Colors.transparent,
-                      width: _focused ? 2 : 1,
+                      color: focusVisible ? colors.ring : Colors.transparent,
+                      width: focusVisible ? 2 : 1,
                     ),
                   ),
                   child: Center(
