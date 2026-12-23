@@ -128,10 +128,13 @@ void main() {
         of: find.text('['),
         matching: find.byType(Row),
       );
-      final stack = find.descendant(
-        of: find.byType(BeuiArcPicker),
-        matching: find.byType(Stack),
-      );
+      // The picker's own; each option's focus ring has one too.
+      final stack = find
+          .descendant(
+            of: find.byType(BeuiArcPicker),
+            matching: find.byType(Stack),
+          )
+          .first;
       double bracketLeft() =>
           tester.getTopLeft(bracket).dx - tester.getTopLeft(stack).dx;
       expect(tester.getSize(bracket).width, closeTo(176, 0.01));

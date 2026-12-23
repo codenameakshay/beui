@@ -209,10 +209,7 @@ void main() {
             matching: find.byType(AnimatedContainer),
           ),
         );
-        expect(
-          (businessRow.decoration! as BoxDecoration).boxShadow,
-          hasLength(1),
-        );
+        expect((businessRow.decoration! as BoxDecoration).border?.top.width, 1);
         await mouse.removePointer();
       },
     );
@@ -293,19 +290,18 @@ void main() {
                 )
                 .first,
           );
-      BoxShadow? focusShadow(String id) =>
-          (rowPaint(id).decoration as BoxDecoration).boxShadow?.firstOrNull;
+      BorderSide? focusOutline(String id) =>
+          (rowPaint(id).decoration as BoxDecoration).border?.top;
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump(Duration.zero);
       await tester.pump(const Duration(milliseconds: 75));
-      expect(focusShadow('team')!.spreadRadius, closeTo(1, .02));
+      expect(focusOutline('team')!.width, closeTo(1, .02));
       await tester.pump(const Duration(milliseconds: 75));
-      final keyboardRing = focusShadow('team')!;
-      expect(keyboardRing.spreadRadius, 2);
-      expect(keyboardRing.blurRadius, 0);
-      expect(keyboardRing.offset, Offset.zero);
-      expect(keyboardRing.color, const Color(0x1F0B0B0B));
+      final keyboardRing = focusOutline('team')!;
+      expect(keyboardRing.width, 2);
+      expect(keyboardRing.strokeAlign, BorderSide.strokeAlignOutside);
+      expect(keyboardRing.color, BeuiColors.light().focusRing);
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
@@ -317,19 +313,19 @@ void main() {
       await mouse.up();
       await tester.pump(Duration.zero);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(focusShadow('team'), isNull);
-      expect(focusShadow('business'), isNull);
+      expect(focusOutline('team'), isNull);
+      expect(focusOutline('business'), isNull);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump(Duration.zero);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(focusShadow('business'), isNull);
-      expect(focusShadow('starter')!.spreadRadius, 2);
+      expect(focusOutline('business'), isNull);
+      expect(focusOutline('starter')!.width, 2);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump(Duration.zero);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(focusShadow('starter'), isNull);
-      expect(focusShadow('business')!.spreadRadius, 2);
+      expect(focusOutline('starter'), isNull);
+      expect(focusOutline('business')!.width, 2);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump(Duration.zero);
       await tester.pump(const Duration(milliseconds: 150));
@@ -337,9 +333,9 @@ void main() {
       await tester.pump(Duration.zero);
       expect(FocusManager.instance.primaryFocus, same(outside));
       await tester.pump(const Duration(milliseconds: 150));
-      expect(focusShadow('team'), isNull);
-      expect(focusShadow('business'), isNull);
-      expect(focusShadow('starter'), isNull);
+      expect(focusOutline('team'), isNull);
+      expect(focusOutline('business'), isNull);
+      expect(focusOutline('starter'), isNull);
       await mouse.removePointer();
     });
 

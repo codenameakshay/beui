@@ -162,8 +162,13 @@ class _BeuiCollapsibleTriggerState extends State<BeuiCollapsibleTrigger> {
         decoration: BoxDecoration(
           color: _hovered ? colors.muted.withValues(alpha: 0.6) : null,
           borderRadius: BorderRadius.circular(16), // rounded-2xl
-          boxShadow: _focusVisible
-              ? [BoxShadow(color: colors.ring, spreadRadius: 2)]
+          // An outline, not a shadow: a shadow fills a box that has no colour.
+          border: _focusVisible
+              ? Border.all(
+                  color: colors.focusRing,
+                  width: 2,
+                  strokeAlign: BorderSide.strokeAlignOutside,
+                )
               : null,
         ),
         child: Shortcuts(

@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import '../motion/_engine.dart';
 import '../motion/_scroll_geometry.dart';
 import '../motion/tooltip.dart';
+import '../motion/_focus_ring.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '../locale/beui_locale.dart';
@@ -859,22 +860,11 @@ class _NodeTargetState extends State<_NodeTarget> {
                   s.select(n.id, open: true, keyboard: s.pointer == null);
                 }
               : null,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(2),
-              boxShadow: ring
-                  ? [
-                      BoxShadow(
-                        color: BeuiColors.resolve(context).ring,
-                        spreadRadius: 4,
-                      ),
-                      BoxShadow(
-                        color: BeuiColors.resolve(context).background,
-                        spreadRadius: 2,
-                      ),
-                    ]
-                  : null,
-            ),
+          // An outline: the node's own bar is painted underneath.
+          child: BeuiFocusRing(
+            focused: ring,
+            offset: 2,
+            borderRadius: BorderRadius.circular(2),
             child: const SizedBox.expand(),
           ),
         ),

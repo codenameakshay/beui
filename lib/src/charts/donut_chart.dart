@@ -1051,15 +1051,18 @@ class BeuiDonutLegend extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: active ? colors.muted : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
-                              boxShadow: [
-                                if (focusVisible || selected)
-                                  BoxShadow(
-                                    color: focusVisible
-                                        ? colors.ring
-                                        : colors.border,
-                                    spreadRadius: focusVisible ? 2 : 1,
-                                  ),
-                              ],
+                              // An outline, not a shadow: a shadow fills a row
+                              // that has no colour of its own.
+                              border: focusVisible || selected
+                                  ? Border.all(
+                                      color: focusVisible
+                                          ? colors.focusRing
+                                          : colors.border,
+                                      width: focusVisible ? 2 : 1,
+                                      strokeAlign:
+                                          BorderSide.strokeAlignOutside,
+                                    )
+                                  : null,
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
