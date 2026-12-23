@@ -2425,6 +2425,9 @@ class _SubRevealState extends State<_SubReveal>
     animation: _enter,
     child: widget.child,
     builder: (context, child) {
+      // In place, the row needs no layer of its own. Its GlobalKey keeps its
+      // state as the wrappers go.
+      if (_enter.isCompleted) return child!;
       final elapsed = _enter.value * (_delayMs + _moveMs) - _delayMs;
       final p = widget.reduce
           ? 1.0

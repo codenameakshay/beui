@@ -1815,6 +1815,10 @@ class _PickerReveal extends StatefulWidget {
 class _PickerRevealState extends State<_PickerReveal> {
   Timer? _timer;
   bool _visible = false;
+
+  /// How far the child is from its place, 1 to 0. It holds still while the
+  /// child leaves: the source only fades it out.
+  double _away = 1;
   @override
   void initState() {
     super.initState();
@@ -1853,16 +1857,18 @@ class _PickerRevealState extends State<_PickerReveal> {
       beuiEaseOut,
     ),
     child: widget.child,
-    builder: (context, p, child) => Opacity(
-      opacity: (widget.invert ? 1 - p : p).clamp(0, 1),
-      child: widget.movement && !MediaQuery.disableAnimationsOf(context)
-          ? Transform.translate(
-              offset: Offset(0, -6 * (1 - p)),
-              // Clears as it arrives; it only fades on the way out.
-              child: _blurred(widget.open ? 4 * (1 - p) : 0, child!),
-            )
-          : child,
-    ),
+    builder: (context, p, child) {
+      if (_visible || p <= 0) _away = 1 - p;
+      return Opacity(
+        opacity: (widget.invert ? 1 - p : p).clamp(0, 1),
+        child: widget.movement && !MediaQuery.disableAnimationsOf(context)
+            ? Transform.translate(
+                offset: Offset(0, -6 * _away),
+                child: _blurred(4 * _away, child!),
+              )
+            : child,
+      );
+    },
   );
 }
 

@@ -627,17 +627,27 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
                                   ),
                                 child: child,
                               ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: colors.background.withValues(
-                                    alpha: 0.25,
+                              // Source `bg-background/25 backdrop-blur-xl`.
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                    sigmaX: beuiBlurSigma(24),
+                                    sigmaY: beuiBlurSigma(24),
                                   ),
-                                  border: Border.all(
-                                    color: colors.border.withValues(
-                                      alpha: colors.border.a * 0.7,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: colors.background.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                      border: Border.all(
+                                        color: colors.border.withValues(
+                                          alpha: colors.border.a * 0.7,
+                                        ),
+                                      ),
+                                      borderRadius: BorderRadius.circular(16),
                                     ),
                                   ),
-                                  borderRadius: BorderRadius.circular(16),
                                 ),
                               ),
                             ),

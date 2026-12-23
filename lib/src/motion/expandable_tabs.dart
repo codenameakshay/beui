@@ -334,8 +334,13 @@ class _BeuiExpandableTabsState extends State<BeuiExpandableTabs> {
                 clipBehavior: Clip.none,
                 alignment: Alignment.topCenter,
                 children: [
-                  for (final p in previous) Positioned(top: 0, child: p),
-                  ?current,
+                  // Both in a Positioned under the same key, so a panel that
+                  // starts to leave keeps its state. Without an edge it sizes
+                  // the stack like any other child.
+                  for (final p in previous)
+                    Positioned(key: p.key, top: 0, child: p),
+                  if (current != null)
+                    Positioned(key: current.key, child: current),
                 ],
               ),
               child: active != null
@@ -536,69 +541,40 @@ class _PanelTransition extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (reduce) return FadeTransition(opacity: animation, child: child);
+    // One tree for both ways, with the filter only switched off: any change of
+    // wrapper would start the panel's content over.
     return AnimatedBuilder(
       animation: animation,
-      builder: (context, _) {
-        final exiting = animation.status == AnimationStatus.reverse;
-        if (exiting) {
-          final t = beuiEaseOut.transform(animation.value);
-          final sigma = (1 - t) * beuiBlurSigma(4);
-          Widget body = child;
-          if (sigma > 0.05) {
-            body = ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: TileMode.decal,
-              ),
-              child: body,
-            );
-          }
+      builder: (context, _) => SingleMotionBuilder(
+        value: 1.0,
+        from: 0.0,
+        motion: _contentSpring,
+        builder: (context, spring, inner) {
+          final exiting = animation.status == AnimationStatus.reverse;
+          final t = exiting ? beuiEaseOut.transform(animation.value) : spring;
+          final sigma = (1 - t.clamp(0.0, 1.0)) * beuiBlurSigma(4);
           return Opacity(
-            opacity: animation.value.clamp(0.0, 1.0),
+            opacity: (exiting ? animation.value : t).clamp(0.0, 1.0),
             child: Transform.translate(
-              offset: Offset(0, -6 * (1 - t)),
+              offset: Offset(0, (exiting ? -6 : -8) * (1 - t)),
               child: Transform.scale(
                 scale: 0.98 + 0.02 * t,
                 alignment: Alignment.topCenter,
-                child: body,
+                child: ImageFiltered(
+                  enabled: sigma > 0.05,
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: sigma,
+                    sigmaY: sigma,
+                    tileMode: TileMode.decal,
+                  ),
+                  child: inner,
+                ),
               ),
             ),
           );
-        }
-        return SingleMotionBuilder(
-          value: 1.0,
-          from: 0.0,
-          motion: _contentSpring,
-          builder: (context, t, inner) {
-            final clamped = t.clamp(0.0, 1.0);
-            final sigma = (1 - clamped) * beuiBlurSigma(4);
-            Widget body = inner!;
-            if (sigma > 0.05) {
-              body = ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: sigma,
-                  sigmaY: sigma,
-                  tileMode: TileMode.decal,
-                ),
-                child: body,
-              );
-            }
-            return Opacity(
-              opacity: clamped,
-              child: Transform.translate(
-                offset: Offset(0, -8 * (1 - t)),
-                child: Transform.scale(
-                  scale: 0.98 + 0.02 * t,
-                  alignment: Alignment.topCenter,
-                  child: body,
-                ),
-              ),
-            );
-          },
-          child: child,
-        );
-      },
+        },
+        child: child,
+      ),
     );
   }
 }

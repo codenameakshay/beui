@@ -236,16 +236,17 @@ class _BeuiOverflowActionsState extends State<BeuiOverflowActions> {
               Widget body = Opacity(opacity: t, child: child);
               if (!reduce) {
                 final sigma = beuiBlurSigma(4) * (1 - t);
-                if (sigma > 0.05) {
-                  body = ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: sigma,
-                      sigmaY: sigma,
-                      tileMode: TileMode.decal,
-                    ),
-                    child: body,
-                  );
-                }
+                // Always here, only switched off: taking the filter away would
+                // start the actions over, and drop the focus from one.
+                body = ImageFiltered(
+                  enabled: sigma > 0.05,
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: sigma,
+                    sigmaY: sigma,
+                    tileMode: TileMode.decal,
+                  ),
+                  child: body,
+                );
               }
               return ClipRect(
                 child: Align(

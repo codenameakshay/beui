@@ -517,6 +517,20 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
     return [query, ...matches.take(widget.maxSuggestions)];
   }
 
+  /// Source `CHIP_HIDDEN`: a chip clears a 4px blur as it arrives.
+  Widget _unblur(double left, Widget child) {
+    final sigma = beuiBlurSigma(4) * left;
+    return ImageFiltered(
+      enabled: sigma > 0.05,
+      imageFilter: ImageFilter.blur(
+        sigmaX: sigma,
+        sigmaY: sigma,
+        tileMode: TileMode.decal,
+      ),
+      child: child,
+    );
+  }
+
   Widget _chipPill(String chip, int index, BeuiColors colors) {
     final marked = _markedChip == index;
     return BeuiSearchChipPill(
@@ -827,7 +841,10 @@ class _BeuiMorphingSearchChipsState extends State<BeuiMorphingSearchChips> {
                                                 scale:
                                                     .6 +
                                                     .4 * progress.clamp(0, 1),
-                                                child: child,
+                                                child: _unblur(
+                                                  1 - progress.clamp(0, 1),
+                                                  child!,
+                                                ),
                                               ),
                                             ),
                                         child: _chipPill(chip, index, colors),

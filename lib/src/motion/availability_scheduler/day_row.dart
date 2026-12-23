@@ -540,16 +540,17 @@ class _PresenceSlot extends StatelessWidget {
         if (!reduce) {
           final y = (exiting ? exitY : enterY) * (1 - t);
           final sigma = beuiBlurSigma(blurPx) * (1 - opacity);
-          if (sigma > 0.05) {
-            body = ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: TileMode.decal,
-              ),
-              child: body,
-            );
-          }
+          // Always here, only switched off: taking the filter away would start
+          // the time menus over.
+          body = ImageFiltered(
+            enabled: sigma > 0.05,
+            imageFilter: ImageFilter.blur(
+              sigmaX: sigma,
+              sigmaY: sigma,
+              tileMode: TileMode.decal,
+            ),
+            child: body,
+          );
           body = Transform.translate(offset: Offset(0, y), child: body);
         }
         body = Opacity(opacity: opacity, child: body);

@@ -240,9 +240,13 @@ class _MorphingPanelState extends State<_MorphingPanel> {
             clipBehavior: Clip.none,
             alignment: Alignment.topCenter,
             children: [
-              ?currentChild,
+              // Both in a Positioned under the same key, so a view that turns
+              // from the current one into a leaving one keeps its state. Without
+              // an edge it sizes the stack like any other child.
+              if (currentChild != null)
+                Positioned(key: currentChild.key, child: currentChild),
               for (final c in previousChildren)
-                Positioned(left: 0, right: 0, top: 0, child: c),
+                Positioned(key: c.key, left: 0, right: 0, top: 0, child: c),
             ],
           ),
           transitionBuilder: (child, a) => _viewTransition(child, a, reduce),
@@ -427,16 +431,17 @@ class _MorphingPanelState extends State<_MorphingPanel> {
           dy = 8.0 * (1 - e);
           blur = beuiBlurSigma(4) * (1 - e);
         }
-        if (blur > 0.05) {
-          body = ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: blur,
-              sigmaY: blur,
-              tileMode: TileMode.decal,
-            ),
-            child: body,
-          );
-        }
+        // Always here, only switched off: taking the filter away would start the
+        // view over.
+        body = ImageFiltered(
+          enabled: blur > 0.05,
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur,
+            sigmaY: blur,
+            tileMode: TileMode.decal,
+          ),
+          child: body,
+        );
         return Opacity(
           opacity: opacity.clamp(0.0, 1.0),
           child: Transform.translate(offset: Offset(0, dy), child: body),
