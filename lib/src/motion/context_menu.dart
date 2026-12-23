@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -333,7 +332,7 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
   final Map<int, GlobalKey> _rowKeys = {};
   final FocusNode _menuFocus = FocusNode(debugLabel: 'BeuiContextMenu');
 
-  Timer? _longPressTimer;
+  /// Where a finger went down, until it moves too far for a long press.
   Offset? _longPressOrigin;
   final _navigator = BeuiMenuNavigator();
 
@@ -349,7 +348,6 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
 
   @override
   void dispose() {
-    _cancelLongPress();
     _navigator.dispose();
     _menuFocus.dispose();
     _triggerFocus.dispose();
@@ -389,35 +387,22 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
     _setOpen(true);
   }
 
-  void _cancelLongPress() {
-    _longPressTimer?.cancel();
-    _longPressTimer = null;
-    _longPressOrigin = null;
-  }
-
-  void _onPointerDown(PointerDownEvent event) {
-    if (!widget.enabled) return;
-    if (event.kind != PointerDeviceKind.touch &&
-        event.kind != PointerDeviceKind.stylus) {
-      return;
-    }
-    _cancelLongPress();
-    _longPressOrigin = event.position;
-    _longPressTimer = Timer(_longPressDelay, () {
-      final origin = _longPressOrigin;
-      if (origin == null || !mounted) return;
-      _longPressTimer = null;
-      _longPressOrigin = null;
-      _openAt(origin, BeuiContextMenuModality.touch);
-    });
-  }
+  void _onPointerDown(PointerDownEvent event) =>
+      _longPressOrigin = event.position;
 
   void _onPointerMove(PointerMoveEvent event) {
     final origin = _longPressOrigin;
-    if (origin == null) return;
-    if ((event.position - origin).distance > _longPressTolerance) {
-      _cancelLongPress();
+    if (origin != null &&
+        (event.position - origin).distance > _longPressTolerance) {
+      _longPressOrigin = null;
     }
+  }
+
+  /// Opens where the finger rests. A screen reader's long press has no place,
+  /// so it opens where the keyboard would.
+  void _onLongPress() {
+    final origin = _longPressOrigin;
+    if (origin != null) _openAt(origin, BeuiContextMenuModality.touch);
   }
 
   void _openFromKeyboard() {
@@ -583,7 +568,9 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
   /// Keyboard moves go through the shared navigator, so every menu moves the
   /// same way. They jump: a spring trails behind fast arrowing.
   void _moveTo(int? index) {
-    if (index != null) _setActive(index, glide: false);
+    if (index == null) return;
+    _setActive(index, glide: false);
+    beuiMenuReveal(_rowKeys[index]?.currentContext);
   }
 
   KeyEventResult _onMenuKey(FocusNode node, KeyEvent event) {
@@ -652,24 +639,51 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
   Widget build(BuildContext context) {
     if (_open) _scheduleMeasureAndFocus();
 
-    final trigger = Listener(
-      onPointerDown: _onPointerDown,
-      onPointerMove: _onPointerMove,
-      onPointerUp: (_) => _cancelLongPress(),
-      onPointerCancel: (_) => _cancelLongPress(),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onSecondaryTapDown: (details) {
-          _cancelLongPress();
-          _openAt(details.globalPosition, BeuiContextMenuModality.pointer);
-        },
-        child: KeyedSubtree(key: _triggerKey, child: widget.child),
+    final trigger = Semantics(
+      onLongPress: widget.enabled ? _openFromKeyboard : null,
+      child: Listener(
+        onPointerDown: _onPointerDown,
+        onPointerMove: _onPointerMove,
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.translucent,
+          excludeFromSemantics: true,
+          gestures: {
+            if (widget.enabled)
+              // Competes with the child's own gestures, so a press that opens
+              // the menu does not also tap what is under it.
+              LongPressGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    LongPressGestureRecognizer
+                  >(
+                    () => LongPressGestureRecognizer(
+                      duration: _longPressDelay,
+                      supportedDevices: const {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.stylus,
+                      },
+                    ),
+                    (recognizer) => recognizer.onLongPress = _onLongPress,
+                  ),
+            TapGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                  TapGestureRecognizer.new,
+                  (recognizer) => recognizer.onSecondaryTapDown = (details) =>
+                      _openAt(
+                        details.globalPosition,
+                        BeuiContextMenuModality.pointer,
+                      ),
+                ),
+          },
+          child: KeyedSubtree(key: _triggerKey, child: widget.child),
+        ),
       ),
     );
 
     final focusedTrigger = FocusableActionDetector(
       enabled: widget.enabled,
       focusNode: _triggerFocus,
+      // The child says what it is. From here it would be a nameless stop.
+      includeFocusSemantics: false,
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.f10, shift: true):
             _OpenContextMenuIntent(),
@@ -846,12 +860,17 @@ class _MenuPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     onPillMeasure();
 
-    // Fixed min width (source min-w-56) — Positioned overlay has no max
-    // constraint, so stretch columns need a definite width.
+    // At least `min-w-56`, and as wide as the longest row needs up to the
+    // screen's edges, where a label is cut short.
+    final screen = MediaQuery.sizeOf(context);
     final panel = Material(
       color: Colors.transparent,
-      child: SizedBox(
-        width: minWidth,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: minWidth,
+          maxWidth: math.max(minWidth, screen.width - 2 * _viewportPadding),
+          maxHeight: math.max(0, screen.height - 2 * _viewportPadding),
+        ),
         child: Container(
           // p-2 on the sides rows carry themselves, so only the top and bottom
           // are padded here.
@@ -863,37 +882,44 @@ class _MenuPanel extends StatelessWidget {
             borderRadius: BorderRadius.circular(_panelRadius),
             boxShadow: beuiPanelShadow,
           ),
-          child: Stack(
-            key: listKey,
-            children: [
-              // Glides after the pointer, jumps after a key (shared with the
-              // dropdown menu); reduced motion jumps too.
-              BeuiMenuHighlight(
-                key: const ValueKey('beui-context-menu-highlight'),
-                rect: pillRect,
-                glide: glide,
-                reduce: reduce,
-                destructive:
-                    activeIndex >= 0 &&
-                    activeIndex < items.length &&
-                    items[activeIndex].tone == BeuiContextMenuTone.destructive,
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          // Scrolls when the screen has no room for every row.
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: IntrinsicWidth(
+              child: Stack(
+                key: listKey,
                 children: [
-                  for (var i = 0; i < items.length; i++)
-                    _MenuRow(
-                      key: rowKeys.putIfAbsent(i, GlobalKey.new),
-                      item: items[i],
-                      active: i == activeIndex,
-                      colors: colors,
-                      onHover: () => onHover(i),
-                      onTap: () => onSelect(i),
-                    ),
+                  // Glides after the pointer, jumps after a key (shared with the
+                  // dropdown menu); reduced motion jumps too.
+                  BeuiMenuHighlight(
+                    key: const ValueKey('beui-context-menu-highlight'),
+                    rect: pillRect,
+                    glide: glide,
+                    reduce: reduce,
+                    destructive:
+                        activeIndex >= 0 &&
+                        activeIndex < items.length &&
+                        items[activeIndex].tone ==
+                            BeuiContextMenuTone.destructive,
+                  ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < items.length; i++)
+                        _MenuRow(
+                          key: rowKeys.putIfAbsent(i, GlobalKey.new),
+                          item: items[i],
+                          active: i == activeIndex,
+                          colors: colors,
+                          onHover: () => onHover(i),
+                          onTap: () => onSelect(i),
+                        ),
+                    ],
+                  ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -902,6 +928,8 @@ class _MenuPanel extends StatelessWidget {
     return Focus(
       focusNode: focusNode,
       onKeyEvent: onKey,
+      // The active row carries focus for a screen reader.
+      includeSemantics: false,
       child: Semantics(
         container: true,
         label: semanticLabel,
@@ -1007,16 +1035,18 @@ class _SelectableRow extends StatelessWidget {
     }
 
     // h-8 rows (32px) with px-3; the panel's p-2 supplies the outer 8px.
-    final row = SizedBox(
-      height: 32,
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 32),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Row(
           children: [
             if (leading != null) ...[leading, const SizedBox(width: 10)],
             Expanded(
               child: Text(
                 item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
                   height: 20 / 14,
@@ -1027,13 +1057,15 @@ class _SelectableRow extends StatelessWidget {
             ),
             if (item.shortcut != null) ...[
               const SizedBox(width: 16),
-              Text(
-                item.shortcut!,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.4,
-                  color: colors.mutedForeground,
+              ExcludeSemantics(
+                child: Text(
+                  item.shortcut!,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.4,
+                    color: colors.mutedForeground,
+                  ),
                 ),
               ),
             ],
@@ -1067,12 +1099,17 @@ class _SelectableRow extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: enabled,
+      focusable: enabled,
+      focused: enabled ? active : null,
+      inMutuallyExclusiveGroup: item.kind == BeuiContextMenuItemKind.radio
+          ? true
+          : null,
       checked:
           item.kind == BeuiContextMenuItemKind.checkbox ||
               item.kind == BeuiContextMenuItemKind.radio
           ? item.checked
           : null,
-      label: item.label,
+      // The row's own text names it.
       child: MouseRegion(
         onEnter: enabled ? (_) => onHover() : null,
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,

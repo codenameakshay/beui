@@ -182,6 +182,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
   /// Whether the change an owner of [BeuiMultiSelect.open] is about to make was
   /// asked for by the keyboard, and so skips the reveal.
   bool _instant = false;
+  bool _quietFocus = false;
 
   bool get _isOpen => widget.open ?? _internalOpen;
   String get _query => widget.query ?? _internalQuery;
@@ -241,6 +242,12 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
         (oldWidget.open != widget.open && widget.open == false)) {
       _focusIntent++;
     }
+    if (widget.disabled && !oldWidget.disabled && _isOpen) {
+      // Its owner is told, and may be building now.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.disabled) _setOpen(false);
+      });
+    }
     final next = widget.query ?? _internalQuery;
     if (_controller.text != next) {
       _controller.value = TextEditingValue(text: next);
@@ -261,8 +268,10 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
     if (focus == _lastPrimaryFocus) return;
     _lastPrimaryFocus = focus;
     if (focus == _inputFocus) {
+      final quiet = _quietFocus;
+      _quietFocus = false;
       // A focus that arrived by Tab or the keyboard opens at once.
-      _setOpen(true, instant: focusFromKeyboard);
+      if (!quiet) _setOpen(true, instant: focusFromKeyboard);
       return;
     }
     if (focus == null || focus is FocusScopeNode) return;
@@ -303,7 +312,11 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
       // The highlight stays on its row while the panel folds away.
       _setQuery('');
     }
-    if (restoreFocus) _inputFocus.requestFocus();
+    if (restoreFocus) {
+      // Coming back to the field after Escape must not open the list again.
+      _quietFocus = !open && !_inputFocus.hasFocus;
+      _inputFocus.requestFocus();
+    }
   }
 
   void _setQuery(String query) {
@@ -360,7 +373,7 @@ class _BeuiMultiSelectState extends State<BeuiMultiSelect>
       if (keepInView && active != null) {
         final rowContext = _rowKeys[active]?.currentContext;
         if (rowContext != null) {
-          Scrollable.ensureVisible(rowContext, duration: Duration.zero);
+          beuiMenuReveal(rowContext);
         }
       }
       final key = active == null ? null : _rowKeys[active];
@@ -627,6 +640,8 @@ class _BeuiMultiSelectTriggerState extends State<BeuiMultiSelectTrigger> {
         onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          // The field inside is the control: it opens the list on its own tap.
+          excludeFromSemantics: true,
           onTap: state.widget.disabled
               ? null
               : () {
@@ -991,7 +1006,7 @@ class _ChipBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     return Container(
-      height: 28,
+      constraints: const BoxConstraints(minHeight: 28),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: colors.muted,
@@ -1413,34 +1428,45 @@ class BeuiMultiSelectInput extends StatelessWidget {
       child: Focus(
         skipTraversal: true,
         onKeyEvent: onKeyEvent,
-        child: TextField(
-          groupId: state,
-          controller: controller ?? state._controller,
-          focusNode: focusNode ?? state._inputFocus,
-          enabled: !state.widget.disabled,
-          onTap: () => state._setOpen(true),
-          onChanged: (query) {
-            state._setQuery(query);
-            if (!state._isOpen) state._setOpen(true);
-          },
-          textInputAction: TextInputAction.search,
-          autocorrect: false,
-          enableSuggestions: false,
-          style: TextStyle(color: colors.foreground, fontSize: touch ? 16 : 14),
-          decoration: InputDecoration(
-            isDense: true,
-            border: InputBorder.none,
-            contentPadding: EdgeInsets.zero,
-            hintText: state._values.isEmpty
-                ? (hintText ?? state.translator('inputPlaceholder'))
-                : '',
-            hintStyle: TextStyle(color: colors.mutedForeground),
-            prefixIcon: showIcon
-                ? const Icon(LucideIcons.search, size: 14)
-                : null,
-            prefixIconConstraints: const BoxConstraints(
-              minWidth: 20,
-              minHeight: 20,
+        includeSemantics: false,
+        // One node: the name, the text and whether the list is open.
+        child: MergeSemantics(
+          child: Semantics(
+            label: state.translator('inputLabel'),
+            expanded: state._isOpen,
+            child: TextField(
+              groupId: state,
+              controller: controller ?? state._controller,
+              focusNode: focusNode ?? state._inputFocus,
+              enabled: !state.widget.disabled,
+              onTap: () => state._setOpen(true),
+              onChanged: (query) {
+                state._setQuery(query);
+                if (!state._isOpen) state._setOpen(true);
+              },
+              textInputAction: TextInputAction.search,
+              autocorrect: false,
+              enableSuggestions: false,
+              style: TextStyle(
+                color: colors.foreground,
+                fontSize: touch ? 16 : 14,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: state._values.isEmpty
+                    ? (hintText ?? state.translator('inputPlaceholder'))
+                    : '',
+                hintStyle: TextStyle(color: colors.mutedForeground),
+                prefixIcon: showIcon
+                    ? const Icon(LucideIcons.search, size: 14)
+                    : null,
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 20,
+                  minHeight: 20,
+                ),
+              ),
             ),
           ),
         ),
@@ -1544,13 +1570,9 @@ class BeuiMultiSelectList extends StatelessWidget {
         constraints: const BoxConstraints(maxHeight: 256),
         child: items.isEmpty
             ? empty
-            : NotificationListener<ScrollNotification>(
-                onNotification: (_) {
-                  WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => state._scheduleHighlight(),
-                  );
-                  return false;
-                },
+            // The highlight scrolls with its row.
+            : SingleChildScrollView(
+                padding: const EdgeInsets.all(8),
                 child: Stack(
                   key: stackKey,
                   clipBehavior: Clip.none,
@@ -1560,10 +1582,7 @@ class BeuiMultiSelectList extends StatelessWidget {
                       glide: glide,
                       reduce: reduce,
                     ),
-                    SingleChildScrollView(
-                      padding: const EdgeInsets.all(8),
-                      child: rows,
-                    ),
+                    rows,
                   ],
                 ),
               ),

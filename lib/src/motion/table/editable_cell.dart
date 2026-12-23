@@ -117,7 +117,11 @@ class _InlineTextFieldState extends State<_InlineTextField> {
       ),
     );
 
+    // It only listens: the field is the one tab stop.
     field = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
       onFocusChange: (f) => setState(() => _focused = f),
       child: field,
     );

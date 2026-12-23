@@ -821,9 +821,10 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
           builder: (context, constraints) {
             Widget buildTable(_ResolvedTableLayout resolved) {
               final contentWidth = resolved.tableWidth;
+              // A parent with less room than `height` gets a shorter body.
               final bodyHeight = math.max(
                 0.0,
-                widget.height -
+                math.min(widget.height, constraints.maxHeight) -
                     widget.rowHeight -
                     (widget.sizing == BeuiTableSizing.intrinsic
                         ? _tableRuleWidth / 2
@@ -1223,19 +1224,20 @@ class _DataRowState<T> extends State<_DataRow<T>> {
       );
     }
     if (column.editable) {
-      return Semantics(
-        container: true,
-        label: w.state.translator('cellLabel', {
-          'column': column.key,
-          'row': w.index + 1,
-        }),
-        child: _InlineTextField.cell(
-          value: column.value?.call(w.entry.row) ?? '',
-          colors: w.colors,
-          align: column.align,
-          placeholder: w.state.translator('cellPlaceholder'),
-          onChanged: (next) =>
-              w.state.widget.onCellEdit?.call(w.entry.id, column.key, next),
+      return MergeSemantics(
+        child: Semantics(
+          label: w.state.translator('cellLabel', {
+            'column': column.key,
+            'row': w.index + 1,
+          }),
+          child: _InlineTextField.cell(
+            value: column.value?.call(w.entry.row) ?? '',
+            colors: w.colors,
+            align: column.align,
+            placeholder: w.state.translator('cellPlaceholder'),
+            onChanged: (next) =>
+                w.state.widget.onCellEdit?.call(w.entry.id, column.key, next),
+          ),
         ),
       );
     }

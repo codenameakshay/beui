@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, mapEquals, TargetPlatform;
+    show defaultTargetPlatform, listEquals, mapEquals, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -148,6 +148,10 @@ class _BeuiComboboxState extends State<BeuiCombobox>
   Rect? _highlight;
   double _panelHeight = 0;
   bool _registrationRefreshScheduled = false;
+  int _revision = 0;
+
+  /// Marks the hidden copy of the options.
+  final GlobalKey _measureKey = GlobalKey();
 
   /// The query the highlight was placed under. See [_syncActive].
   String _activeQuery = '';
@@ -188,6 +192,8 @@ class _BeuiComboboxState extends State<BeuiCombobox>
     _openQuery = _query;
     _reveal = BeuiListboxReveal(vsync: this, open: _open);
     _inputFocus.addListener(_onInputFocusChanged);
+    // An open list is driven from the field, whoever opened it.
+    if (_open) _focusField();
   }
 
   @override
@@ -198,8 +204,10 @@ class _BeuiComboboxState extends State<BeuiCombobox>
         open: widget.open!,
         instant: _instant || MediaQuery.disableAnimationsOf(context),
       );
+      if (widget.open! && !_inputFocus.hasFocus) _focusField();
     }
     _instant = false;
+    _scheduleOrder();
   }
 
   @override
@@ -286,9 +294,15 @@ class _BeuiComboboxState extends State<BeuiCombobox>
       return;
     }
     _items[item.value] = item;
-    if (!_registrationRefreshScheduled) {
-      _registrationRefreshScheduled = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    _scheduleRefresh();
+  }
+
+  /// Shows a change in the options once this frame is done.
+  void _scheduleRefresh() {
+    if (_registrationRefreshScheduled) return;
+    _registrationRefreshScheduled = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
         _registrationRefreshScheduled = false;
         if (!mounted) return;
         if (!_open) {
@@ -298,9 +312,42 @@ class _BeuiComboboxState extends State<BeuiCombobox>
             selection: TextSelection.collapsed(offset: label.length),
           );
         }
-        setState(() {});
-      });
+        _syncOrder();
+        setState(() => _revision++);
+      })
+      ..ensureVisualUpdate();
+  }
+
+  void _scheduleOrder() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _syncOrder()) setState(() => _revision++);
+    });
+  }
+
+  /// Puts the options in the order they are shown, which the keys follow. They
+  /// register in the order they were built, so a list that was sorted again, or
+  /// got a row in the middle, does not match. True when that changed something.
+  bool _syncOrder() {
+    final shown = <String, _ComboboxOption>{};
+    void visit(Element element) {
+      if (element is StatefulElement &&
+          element.state is _BeuiComboboxItemState) {
+        final value = (element.state as _BeuiComboboxItemState).widget.value;
+        if (_items[value] case final option?) shown[value] = option;
+        return;
+      }
+      element.visitChildren(visit);
     }
+
+    (_measureKey.currentContext as Element?)?.visitChildren(visit);
+    for (final entry in _items.entries) {
+      shown.putIfAbsent(entry.key, () => entry.value);
+    }
+    if (listEquals(shown.keys.toList(), _items.keys.toList())) return false;
+    _items
+      ..clear()
+      ..addAll(shown);
+    return true;
   }
 
   void _unregister(String value, Object owner) {
@@ -309,7 +356,9 @@ class _BeuiComboboxState extends State<BeuiCombobox>
     if (owners != null && owners.isNotEmpty) return;
     _registrants.remove(value);
     _items.remove(value);
+    if (!mounted) return;
     if (_activeValue == value) _syncActive();
+    _scheduleRefresh();
   }
 
   /// Resolves the highlight against the visible, enabled rows. [reset] puts it
@@ -350,7 +399,7 @@ class _BeuiComboboxState extends State<BeuiCombobox>
       if (keepInView && active != null) {
         final rowContext = _rowKeys[active]?.currentContext;
         if (rowContext != null) {
-          Scrollable.ensureVisible(rowContext, duration: Duration.zero);
+          beuiMenuReveal(rowContext);
         }
       }
       final key = active == null ? null : _rowKeys[active];
@@ -394,7 +443,7 @@ class _BeuiComboboxState extends State<BeuiCombobox>
 
   void _select(String value) {
     final option = _items[value];
-    if (option == null || option.disabled) return;
+    if (widget.disabled || option == null || option.disabled) return;
     if (widget.value == null) setState(() => _internalValue = value);
     widget.onValueChange?.call(value);
     beuiPlaySound(context, BeuiSounds.select, enabled: widget.sound);
@@ -454,6 +503,8 @@ class _BeuiComboboxState extends State<BeuiCombobox>
       listQuery: _listQuery,
       value: _value,
       open: _open,
+      disabled: widget.disabled,
+      revision: _revision,
       activeValue: _activeValue,
       glide: _glide,
       highlight: _highlight,
@@ -483,6 +534,7 @@ class _BeuiComboboxState extends State<BeuiCombobox>
             children: <Widget>[
               Focus(
                 onKeyEvent: _onKey,
+                includeSemantics: false,
                 onFocusChange: (focused) {
                   if (focused && !_open) {
                     // A focus that arrived by Tab or the keyboard opens at once.
@@ -497,6 +549,7 @@ class _BeuiComboboxState extends State<BeuiCombobox>
                 left: 0,
                 top: 0,
                 child: Offstage(
+                  key: _measureKey,
                   child: ExcludeSemantics(
                     child: _ComboboxScopeProvider(
                       scope: scope.asMeasuring(),
@@ -582,6 +635,8 @@ class _ComboboxScope {
     required this.listQuery,
     required this.value,
     required this.open,
+    required this.disabled,
+    required this.revision,
     required this.activeValue,
     required this.glide,
     required this.highlight,
@@ -596,6 +651,10 @@ class _ComboboxScope {
   final String listQuery;
   final String? value;
   final bool open;
+  final bool disabled;
+
+  /// Goes up when the options change, which parts that count or label them read.
+  final int revision;
   final String? activeValue;
   final bool glide;
   final Rect? highlight;
@@ -613,6 +672,8 @@ class _ComboboxScope {
     listQuery: listQuery,
     value: value,
     open: open,
+    disabled: disabled,
+    revision: revision,
     activeValue: activeValue,
     glide: glide,
     highlight: highlight,
@@ -640,6 +701,8 @@ class _ComboboxScopeProvider extends InheritedWidget {
       scope.listQuery != oldWidget.scope.listQuery ||
       scope.value != oldWidget.scope.value ||
       scope.open != oldWidget.scope.open ||
+      scope.disabled != oldWidget.scope.disabled ||
+      scope.revision != oldWidget.scope.revision ||
       scope.activeValue != oldWidget.scope.activeValue ||
       scope.glide != oldWidget.scope.glide ||
       scope.highlight != oldWidget.scope.highlight ||
@@ -692,6 +755,8 @@ class _BeuiComboboxTriggerState extends State<BeuiComboboxTrigger> {
       onExit: disabled ? null : (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        // The field inside is the control: it opens the list on its own tap.
+        excludeFromSemantics: true,
         onTap: disabled
             ? null
             : () {
@@ -792,36 +857,38 @@ class BeuiComboboxInput extends StatelessWidget {
     final touch =
         defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.android;
-    return Semantics(
-      label: keywords == null ? fieldLabel : '$fieldLabel, $keywords',
-      textField: true,
-      expanded: scope.open,
-      child: TextField(
-        groupId: state,
-        controller: state._inputController,
-        focusNode: state._inputFocus,
-        enabled: !state.widget.disabled,
-        onTap: () => state._setOpen(true),
-        onChanged: (query) {
-          state._setOpen(true);
-          state._setQuery(query);
-        },
-        style: TextStyle(
-          fontSize: touch ? 16 : 14,
-          color: scope.colors.foreground,
-        ),
-        decoration: InputDecoration(
-          isDense: true,
-          border: InputBorder.none,
-          hintText: hintText ?? scope.t('inputPlaceholder'),
-          hintStyle: TextStyle(color: scope.colors.mutedForeground),
-          prefixIcon: Icon(
-            LucideIcons.search,
-            size: 16,
-            color: scope.colors.mutedForeground,
+    // One node: the name, the text and whether the list is open.
+    return MergeSemantics(
+      child: Semantics(
+        label: keywords == null ? fieldLabel : '$fieldLabel, $keywords',
+        expanded: scope.open,
+        child: TextField(
+          groupId: state,
+          controller: state._inputController,
+          focusNode: state._inputFocus,
+          enabled: !state.widget.disabled,
+          onTap: () => state._setOpen(true),
+          onChanged: (query) {
+            state._setOpen(true);
+            state._setQuery(query);
+          },
+          style: TextStyle(
+            fontSize: touch ? 16 : 14,
+            color: scope.colors.foreground,
           ),
-          prefixIconConstraints: const BoxConstraints(minWidth: 24),
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: InputDecoration(
+            isDense: true,
+            border: InputBorder.none,
+            hintText: hintText ?? scope.t('inputPlaceholder'),
+            hintStyle: TextStyle(color: scope.colors.mutedForeground),
+            prefixIcon: Icon(
+              LucideIcons.search,
+              size: 16,
+              color: scope.colors.mutedForeground,
+            ),
+            prefixIconConstraints: const BoxConstraints(minWidth: 24),
+            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          ),
         ),
       ),
     );
@@ -903,13 +970,9 @@ class BeuiComboboxList extends StatelessWidget {
       label: ariaLabel ?? scope.t('listLabel'),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
-        child: NotificationListener<ScrollNotification>(
-          onNotification: (_) {
-            WidgetsBinding.instance.addPostFrameCallback(
-              (_) => state._scheduleHighlight(),
-            );
-            return false;
-          },
+        // The highlight scrolls with its row.
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(8),
           child: Stack(
             key: state._stackKey,
             clipBehavior: Clip.none,
@@ -920,13 +983,10 @@ class BeuiComboboxList extends StatelessWidget {
                 glide: scope.glide,
                 reduce: scope.reduce,
               ),
-              SingleChildScrollView(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: children,
-                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
               ),
             ],
           ),

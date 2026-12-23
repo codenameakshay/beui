@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -357,7 +358,11 @@ class _BeuiInputState extends State<BeuiInput>
       color: colors.foreground,
     ).merge(s?.textStyle);
 
-    final height = s?.height ?? 44.0;
+    // Taller than asked where the text is: one line and a little room.
+    final line = MediaQuery.textScalerOf(
+      context,
+    ).scale(fieldTextStyle.fontSize! * (fieldTextStyle.height ?? 1.5));
+    final height = math.max(s?.height ?? 44.0, line + 8);
     final radius = s?.borderRadius ?? height / 2;
     final errorColor = s?.errorColor ?? colors.destructive;
     final successColor = s?.successColor ?? colors.success;

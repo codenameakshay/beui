@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 
 import '../overlay/beui_overlay.dart';
@@ -339,6 +340,12 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
     _setOpen(false, quiet: true, instant: keyboard);
   }
 
+  /// Scrolls a long list to the active row.
+  void _revealActive() {
+    if (_active < 0 || _active >= _options.length) return;
+    beuiMenuReveal(_rowKeys[_options[_active].value]?.currentContext);
+  }
+
   void _moveActive(int delta) {
     final n = _options.length;
     if (n == 0) return;
@@ -348,6 +355,7 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
       if (i < 0) i += n;
       if (_options[i].enabled) {
         _setActiveIndex(i, glide: false);
+        _revealActive();
         return;
       }
     }
@@ -389,6 +397,9 @@ class _BeuiSelectState extends State<BeuiSelect>
     with TickerProviderStateMixin, _SelectStateMixin<BeuiSelect> {
   bool _open = false;
   _Placement _placement = _Placement.bottom;
+
+  /// The tallest the panel can be on the side it opens.
+  double _room = double.infinity;
   bool _triggerHovered = false; // source hover:border-(--color-border-strong)
   bool _triggerFocused =
       false; // source focus-visible:ring-2 ring-foreground/20
@@ -469,7 +480,10 @@ class _BeuiSelectState extends State<BeuiSelect>
       _syncActive();
       final values = widget.options.map((option) => option.value).toSet();
       for (final value in _rowFocusNodes.keys.toList()) {
-        if (!values.contains(value)) _rowFocusNodes.remove(value)?.dispose();
+        if (values.contains(value)) continue;
+        final node = _rowFocusNodes.remove(value);
+        // Its row still holds it until this frame is built.
+        WidgetsBinding.instance.addPostFrameCallback((_) => node?.dispose());
       }
       _updateHighlight();
       if (_isOpen) _focusActiveAfterFrame();
@@ -491,9 +505,9 @@ class _BeuiSelectState extends State<BeuiSelect>
   void _measure() {
     super._measure();
     if (!_isOpen || _triggerSize == Size.zero || _panelHeight <= 0) return;
-    final previous = _placement;
+    final previous = (_placement, _room);
     _decidePlacement();
-    if (_placement != previous) setState(() {});
+    if ((_placement, _room) != previous) setState(() {});
   }
 
   void _decidePlacement() {
@@ -509,6 +523,11 @@ class _BeuiSelectState extends State<BeuiSelect>
     _placement = (below < needed && top > below)
         ? _Placement.top
         : _Placement.bottom;
+    // The gap to the trigger, and as much clear of the screen's edge.
+    _room = math.max(
+      0,
+      (_placement == _Placement.top ? top : below) - 2 * _gap,
+    );
   }
 
   double _compactPanelOffsetX(BuildContext context) {
@@ -752,6 +771,7 @@ class _BeuiSelectState extends State<BeuiSelect>
   void _focusActive() {
     if (_active >= 0 && _options[_active].enabled) {
       _focusNodeForOption(_active).requestFocus();
+      if (!_glide) _revealActive();
     } else {
       _panelFocus.requestFocus();
     }
@@ -787,7 +807,7 @@ class _BeuiSelectState extends State<BeuiSelect>
                 left: 0,
                 top: 0,
                 child: Offstage(
-                  child: SizedBox(
+                  child: _Unbounded(
                     width: _panelWidth,
                     child: KeyedSubtree(
                       key: _measureKey,
@@ -902,7 +922,7 @@ class _BeuiSelectState extends State<BeuiSelect>
                     child: Container(
                       constraints: compact
                           ? const BoxConstraints(minHeight: 32, maxWidth: 208)
-                          : const BoxConstraints.tightFor(height: _fieldHeight),
+                          : const BoxConstraints(minHeight: _fieldHeight),
                       decoration: BoxDecoration(
                         color: compact
                             ? (widget.enabled && _triggerHovered
@@ -1039,6 +1059,7 @@ class _BeuiSelectState extends State<BeuiSelect>
         skipTraversal: true,
         descendantsAreFocusable: _isOpen,
         descendantsAreTraversable: _isOpen,
+        includeSemantics: false,
         onKeyEvent: _onPanelKeyDefault,
         child: SizedBox(
           width: width,
@@ -1120,7 +1141,14 @@ class _BeuiSelectState extends State<BeuiSelect>
           boxShadow: beuiPanelShadow,
         ),
         clipBehavior: Clip.antiAlias,
-        child: SizedBox(width: width, child: content),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: width,
+            maxWidth: width,
+            maxHeight: _room,
+          ),
+          child: _ListScroll(child: content),
+        ),
       ),
     );
 
@@ -1277,9 +1305,10 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
     });
     if (next) {
       _updateHighlight();
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _panelFocus.requestFocus(),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _open) _panelFocus.requestFocus();
+        _revealActive();
+      });
     } else if (_panelFocus.hasFocus) {
       _morphTriggerFocus.requestFocus();
     }
@@ -1325,7 +1354,7 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
             left: 0,
             top: 0,
             child: Offstage(
-              child: SizedBox(
+              child: _Unbounded(
                 width: _panelWidth,
                 child: KeyedSubtree(
                   key: _measureKey,
@@ -1375,7 +1404,18 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
         : widget.placeholder;
     final width = _panelWidth;
     final triggerH = _triggerHeight;
-    final panelH = _panelHeight > 0 ? _panelHeight : triggerH;
+    // It grows down over its trigger, as far as the screen goes. The list
+    // scrolls when that is not enough, and never shows less than a few rows.
+    final box = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
+    final room = box == null || !box.hasSize
+        ? double.infinity
+        : math.max(
+            triggerH + 3 * _rowMinHeight,
+            MediaQuery.sizeOf(context).height -
+                box.localToGlobal(Offset.zero).dy -
+                _gap,
+          );
+    final panelH = _panelHeight > 0 ? math.min(_panelHeight, room) : triggerH;
     final rtl = Directionality.of(context) == TextDirection.rtl;
 
     Widget surface(double p, double clock) {
@@ -1420,6 +1460,8 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
       followerAnchor: rtl ? Alignment.topRight : Alignment.topLeft,
       child: Focus(
         focusNode: _panelFocus,
+        // The active row carries focus for a screen reader.
+        includeSemantics: false,
         onKeyEvent: _onMorphPanelKey,
         child: SizedBox(
           width: width,
@@ -1457,6 +1499,26 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
     double morphProgress = 1,
   }) {
     final still = reduce || measuring || _instant;
+    final list = _OptionColumn(
+      options: widget.options,
+      value: _value,
+      active: _active,
+      colors: colors,
+      clock: still ? null : clock,
+      reduce: still,
+      delayChildrenMs: 80,
+      activeHasFocus: !measuring,
+      stackKey: measuring ? null : _stackKey,
+      rowKeyFor: measuring ? null : _rowKey,
+      highlight: measuring ? null : _highlight,
+      glide: _glide,
+      onHover: (i) {
+        if (widget.options[i].enabled && _active != i) {
+          _setActiveIndex(i, glide: true);
+        }
+      },
+      onTap: (i) => _select(i),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1471,25 +1533,7 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
           onTap: measuring ? null : () => _setOpen(false),
         ),
         Container(height: 1, color: colors.border),
-        _OptionColumn(
-          options: widget.options,
-          value: _value,
-          active: _active,
-          colors: colors,
-          clock: still ? null : clock,
-          reduce: still,
-          delayChildrenMs: 80,
-          stackKey: measuring ? null : _stackKey,
-          rowKeyFor: measuring ? null : _rowKey,
-          highlight: measuring ? null : _highlight,
-          glide: _glide,
-          onHover: (i) {
-            if (widget.options[i].enabled && _active != i) {
-              _setActiveIndex(i, glide: true);
-            }
-          },
-          onTap: (i) => _select(i),
-        ),
+        if (measuring) list else Flexible(child: _ListScroll(child: list)),
       ],
     );
   }
@@ -1555,7 +1599,7 @@ class _MorphRowState extends State<_MorphRow> {
         : _MorphChevron(open: false, color: colors.mutedForeground);
 
     Widget row = Container(
-      height: _fieldHeight,
+      constraints: const BoxConstraints(minHeight: _fieldHeight),
       decoration: widget.bordered
           ? BoxDecoration(
               color: colors.background,
@@ -1624,7 +1668,15 @@ class _MorphRowState extends State<_MorphRow> {
         child: row,
       );
     }
-    return row;
+    // One button: the trigger, or the header that folds the panel again.
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: widget.onTap != null,
+        expanded: widget.open,
+        child: row,
+      ),
+    );
   }
 }
 
@@ -1780,6 +1832,39 @@ class _RollingLabel extends StatelessWidget {
   }
 }
 
+/// Scrolls a list too long for the screen, without stretching it at its ends.
+class _ListScroll extends StatelessWidget {
+  const _ListScroll({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+    behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+    child: SingleChildScrollView(
+      physics: const ClampingScrollPhysics(),
+      child: child,
+    ),
+  );
+}
+
+/// Lays a hidden copy of the panel out at its full height, to measure it.
+class _Unbounded extends StatelessWidget {
+  const _Unbounded({required this.width, required this.child});
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => OverflowBox(
+    alignment: Alignment.topLeft,
+    fit: OverflowBoxFit.deferToChild,
+    minWidth: width,
+    maxWidth: width,
+    minHeight: 0,
+    maxHeight: double.infinity,
+    child: child,
+  );
+}
+
 class _UnfoldClipper extends CustomClipper<Rect> {
   const _UnfoldClipper({required this.progress, required this.isTop});
 
@@ -1816,6 +1901,7 @@ class _OptionColumn extends StatelessWidget {
     required this.reduce,
     this.togetherReveal = false,
     this.rovingFocus = false,
+    this.activeHasFocus = false,
     this.focusNodeForOption,
     this.stackKey,
     this.rowKeyFor,
@@ -1837,6 +1923,9 @@ class _OptionColumn extends StatelessWidget {
   final bool reduce;
   final bool togetherReveal;
   final bool rovingFocus;
+
+  /// Whether the active row stands for the focus that the panel itself holds.
+  final bool activeHasFocus;
   final FocusNode? Function(int index)? focusNodeForOption;
 
   /// Marks the Stack that the highlight and row keys are measured against.
@@ -1967,17 +2056,16 @@ class _OptionColumn extends StatelessWidget {
         ),
       ),
     );
-    Widget result = row;
-    if (togetherReveal) {
-      result = Semantics(
-        label: opt.label,
-        button: true,
-        enabled: opt.enabled,
-        selected: isSelected,
-        onTap: opt.enabled ? () => onTap(i) : null,
-        child: ExcludeSemantics(child: row),
-      );
-    }
+    Widget result = Semantics(
+      label: opt.label,
+      button: true,
+      enabled: opt.enabled,
+      selected: isSelected,
+      focusable: activeHasFocus && opt.enabled,
+      focused: activeHasFocus && opt.enabled ? isActive : null,
+      onTap: opt.enabled ? () => onTap(i) : null,
+      child: ExcludeSemantics(child: row),
+    );
     if (rovingFocus) {
       result = Focus(
         focusNode: focusNodeForOption?.call(i),

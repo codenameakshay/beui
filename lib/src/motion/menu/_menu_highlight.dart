@@ -84,3 +84,19 @@ Rect? beuiMenuRowRect(GlobalKey rowKey, GlobalKey stackKey) {
   }
   return row.localToGlobal(Offset.zero, ancestor: stack) & row.size;
 }
+
+/// Scrolls the panel just far enough to show the row at [context]. Moving focus
+/// does not do that by itself. Only the panel's own scroll view moves: the page
+/// behind the menu stays where it is.
+void beuiMenuReveal(BuildContext? context) {
+  if (context == null || !context.mounted) return;
+  final row = context.findRenderObject();
+  final position = Scrollable.maybeOf(context)?.position;
+  if (row == null || !row.attached || position == null) return;
+  for (final policy in [
+    ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+  ]) {
+    position.ensureVisible(row, alignmentPolicy: policy);
+  }
+}

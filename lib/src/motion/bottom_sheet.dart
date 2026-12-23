@@ -7,6 +7,7 @@ import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '_screen_insets.dart';
 
 /// English defaults for the sheet's strings (source `bottomSheetMessages`).
 const BeuiMessages beuiBottomSheetMessages = {
@@ -263,6 +264,8 @@ class _BottomSheetPanelState extends State<_BottomSheetPanel>
     super.didUpdateWidget(old);
     // Re-open resets to the default snap (source's `useOnOpen`).
     if (widget.open && !old.open) _snapIndex = _clampSnap(widget.defaultSnap);
+    // The owner may take snap points away while the sheet is open.
+    _snapIndex = _clampSnap(_snapIndex);
   }
 
   @override
@@ -375,12 +378,12 @@ class _BottomSheetPanelState extends State<_BottomSheetPanel>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => BeuiScreenInsets(builder: _build);
+
+  Widget _build(BuildContext context, double keyboard, double bottomPadding) {
     final size = MediaQuery.sizeOf(context);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     // Above the on-screen keyboard, so the sheet's top stays on screen.
     final available = math.max(0.0, size.height - keyboard);
-    final bottomPadding = MediaQuery.paddingOf(context).bottom;
     final snap = widget.snapPoints[_snapIndex];
     final auto = snap == BeuiBottomSheet.auto;
 

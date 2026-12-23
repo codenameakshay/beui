@@ -19,7 +19,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Buscar'), findsOneWidget);
-      expect(find.semantics.byLabel('Buscador'), findsOneWidget);
+      expect(find.semantics.byLabel(RegExp('^Buscador')), findsOneWidget);
       semantics.dispose();
     });
 

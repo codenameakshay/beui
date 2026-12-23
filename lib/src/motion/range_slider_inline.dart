@@ -228,29 +228,27 @@ class _BeuiInlineSliderState extends State<BeuiInlineSlider>
     ];
   }
 
+  /// The stop above or below the current value, for a key or a screen reader.
+  double _stepped({required bool up}) {
+    final values = _stops(200).map((s) => s.value); // values only; x unused
+    return up
+        ? values.where((v) => v > _current).firstOrNull ?? widget.max
+        : values.where((v) => v < _current).lastOrNull ?? widget.min;
+  }
+
   KeyEventResult _onKey(KeyEvent event) {
     if (!widget.enabled) return KeyEventResult.ignored;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    final stops = _stops(200); // values only; x unused
-    final current = _current;
     double? next;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.arrowUp) {
-      next = stops
-          .map((s) => s.value)
-          .cast<double?>()
-          .firstWhere((v) => v! > current, orElse: () => widget.max);
+      next = _stepped(up: true);
     } else if (key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowDown) {
-      next = stops
-          .map((s) => s.value)
-          .toList()
-          .reversed
-          .cast<double?>()
-          .firstWhere((v) => v! < current, orElse: () => widget.min);
+      next = _stepped(up: false);
     } else if (key == LogicalKeyboardKey.home ||
         key == LogicalKeyboardKey.pageDown) {
       next = widget.min;
@@ -269,8 +267,9 @@ class _BeuiInlineSliderState extends State<BeuiInlineSlider>
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final format = widget.format ?? formatSliderNumber;
-    final announced =
-        widget.formatValueText?.call(_current) ?? format(_current);
+    String describe(double value) =>
+        widget.formatValueText?.call(value) ?? format(value);
+    final announced = describe(_current);
 
     return Opacity(
       opacity: widget.enabled ? 1 : 0.5,
@@ -281,9 +280,15 @@ class _BeuiInlineSliderState extends State<BeuiInlineSlider>
           slider: true,
           enabled: widget.enabled,
           value: announced,
-          increasedValue: announced,
-          decreasedValue: announced,
+          increasedValue: describe(_stepped(up: true)),
+          decreasedValue: describe(_stepped(up: false)),
+          onIncrease: widget.enabled ? () => _commit(_stepped(up: true)) : null,
+          onDecrease: widget.enabled
+              ? () => _commit(_stepped(up: false))
+              : null,
           label: widget.label,
+          // The drawn label and value are the slider's own.
+          excludeSemantics: true,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;

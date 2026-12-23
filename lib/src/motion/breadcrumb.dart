@@ -427,12 +427,21 @@ class _BreadcrumbInteraction extends InheritedWidget {
     required this.isEnabled,
     required super.child,
     this.panel = false,
+    this.onPicked,
   });
 
   /// Whether this is the overflow panel.
   final bool panel;
 
   final bool Function() isEnabled;
+
+  /// Closes the overflow panel once one of its links was followed.
+  final VoidCallback? onPicked;
+
+  static void picked(BuildContext context) => context
+      .getInheritedWidgetOfExactType<_BreadcrumbInteraction>()
+      ?.onPicked
+      ?.call();
 
   static bool inPanel(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_BreadcrumbInteraction>()?.panel ??
@@ -507,6 +516,7 @@ class _BeuiBreadcrumbLinkState extends State<BeuiBreadcrumbLink> {
               : () {
                   if (_BreadcrumbInteraction.enabledOf(context)) {
                     widget.onPressed!();
+                    if (context.mounted) _BreadcrumbInteraction.picked(context);
                   }
                 },
           style:
@@ -820,6 +830,7 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
                               ),
                               child: _BreadcrumbInteraction(
                                 panel: true,
+                                onPicked: _close,
                                 isEnabled: () =>
                                     mounted &&
                                     _open &&

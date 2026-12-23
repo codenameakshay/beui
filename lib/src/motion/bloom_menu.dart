@@ -1096,6 +1096,7 @@ class _CellState extends State<_Cell> with BeuiInputModalityAware {
       label: widget.text,
       role: onTap == null ? null : SemanticsRole.menuItem,
       onTap: onTap,
+      excludeSemantics: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -1128,6 +1129,8 @@ class _CellState extends State<_Cell> with BeuiInputModalityAware {
         focusNode: focusNode,
         canRequestFocus: onTap != null,
         skipTraversal: !widget.active,
+        // The cell says it. From here it would be a nameless stop.
+        includeSemantics: false,
         onKeyEvent: widget.onKeyEvent,
         onFocusChange: (focused) {
           setState(() => _focusVisible = focused && focusFromKeyboard);

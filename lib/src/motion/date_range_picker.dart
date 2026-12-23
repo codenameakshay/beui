@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -243,6 +244,13 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
   final FocusNode _monthFocus = FocusNode(debugLabel: 'date range month');
   final FocusNode _yearFocus = FocusNode(debugLabel: 'date range year');
 
+  /// Holds everything in the floating panel, to ask whether focus is in there.
+  final FocusNode _panelFocus = FocusNode(
+    debugLabel: 'date range panel',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
   bool get _single => widget.mode == BeuiDateRangePickerMode.single;
   bool get _isOpen => widget.open ?? _internalOpen;
 
@@ -293,8 +301,10 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
       _month = _monthOf(_clampMonth(widget.defaultMonth!));
     }
     _month = _clampMonth(_month);
-    if (widget.open != null && oldWidget.open != widget.open && _isOpen) {
-      _startSession();
+    final wasOpen = oldWidget.open ?? _internalOpen;
+    if (widget.open != null && wasOpen != _isOpen) {
+      if (_isOpen) _startSession();
+      _moveFocus();
     }
   }
 
@@ -305,6 +315,7 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
     _triggerFocus.dispose();
     _monthFocus.dispose();
     _yearFocus.dispose();
+    _panelFocus.dispose();
     super.dispose();
   }
 
@@ -410,29 +421,38 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
   }
 
   void _setOpen(bool next) {
-    if (!widget.enabled || next == _isOpen) return;
-    setState(() {
-      if (widget.open == null) _internalOpen = next;
-      if (next) _startSession();
-    });
+    // A picker disabled while it is open must still close.
+    if (next == _isOpen || (next && !widget.enabled)) return;
+    if (widget.open == null) {
+      setState(() {
+        _internalOpen = next;
+        if (next) _startSession();
+      });
+      _moveFocus();
+    }
     widget.onOpenChanged?.call(next);
-    if (next) {
-      if (_autoFocusContent) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _gridFocus.requestFocus();
-          for (final child in widget.children ?? const <Widget>[]) {
-            if (child is BeuiDateRangePickerContent) {
-              child.onOpenAutoFocus?.call(_gridFocus);
-            }
-          }
-        });
-      }
-    } else if (_gridFocused || _monthFocus.hasFocus || _yearFocus.hasFocus) {
+  }
+
+  /// Puts focus in the panel that just opened, or takes it out of the one that
+  /// just closed. A parent that holds `open` gets here once it has agreed.
+  void _moveFocus() {
+    if (!_isOpen) {
+      if (!_panelFocus.hasFocus) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _triggerFocus.requestFocus();
       });
+      return;
     }
+    if (!_autoFocusContent) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isOpen) return;
+      _gridFocus.requestFocus();
+      for (final child in widget.children ?? const <Widget>[]) {
+        if (child is BeuiDateRangePickerContent) {
+          child.onOpenAutoFocus?.call(_gridFocus);
+        }
+      }
+    });
   }
 
   void _change(BeuiDateRange? range) {
@@ -478,10 +498,10 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
     }
   }
 
-  /// Moves [offset] months from [from], keeping the day, unless that leaves
-  /// the bounds.
-  void _navigate(int offset, {bool focus = false, String? from}) {
-    final next = _shiftMonth(from ?? _active ?? _month, offset);
+  /// Moves [offset] months, keeping the active day, unless that leaves the
+  /// bounds.
+  void _navigate(int offset, {bool focus = false}) {
+    final next = _shiftMonth(_active ?? _month, offset);
     if ((widget.min != null &&
             _monthOf(next).compareTo(_monthOf(widget.min!)) < 0) ||
         (widget.max != null &&
@@ -513,7 +533,6 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
       _navigate(
         (key == LogicalKeyboardKey.pageUp ? -1 : 1) * (shift ? 12 : 1),
         focus: true,
-        from: _cursor,
       );
       return KeyEventResult.handled;
     }
@@ -522,7 +541,7 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
       if (active != null) _selectDate(active);
       return KeyEventResult.handled;
     }
-    final base = _active ?? _cursor;
+    final base = _active ?? _month;
     final weekday = _parseDate(base).weekday % 7;
     final offset = switch (key) {
       LogicalKeyboardKey.arrowLeft => -1,
@@ -664,6 +683,9 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
     if (!widget.enabled) return;
     if (_view != _View.days) {
       _returnTo = _view == _View.years ? _Return.years : _Return.months;
+    } else {
+      // The button is about to be disabled, which would drop focus.
+      _gridFocus.requestFocus();
     }
     _change(null);
     _announce(_tr(_single ? 'singleCleared' : 'cleared'));
@@ -728,14 +750,22 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
     }
     final locale = widget.locale;
     final body = _buildBody(context);
-    final scoped = _Capture(state: this, child: body);
+    final scoped = _Capture(
+      state: this,
+      fallback: MaterialLocalizations.of(context),
+      child: body,
+    );
     if (locale == null) return scoped;
     final parts = locale.replaceAll('_', '-').split('-');
+    // BCP 47: a script has four letters, a region two letters or three digits.
+    String? part(bool Function(int length) matches) =>
+        parts.skip(1).where((part) => matches(part.length)).firstOrNull;
     return Localizations.override(
       context: context,
       locale: Locale.fromSubtags(
         languageCode: parts.first,
-        countryCode: parts.length > 1 ? parts[1] : null,
+        scriptCode: part((length) => length == 4),
+        countryCode: part((length) => length == 2 || length == 3),
       ),
       child: scoped,
     );
@@ -783,6 +813,7 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
         overlayBuilder: (context, animation, _) => _DatePanel(
           animation: animation,
           triggerKey: _triggerKey,
+          focusNode: _panelFocus,
           panel: panel,
         ),
         child: Column(
@@ -810,12 +841,24 @@ class _BeuiDateRangePickerState extends State<BeuiDateRangePicker> {
 /// Hands the state the [MaterialLocalizations] of the subtree it heads, so
 /// its announcements and date text follow the picker's own locale.
 class _Capture extends StatelessWidget {
-  const _Capture({required this.state, required this.child});
+  const _Capture({
+    required this.state,
+    required this.fallback,
+    required this.child,
+  });
   final _BeuiDateRangePickerState state;
+
+  /// The app's own, for a locale it ships no Material translations for.
+  final MaterialLocalizations fallback;
   final Widget child;
   @override
   Widget build(BuildContext context) {
-    state._material = MaterialLocalizations.of(context);
+    state._material =
+        Localizations.of<MaterialLocalizations>(
+          context,
+          MaterialLocalizations,
+        ) ??
+        fallback;
     return child;
   }
 }
@@ -1152,7 +1195,7 @@ class _HeaderPill extends StatelessWidget {
       onPressed: onPressed,
       ringRadius: 999,
       builder: (context, s) => Container(
-        height: 32,
+        constraints: const BoxConstraints(minHeight: 32),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           color: s.hovered ? colors.muted : Colors.transparent,
@@ -1167,7 +1210,9 @@ class _HeaderPill extends StatelessWidget {
             color: s.hovered && tabular ? colors.foreground : foreground,
             fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
           ),
-          child: ExcludeSemantics(child: Center(widthFactor: 1, child: child)),
+          child: ExcludeSemantics(
+            child: Center(widthFactor: 1, heightFactor: 1, child: child),
+          ),
         ),
       ),
     );
@@ -1269,6 +1314,8 @@ class _GridSwitcher extends StatelessWidget {
           ? state._handleDateKey(event)
           : KeyEventResult.ignored,
       onFocusChange: state._setGridFocused,
+      // The active day says it. From here it would be a stop without a name.
+      includeSemantics: false,
       child: ClipRect(
         child: AnimatedSwitcher(
           duration: Duration(milliseconds: reduce ? 100 : 180),
@@ -1373,6 +1420,8 @@ class _DayGrid extends StatelessWidget {
             date.compareTo(value.from) >= 0 &&
             date.compareTo(value.to ?? value.from) <= 0,
         focused: focused && active == date,
+        active: active == date,
+        hasFocus: state._gridFocused && active == date,
         onPressed: () {
           state._gridFocus.requestFocus();
           state._selectDate(date);
@@ -1385,6 +1434,11 @@ class _DayGrid extends StatelessWidget {
       container: true,
       label: monthYear,
       hint: help,
+      // With no day to choose, the grid itself is the stop.
+      focusable: active == null && state._view == _View.days,
+      focused: active == null && state._view == _View.days
+          ? state._gridFocused
+          : null,
       child: MouseRegion(
         onExit: (_) => state._clearPreview(),
         child: Padding(
@@ -1392,8 +1446,8 @@ class _DayGrid extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              SizedBox(
-                height: 24,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 24),
                 child: Row(
                   children: <Widget>[
                     for (final day in weekdays)
@@ -1401,9 +1455,11 @@ class _DayGrid extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Center(
+                            heightFactor: 1,
                             child: ExcludeSemantics(
                               child: Text(
                                 day,
+                                softWrap: false,
                                 style: TextStyle(
                                   fontSize: 11,
                                   height: 16 / 11,
@@ -1449,6 +1505,8 @@ class _DayCell extends StatefulWidget {
     required this.disabled,
     required this.selected,
     required this.focused,
+    required this.active,
+    required this.hasFocus,
     required this.onPressed,
     required this.onPreview,
     super.key,
@@ -1465,7 +1523,15 @@ class _DayCell extends StatefulWidget {
   final bool today;
   final bool disabled;
   final bool selected;
+
+  /// Whether the ring is drawn.
   final bool focused;
+
+  /// Whether this is the grid's tab stop.
+  final bool active;
+
+  /// Whether it holds focus, from the keyboard or not.
+  final bool hasFocus;
   final VoidCallback onPressed;
   final VoidCallback onPreview;
   @override
@@ -1495,6 +1561,8 @@ class _DayCellState extends State<_DayCell> {
       button: true,
       enabled: !disabled,
       selected: widget.selected,
+      focusable: widget.active,
+      focused: widget.active ? widget.hasFocus : null,
       label: widget.label,
       excludeSemantics: true,
       onTap: disabled ? null : widget.onPressed,
@@ -1566,25 +1634,22 @@ class _DayCellState extends State<_DayCell> {
                                 : null,
                           ),
                           child: ExcludeSemantics(
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              alignment: Alignment.center,
-                              children: <Widget>[
-                                Text(
-                                  '${widget.day}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    height: 16 / 12,
-                                    color: ink,
-                                    fontWeight: endpoint || widget.today
-                                        ? FontWeight.w500
-                                        : FontWeight.w400,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '${widget.day}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 16 / 12,
+                                  color: ink,
+                                  fontWeight: endpoint || widget.today
+                                      ? FontWeight.w500
+                                      : FontWeight.w400,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -1885,15 +1950,15 @@ class _ChoiceGridState extends State<_ChoiceGrid> {
       },
       onPressed: () => _select(choice.id),
       pressScale: reduce ? 1 : 0.96,
-      height: 52,
+      minHeight: 52,
       builder: (context, s) => Center(
+        heightFactor: 1,
         child: BeuiFocusRing(
           focused: s.focusVisible,
           borderRadius: BorderRadius.circular(999),
           color: colors.mutedForeground,
           child: Container(
-            height: 36,
-            constraints: const BoxConstraints(minWidth: 56),
+            constraints: const BoxConstraints(minWidth: 56, minHeight: 36),
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(999),
@@ -1903,6 +1968,7 @@ class _ChoiceGridState extends State<_ChoiceGrid> {
             ),
             child: Center(
               widthFactor: 1,
+              heightFactor: 1,
               child: Text(
                 choice.short,
                 style: TextStyle(
@@ -2110,7 +2176,7 @@ class BeuiDateRangePickerPreset extends StatelessWidget {
             ? colors.foreground
             : colors.mutedForeground;
         return Container(
-          height: 28,
+          constraints: const BoxConstraints(minHeight: 28),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
@@ -2124,7 +2190,11 @@ class BeuiDateRangePickerPreset extends StatelessWidget {
               color: enabled ? ink : ink.withValues(alpha: 0.4),
             ),
             child: ExcludeSemantics(
-              child: Center(widthFactor: 1, child: child ?? Text(preset.label)),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: child ?? Text(preset.label),
+              ),
             ),
           ),
         );
@@ -2152,7 +2222,7 @@ class BeuiDateRangePickerTrigger extends StatelessWidget {
     );
     final colors = BeuiColors.resolve(context);
     final value = state._value;
-    final material = MaterialLocalizations.of(context);
+    final material = state._material!;
     final sameYear =
         value?.to != null &&
         value!.from.substring(0, 4) == value.to!.substring(0, 4);
@@ -2184,7 +2254,7 @@ class BeuiDateRangePickerTrigger extends StatelessWidget {
             : colors.background,
         // The frame's 1px border takes the other 2px of the 40px trigger.
         child: Container(
-          height: 38,
+          constraints: const BoxConstraints(minHeight: 38),
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: DefaultTextStyle.merge(
             style: TextStyle(
@@ -2293,10 +2363,12 @@ class _DatePanel extends StatelessWidget {
   const _DatePanel({
     required this.animation,
     required this.triggerKey,
+    required this.focusNode,
     required this.panel,
   });
   final Animation<double> animation;
   final GlobalKey triggerKey;
+  final FocusNode focusNode;
   final BeuiDateRangePickerContent panel;
 
   @override
@@ -2309,7 +2381,11 @@ class _DatePanel extends StatelessWidget {
         width: math.min(320, screen.width - 24),
         child: SingleChildScrollView(
           physics: const ClampingScrollPhysics(),
-          child: panel.child,
+          child: Focus(
+            focusNode: focusNode,
+            includeSemantics: false,
+            child: panel.child,
+          ),
         ),
       ),
     );
@@ -2471,7 +2547,7 @@ class _PressTarget extends StatefulWidget {
     this.onFocusChange,
     this.pressScale = 1,
     this.ringRadius,
-    this.height,
+    this.minHeight = 0,
   });
   final String label;
   final Widget Function(BuildContext, ({bool hovered, bool focusVisible}))
@@ -2486,7 +2562,7 @@ class _PressTarget extends StatefulWidget {
   final ValueChanged<bool>? onFocusChange;
   final double pressScale;
   final double? ringRadius;
-  final double? height;
+  final double minHeight;
   @override
   State<_PressTarget> createState() => _PressTargetState();
 }
@@ -2495,6 +2571,16 @@ class _PressTargetState extends State<_PressTarget> {
   bool _hovered = false;
   bool _pressed = false;
   bool _focused = false;
+  FocusNode? _ownNode;
+
+  FocusNode get _node =>
+      widget.focusNode ?? (_ownNode ??= FocusNode(debugLabel: 'date press'));
+
+  @override
+  void dispose() {
+    _ownNode?.dispose();
+    super.dispose();
+  }
 
   void _activate() {
     if (widget.enabled) widget.onPressed?.call();
@@ -2525,8 +2611,11 @@ class _PressTargetState extends State<_PressTarget> {
         child: visual,
       );
     }
-    if (widget.height != null) {
-      visual = SizedBox(height: widget.height, child: visual);
+    if (widget.minHeight > 0) {
+      visual = ConstrainedBox(
+        constraints: BoxConstraints(minHeight: widget.minHeight),
+        child: visual,
+      );
     }
     return Semantics(
       container: true,
@@ -2535,6 +2624,12 @@ class _PressTargetState extends State<_PressTarget> {
       toggled: widget.toggled,
       expanded: widget.expanded,
       label: widget.label,
+      focusable: live,
+      focused: live ? _focused : null,
+      // Not on iOS, as in Focus itself (flutter/flutter#150030).
+      onFocus: live && defaultTargetPlatform != TargetPlatform.iOS
+          ? _node.requestFocus
+          : null,
       onTap: live ? _activate : null,
       excludeSemantics: true,
       child: MouseRegion(
@@ -2542,7 +2637,8 @@ class _PressTargetState extends State<_PressTarget> {
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: Focus(
-          focusNode: widget.focusNode,
+          focusNode: _node,
+          canRequestFocus: live,
           skipTraversal: widget.skipTraversal,
           onFocusChange: (value) {
             if (mounted) setState(() => _focused = value);

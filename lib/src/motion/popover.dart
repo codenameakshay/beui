@@ -176,8 +176,14 @@ class _BeuiPopoverState extends State<BeuiPopover> {
     return (box.localToGlobal(Offset.zero) & box.size).contains(global);
   }
 
+  /// Whether a press elsewhere is what closes the panel. Focus belongs to
+  /// whatever was pressed.
+  bool _outside = false;
+
   void _outsideTap(PointerDownEvent event) {
-    if (!_insideLayer(event.position)) _setOpen(false);
+    if (_insideLayer(event.position)) return;
+    _outside = true;
+    _setOpen(false);
   }
 
   bool get _open => widget.open ?? _internalOpen;
@@ -212,14 +218,51 @@ class _BeuiPopoverState extends State<BeuiPopover> {
   /// open — `autofocus` only ever fired once, and so does this.
   bool? _focusSyncedOpen;
 
+  /// The control in the trigger that had focus when the panel opened. Focus goes
+  /// back there when the panel closes from inside.
+  FocusNode? _returnFocus;
+
+  /// Whether the close in progress hands focus back. Read when the close is
+  /// asked for: closing turns [_focusNode] off, which drops focus with it.
+  bool _restoreFocus = false;
+
+  bool _isInsideTrigger(FocusNode node) {
+    var inside = false;
+    node.context?.visitAncestorElements((ancestor) {
+      inside = ancestor == _triggerKey.currentContext;
+      return !inside;
+    });
+    return inside;
+  }
+
   void _syncFocus() {
     if (widget.trigger != BeuiPopoverTrigger.click) return;
     if (_focusSyncedOpen == _open) return;
     _focusSyncedOpen = _open;
     if (_open) {
+      final primary = FocusManager.instance.primaryFocus;
+      _restoreFocus = false;
+      _returnFocus = primary != null && _isInsideTrigger(primary)
+          ? primary
+          : _focusNode.traversalDescendants.where(_isInsideTrigger).firstOrNull;
       _focusNode.requestFocus();
+      return;
+    }
+    final target = _returnFocus;
+    _returnFocus = null;
+    if (_restoreFocus && target?.context != null && target!.canRequestFocus) {
+      target.requestFocus();
     } else if (_focusNode.hasFocus) {
       _focusNode.unfocus();
+    }
+  }
+
+  @override
+  void didUpdateWidget(BeuiPopover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A close made by the owner. The panel still holds focus here.
+    if (oldWidget.open == true && widget.open == false && !_outside) {
+      _restoreFocus = _restoreFocus || _focusNode.hasFocus;
     }
   }
 
@@ -233,6 +276,8 @@ class _BeuiPopoverState extends State<BeuiPopover> {
     _openTimer?.cancel();
     _openTimer = null;
     final was = _open;
+    if (next) _outside = false;
+    if (was && !next) _restoreFocus = !_outside && _focusNode.hasFocus;
     if (widget.open == null) {
       setState(() => _internalOpen = next);
     }
@@ -320,19 +365,22 @@ class _BeuiPopoverState extends State<BeuiPopover> {
           left: 0,
           top: 0,
           child: Offstage(
-            child: ConstrainedBox(
-              key: _measureKey,
-              // The source's min(92vw, 20rem), and never wider than the screen
-              // less 16px, so a narrow screen keeps the panel inside its margins.
-              constraints: BoxConstraints(
-                maxWidth: math.min(
-                  MediaQuery.sizeOf(context).width - 16,
-                  math.min(MediaQuery.sizeOf(context).width * 0.92, 320),
+            // This copy is never seen, so Tab must not reach it.
+            child: ExcludeFocus(
+              child: ConstrainedBox(
+                key: _measureKey,
+                // The source's min(92vw, 20rem), and never wider than the screen
+                // less 16px, so a narrow screen keeps the panel inside its margins.
+                constraints: BoxConstraints(
+                  maxWidth: math.min(
+                    MediaQuery.sizeOf(context).width - 16,
+                    math.min(MediaQuery.sizeOf(context).width * 0.92, 320),
+                  ),
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: widget.content,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: widget.content,
+                ),
               ),
             ),
           ),

@@ -1013,6 +1013,9 @@ class _BeuiAnimatedToastStackState extends State<BeuiAnimatedToastStack>
           // Reachable from the keyboard even when no toast has a button.
           canRequestFocus: hasToasts,
           skipTraversal: !hasToasts,
+          // The region below says it. From here it would be a stop without a
+          // name, around the whole app when a toaster wraps it.
+          includeSemantics: false,
           onFocusChange: (focused) => _change(() {
             _focused = focused;
             _focusVisible = _focus.hasPrimaryFocus && focusFromKeyboard;
@@ -1021,6 +1024,8 @@ class _BeuiAnimatedToastStackState extends State<BeuiAnimatedToastStack>
             container: true,
             explicitChildNodes: true,
             label: hasToasts ? t('region') : null,
+            focusable: hasToasts,
+            focused: hasToasts ? _focus.hasPrimaryFocus : null,
             child: TapRegion(
               onTapOutside: _tapped
                   ? (_) => _change(() => _tapped = false)
@@ -1430,10 +1435,15 @@ class _ToastRowState extends State<_ToastRow>
     _drag = Offset.zero;
   });
 
-  void _dragCancel() => setState(() {
-    _dragging = false;
-    _drag = Offset.zero;
-  });
+  void _dragCancel() {
+    // A toast that times out under a resting finger drops its recognizers while
+    // it builds, and they call this. There is no drag to undo then.
+    if (!_dragging) return;
+    setState(() {
+      _dragging = false;
+      _drag = Offset.zero;
+    });
+  }
 
   void _dragEnd(DragEndDetails details, {required bool horizontal}) {
     final travel = horizontal ? _drag.dx : _drag.dy;
@@ -1720,21 +1730,25 @@ class _ToastBody extends StatelessWidget {
             : colors.primary.withValues(alpha: 0.15),
         ring: quiet ? colors.foreground.withValues(alpha: 0.3) : colors.primary,
         builder: (color) => Container(
-          height: 28,
+          constraints: const BoxConstraints(minHeight: 28),
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.center,
-          child: Text(
-            action.label,
-            maxLines: 1,
-            softWrap: false,
-            style: titleStyle.copyWith(color: color),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(
+              action.label,
+              maxLines: 1,
+              softWrap: false,
+              style: titleStyle.copyWith(color: color),
+            ),
           ),
         ),
       );
     }
 
     return Container(
-      height: card ? null : 36,
+      // Grows with large text; one line is 36px.
+      constraints: card ? null : const BoxConstraints(minHeight: 36),
       padding: EdgeInsets.only(
         left: hasIcon ? (card ? 12 : 10) : 14,
         right: trailing ? (card ? 8 : 4) : 14,

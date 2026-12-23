@@ -344,7 +344,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Find a fruit'), findsWidgets);
+      expect(find.bySemanticsLabel(RegExp('^Find a fruit')), findsWidgets);
       await tester.tap(find.byType(TextField));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'zzzz');

@@ -164,8 +164,8 @@ class BeuiTabs<T> extends StatefulWidget {
 
 class _BeuiTabsState<T> extends State<BeuiTabs<T>> {
   final GlobalKey _stackKey = GlobalKey();
-  late Map<T, GlobalKey> _triggerKeys;
-  late Map<T, FocusNode> _focusNodes;
+  final Map<T, GlobalKey> _triggerKeys = {};
+  final Map<T, FocusNode> _focusNodes = {};
   T? _internal;
   Rect? _indicator;
 
@@ -175,8 +175,8 @@ class _BeuiTabsState<T> extends State<BeuiTabs<T>> {
   @override
   void initState() {
     super.initState();
-    _internal = widget.defaultValue ?? widget.tabs.first.value;
-    _rebuildMaps();
+    _internal = widget.defaultValue ?? widget.tabs.firstOrNull?.value;
+    _syncMaps();
   }
 
   @override
@@ -185,21 +185,26 @@ class _BeuiTabsState<T> extends State<BeuiTabs<T>> {
     // A controlled value that goes back to null drops the control, and the
     // selection resets to the uncontrolled default rather than a stale pick.
     if (oldWidget.value != null && widget.value == null) {
-      _internal = widget.defaultValue ?? widget.tabs.first.value;
+      _internal = widget.defaultValue ?? widget.tabs.firstOrNull?.value;
     }
-    final values = widget.tabs.map((t) => t.value).toSet();
-    if (values.length != _triggerKeys.length ||
-        !values.containsAll(_triggerKeys.keys)) {
-      for (final node in _focusNodes.values) {
-        node.dispose();
-      }
-      _rebuildMaps();
-    }
+    _syncMaps();
   }
 
-  void _rebuildMaps() {
-    _triggerKeys = {for (final t in widget.tabs) t.value: GlobalKey()};
-    _focusNodes = {for (final t in widget.tabs) t.value: FocusNode()};
+  /// Keeps a key and a focus node per tab. A tab that stays keeps its own, so
+  /// focus does not leave it when another tab comes or goes.
+  void _syncMaps() {
+    final values = {for (final t in widget.tabs) t.value};
+    for (final value in values) {
+      _triggerKeys.putIfAbsent(value, GlobalKey.new);
+      _focusNodes.putIfAbsent(value, FocusNode.new);
+    }
+    _triggerKeys.removeWhere((value, _) => !values.contains(value));
+    _focusNodes.removeWhere((value, node) {
+      if (values.contains(value)) return false;
+      // Its tab still holds it until this frame is built.
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
+      return true;
+    });
   }
 
   @override
@@ -271,7 +276,7 @@ class _BeuiTabsState<T> extends State<BeuiTabs<T>> {
     final variant = widget.variant;
     final tabStop = widget.tabs.any((tab) => tab.value == _current)
         ? _current
-        : widget.tabs.first.value;
+        : widget.tabs.firstOrNull?.value;
 
     final triggers = <Widget>[];
     for (final tab in widget.tabs) {

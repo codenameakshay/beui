@@ -215,16 +215,42 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
   }
 
   /// The plain list used under reduced motion (no drum, no rotation).
-  late final ScrollController _listController;
+  ScrollController? _listController;
+
+  /// [BeuiWheelPicker.itemHeight], and more where large text needs it.
+  double _itemHeight = 0;
+
+  void _sizeRow() {
+    final style = widget.style?.textStyle;
+    final line = (style?.fontSize ?? 16) * (style?.height ?? 1.45);
+    final height = math.max(
+      widget.itemHeight,
+      MediaQuery.textScalerOf(context).scale(line),
+    );
+    if (height == _itemHeight) return;
+    _itemHeight = height;
+    // The offset of the plain list is counted in rows.
+    if (_listController?.hasClients ?? false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _jumpList(_selected);
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sizeRow();
+    _listController ??= ScrollController(
+      initialScrollOffset: _selected * _itemHeight,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     _selected = _indexOf(widget.value ?? widget.defaultValue);
     _controller = FixedExtentScrollController(initialItem: _selected);
-    _listController = ScrollController(
-      initialScrollOffset: _selected * widget.itemHeight,
-    );
     BeuiInputModality.attach();
     BeuiInputModality.keyboard.addListener(_onModality);
   }
@@ -236,6 +262,24 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
   @override
   void didUpdateWidget(BeuiWheelPicker old) {
     super.didUpdateWidget(old);
+    _sizeRow();
+    if (widget.options != old.options) {
+      // Options may move or go: the choice follows its value, or takes the
+      // nearest place that is left.
+      final held =
+          widget.value ?? old.options.elementAtOrNull(_selected)?.value;
+      final index = widget.options.indexWhere((o) => o.value == held);
+      final next = index >= 0 ? index : math.max(0, math.min(_selected, _last));
+      if (next != _selected) {
+        _selected = next;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_controller.hasClients) _controller.jumpToItem(_selected);
+          _jumpList(_selected);
+        });
+        return;
+      }
+    }
     // Follow a controlled value change from outside. Mirrors the source effect
     // that glides the drum back onto `value` when the prop moves out from under
     // it; a no-op when the drum already sits on the requested row (e.g. the
@@ -262,21 +306,21 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
     BeuiInputModality.keyboard.removeListener(_onModality);
     BeuiInputModality.detach();
     _controller.dispose();
-    _listController.dispose();
+    _listController?.dispose();
     _focusNode.dispose();
     super.dispose();
   }
 
   /// Moves the reduced-motion list so row [index] sits in the window.
   void _jumpList(int index) {
-    if (_listController.hasClients) {
-      _listController.jumpTo(index * widget.itemHeight);
-    }
+    final list = _listController;
+    if (list != null && list.hasClients) list.jumpTo(index * _itemHeight);
   }
 
   bool get _reduce => MediaQuery.disableAnimationsOf(context);
 
   void _emit(int index) {
+    if (widget.options.isEmpty) return;
     final clamped = index.clamp(0, _last);
     if (clamped == _selected) return;
     _selected = clamped;
@@ -286,7 +330,7 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
   }
 
   void _step(int by) {
-    if (!widget.enabled) return;
+    if (!widget.enabled || widget.options.isEmpty) return;
     final target = (_selected + by).clamp(0, _last);
     if (target == _selected) return;
     if (_reduce) {
@@ -309,7 +353,7 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
     final reduce = _reduce;
     final enabled = widget.enabled;
 
-    final itemHeight = widget.itemHeight;
+    final itemHeight = _itemHeight;
     final width = style?.width ?? 160.0;
     final radiusCorner = style?.borderRadius ?? 16.0;
     final bg = style?.backgroundColor ?? colors.card;

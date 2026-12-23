@@ -8,6 +8,7 @@ import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '_screen_insets.dart';
 import '_engine.dart' show SingleMotionBuilder;
 
 /// English defaults for the modal's strings (source `morphingModalMessages`).
@@ -200,7 +201,11 @@ class _MorphingPanelState extends State<_MorphingPanel> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => BeuiScreenInsets(
+    builder: (context, keyboard, _) => _build(context, keyboard),
+  );
+
+  Widget _build(BuildContext context, double keyboard) {
     final colors = widget.colors;
     final reduce = MediaQuery.disableAnimationsOf(context);
     final size = MediaQuery.sizeOf(context);
@@ -210,7 +215,6 @@ class _MorphingPanelState extends State<_MorphingPanel> {
     final scaleOrigin = isBottom ? Alignment.bottomCenter : Alignment.center;
     // inset-4 on every side, plus the bottom placement's pb-4, and the keyboard
     // above it. The panel never grows past what is left.
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final bottomInset = (isBottom ? 32.0 : 16.0) + keyboard;
     final maxHeight = math.max(0.0, size.height - 16 - bottomInset);
     _scheduleMeasure();

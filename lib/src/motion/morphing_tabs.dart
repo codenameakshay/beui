@@ -180,7 +180,8 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
     ];
     _focusNodes.removeWhere((id, node) {
       if (ids.contains(id)) return false;
-      node.dispose();
+      // Its tab still holds it until this frame is built.
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
       return true;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _reconcileValue());

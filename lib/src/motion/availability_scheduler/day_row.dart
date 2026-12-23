@@ -147,6 +147,15 @@ class _DayRowState extends State<DayRow> {
         _slots.add(_Slot(key: entry.key, range: entry.value));
       }
     }
+    // The owner's order wins, such as a week it sorts by start time. A slot on
+    // its way out keeps its place among them.
+    final byKey = {for (final slot in _slots) slot.key: slot};
+    final order = desired.keys.iterator;
+    for (var i = 0; i < _slots.length; i++) {
+      if (!_slots[i].exiting && order.moveNext()) {
+        _slots[i] = byKey[order.current]!;
+      }
+    }
   }
 
   void _onExited(_Slot slot) {

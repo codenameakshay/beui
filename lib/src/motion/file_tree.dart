@@ -463,7 +463,7 @@ class _FileTreeRowState extends State<_FileTreeRow> {
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: Container(
-          height: 36,
+          constraints: const BoxConstraints(minHeight: 36),
           padding: EdgeInsets.only(
             left: 12 + row.depth * widget.indent,
             right: 12, // pr-3

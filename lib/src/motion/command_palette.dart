@@ -709,36 +709,39 @@ class _BeuiCommandPaletteState extends State<BeuiCommandPalette> {
   }
 
   Widget _emptyState(BeuiColors colors, String message) {
+    // Scrolls if large text needs more than the list's height.
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ExcludeSemantics(
-            child: Container(
-              width: 40, // size-10
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: colors.border),
-              ),
-              child: Icon(
-                LucideIcons.search,
-                size: 16,
-                color: colors.mutedForeground,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(
+              child: Container(
+                width: 40, // size-10
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: colors.border),
+                ),
+                child: Icon(
+                  LucideIcons.search,
+                  size: 16,
+                  color: colors.mutedForeground,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 12), // gap-3
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: colors.mutedForeground),
-          ),
-          // A live region around an empty box never speaks, so the announcer
-          // carries the message.
-          BeuiAnnouncer(message),
-        ],
+            const SizedBox(height: 12), // gap-3
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: colors.mutedForeground),
+            ),
+            // A live region around an empty box never speaks, so the announcer
+            // carries the message.
+            BeuiAnnouncer(message),
+          ],
+        ),
       ),
     );
   }
@@ -784,23 +787,30 @@ class _SearchRow extends StatelessWidget {
                 heightFactor: 1,
                 child: Focus(
                   onKeyEvent: onKeyEvent,
-                  child: TextField(
-                    controller: controller,
-                    focusNode: focusNode,
-                    autofocus: true,
-                    onChanged: onChanged,
-                    style: TextStyle(
-                      fontSize: touch ? 16 : 14,
-                      color: colors.foreground,
-                    ),
-                    cursorColor: colors.foreground,
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      border: InputBorder.none,
-                      hintText: placeholder,
-                      hintStyle: TextStyle(
-                        fontSize: touch ? 16 : 14,
-                        color: colors.mutedForeground,
+                  includeSemantics: false,
+                  child: MergeSemantics(
+                    child: Semantics(
+                      // The hint names an empty field, and leaves with it.
+                      label: controller.text.isEmpty ? null : placeholder,
+                      child: TextField(
+                        controller: controller,
+                        focusNode: focusNode,
+                        autofocus: true,
+                        onChanged: onChanged,
+                        style: TextStyle(
+                          fontSize: touch ? 16 : 14,
+                          color: colors.foreground,
+                        ),
+                        cursorColor: colors.foreground,
+                        decoration: InputDecoration(
+                          isCollapsed: true,
+                          border: InputBorder.none,
+                          hintText: placeholder,
+                          hintStyle: TextStyle(
+                            fontSize: touch ? 16 : 14,
+                            color: colors.mutedForeground,
+                          ),
+                        ),
                       ),
                     ),
                   ),

@@ -227,10 +227,33 @@ class _BeuiExpandableTabsState extends State<BeuiExpandableTabs> {
           _rootBorder,
       _barH + _rootBorder,
     );
+    // The row width the tabs can need (targets, not animated values). The shell
+    // opens at least this wide, so a narrow panel does not push a tab out.
+    double naturalBarWidth() {
+      var sum = _barX + math.max(0, items.length - 1) * _barGap;
+      for (final item in items) {
+        final expanded = active?.id == item.id;
+        sum += expanded
+            ? math.max(
+                _tabW,
+                _activeLeftPad +
+                    _iconW +
+                    _labelGap +
+                    _labelWidth(context, item.label) +
+                    _activeRightPad,
+              )
+            : _tabW;
+      }
+      return sum;
+    }
+
     final openSize = _panelSize == null
         ? closedSize
         : Size(
-            math.max(_panelSize!.width + _rootBorder, closedSize.width),
+            math.max(
+              math.max(_panelSize!.width, naturalBarWidth()) + _rootBorder,
+              closedSize.width,
+            ),
             math.max(_panelSize!.height + _rootBorder, closedSize.height),
           );
     final targetSize = active != null ? openSize : closedSize;
@@ -255,30 +278,14 @@ class _BeuiExpandableTabsState extends State<BeuiExpandableTabs> {
       ),
     );
 
-    // Minimum row width the tabs can need (targets, not animated values) —
-    // the bar gets at least this much and the shell clips the excess, the
-    // Flutter analog of the source's overflow-hidden.
-    double naturalBarWidth() {
-      var sum = _barX + math.max(0, items.length - 1) * _barGap;
-      for (final item in items) {
-        final expanded = active?.id == item.id;
-        sum += expanded
-            ? math.max(
-                _tabW,
-                _activeLeftPad +
-                    _iconW +
-                    _labelGap +
-                    _labelWidth(context, item.label) +
-                    _activeRightPad,
-              )
-            : _tabW;
-      }
-      return sum;
-    }
-
-    Widget barFor(double width) => SizedBox(
-      width: math.max(width, naturalBarWidth()),
-      height: _barH,
+    // A tab that is still closing may be wider than its target, so the bar has
+    // no maximum: the shell clips what sticks out.
+    Widget barFor(double width) => ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: math.max(width, naturalBarWidth()),
+        minHeight: _barH,
+        maxHeight: _barH,
+      ),
       child: Padding(
         padding: const EdgeInsets.all(8), // p-2
         child: Row(
