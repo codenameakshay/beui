@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../locale/beui_locale.dart';
 import '_engine.dart' show SingleMotionController, SpringMotion;
 
 /// The two faces of the cylinder wall.
@@ -53,6 +54,16 @@ const double _thetaClamp = 95 * math.pi / 180;
 /// After a wheel gesture goes quiet for this long, the roll settles/snaps
 /// (source `window.setTimeout(..., 140)`).
 const Duration _wheelSettleDelay = Duration(milliseconds: 140);
+
+/// English strings for [BeuiCylinderCarousel]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `cylinderCarousel`, the same keys as the source's
+/// `cylinderCarouselMessages`. `roleDescription` is the word the carousel is
+/// announced with (the source's `aria-roledescription`).
+const Map<String, String> beuiCylinderCarouselMessages = {
+  'roleDescription': 'carousel',
+};
 
 /// A 3D cylinder carousel — the Flutter port of beUI's `cylinder-carousel`.
 ///
@@ -105,6 +116,7 @@ class BeuiCylinderCarousel extends StatefulWidget {
     this.index,
     this.onIndexChange,
     this.height,
+    this.labels,
     super.key,
   });
 
@@ -156,6 +168,9 @@ class BeuiCylinderCarousel extends StatefulWidget {
 
   /// Stage height in px. Defaults to the resolved item size.
   final double? height;
+
+  /// Overrides any built-in string (see [beuiCylinderCarouselMessages]).
+  final BeuiMessages? labels;
 
   @override
   State<BeuiCylinderCarousel> createState() => _BeuiCylinderCarouselState();
@@ -380,6 +395,12 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
   Widget build(BuildContext context) {
     final convex = widget.curve == BeuiCylinderCurve.convex;
     final edgeOffset = (widget.visibleItems + 1) / 2;
+    final t = BeuiTranslator.of(
+      context,
+      'cylinderCarousel',
+      beuiCylinderCarouselMessages,
+      widget.labels,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -417,51 +438,59 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
 
         final stageHeight = widget.height ?? size;
 
-        return Focus(
-          focusNode: _focusNode,
-          onKeyEvent: _onKey,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.grab,
-            onEnter: (_) => _hovering = true,
-            onExit: (_) => _hovering = false,
-            child: Listener(
-              onPointerDown: (e) {
-                _focusNode.requestFocus();
-                _onPointerDown(e);
-              },
-              onPointerMove: _onPointerMove,
-              onPointerUp: _onPointerUp,
-              onPointerCancel: _onPointerUp,
-              onPointerSignal: _onPointerSignal,
-              behavior: HitTestBehavior.opaque,
-              // clip: also clips the transformed balls at the frame edge.
-              child: ClipRect(
-                child: SizedBox(
-                  width: double.infinity,
-                  height: stageHeight,
-                  child: AnimatedBuilder(
-                    animation: _scroll,
-                    builder: (context, _) => Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        for (var i = 0; i < _count; i++)
-                          _CarouselBall(
-                            scroll: _scroll.value,
-                            index: i,
-                            count: _count,
-                            alpha: alpha,
-                            k: k,
-                            projection: projection,
-                            gap: gap,
-                            edgeOffset: edgeOffset,
-                            minScale: widget.minScale,
-                            convex: convex,
-                            arc: arc,
-                            halfWidth: halfWidth,
-                            itemSize: size,
-                            child: widget.children[i],
-                          ),
-                      ],
+        // The source's role="application" region: focusable, and announced by
+        // its role word. Flutter 3.44 has no role description, so the word is
+        // the node's label.
+        return Semantics(
+          container: true,
+          focusable: true,
+          label: t('roleDescription'),
+          child: Focus(
+            focusNode: _focusNode,
+            onKeyEvent: _onKey,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              onEnter: (_) => _hovering = true,
+              onExit: (_) => _hovering = false,
+              child: Listener(
+                onPointerDown: (e) {
+                  _focusNode.requestFocus();
+                  _onPointerDown(e);
+                },
+                onPointerMove: _onPointerMove,
+                onPointerUp: _onPointerUp,
+                onPointerCancel: _onPointerUp,
+                onPointerSignal: _onPointerSignal,
+                behavior: HitTestBehavior.opaque,
+                // clip: also clips the transformed balls at the frame edge.
+                child: ClipRect(
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: stageHeight,
+                    child: AnimatedBuilder(
+                      animation: _scroll,
+                      builder: (context, _) => Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          for (var i = 0; i < _count; i++)
+                            _CarouselBall(
+                              scroll: _scroll.value,
+                              index: i,
+                              count: _count,
+                              alpha: alpha,
+                              k: k,
+                              projection: projection,
+                              gap: gap,
+                              edgeOffset: edgeOffset,
+                              minScale: widget.minScale,
+                              convex: convex,
+                              arc: arc,
+                              halfWidth: halfWidth,
+                              itemSize: size,
+                              child: widget.children[i],
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
