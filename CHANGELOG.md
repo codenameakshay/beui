@@ -57,7 +57,7 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * The slide button's fill, label and icon travel with the thumb when you let go early.
 * The 404 spotlight follows the pointer.
 * The arc picker's outer labels fade out instead of being cut off.
-* Keyboard focus draws an outline on see-through controls instead of filling them with color: the arc picker, collapsible headers, donut legend rows, Sankey nodes, ghost and outline buttons, checkboxes, radios and the compact select.
+* Keyboard focus draws an outline on see-through controls instead of filling them with color: the arc picker, collapsible headers, donut legend rows, Sankey nodes, ghost and outline buttons, checkboxes, radios, switches and the compact select.
 * Heat Calendar drops its first month label when the next one starts beside it, so the two no longer run together.
 * `BeuiTextScramble` no longer crashes when its text changes a second time.
 * The multi-chain swap shows the right dollar value from 1,000 up, and the wallet card no longer prints `$9.999` as `$9.100`.

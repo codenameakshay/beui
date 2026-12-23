@@ -6,6 +6,7 @@ import '../sound/sounds.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
 import '_input_modality.dart';
 
 /// Heavy, deliberate thumb travel — a one-to-one port of the source
@@ -321,17 +322,11 @@ class _BeuiSwitchState extends State<BeuiSwitch>
             ),
     );
 
-    final ringed = Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(height / 2 + 4),
-        boxShadow: focusVisible
-            ? [
-                // ring-2 ring-offset-2: 2px gap in the background colour, then a 2px ring.
-                BoxShadow(color: colors.ring, spreadRadius: 4),
-                BoxShadow(color: colors.background, spreadRadius: 2),
-              ]
-            : null,
-      ),
+    final ringed = BeuiFocusRing(
+      focused: focusVisible,
+      // ring-offset-2, showing whatever the switch sits on.
+      offset: 2,
+      borderRadius: BorderRadius.circular(height / 2),
       child: track,
     );
 

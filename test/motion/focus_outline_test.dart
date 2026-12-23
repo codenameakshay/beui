@@ -74,6 +74,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
       expect(tester.getRect(row), before);
     }
+    expect(find.byWidgetPredicate(_shadowOnNothing), findsNothing);
+    final outlined = tester.widget<AnimatedContainer>(
+      find.descendant(of: row, matching: find.byType(AnimatedContainer)).first,
+    );
+    expect((outlined.decoration! as BoxDecoration).border!.top.width, 2);
   });
 
   testWidgets('see-through controls stay see-through with focus', (
