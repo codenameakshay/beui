@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
@@ -73,6 +74,21 @@ const Duration _cardDuration = Duration(milliseconds: 320);
 const Duration _backgroundDuration = Duration(milliseconds: 260);
 const Duration _arrowDuration = Duration(milliseconds: 220);
 
+/// English strings for [BeuiNotificationStack]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `notificationStack`, the same keys as the source's
+/// `notificationStackMessages`. `{count}` is the total number of notifications
+/// and `{label}` the expanded footer text; both fill the stack's accessible
+/// name.
+const Map<String, String> beuiNotificationStackMessages = {
+  'collapsedLabel': 'Notifications',
+  'expandedLabel': 'View all',
+  'emptyLabel': 'All caught up',
+  'collapsedAria': 'Notifications: {count}. Expand notifications.',
+  'expandedAria': 'Notifications: {count}. {label}.',
+};
+
 /// A single collapsible stacked-notification "inbox" card — the Flutter port of
 /// beUI's `NotificationStack`.
 ///
@@ -107,9 +123,10 @@ class BeuiNotificationStack extends StatefulWidget {
     this.onExpandedChange,
     this.onViewAll,
     this.maxVisible = 3,
-    this.collapsedLabel = 'Notifications',
-    this.expandedLabel = 'View all',
-    this.emptyLabel = 'All caught up',
+    this.collapsedLabel,
+    this.expandedLabel,
+    this.emptyLabel,
+    this.labels,
     this.emptyIcon = LucideIcons.bell_off,
     this.maxWidth = _defaultMaxWidth,
     super.key,
@@ -137,14 +154,21 @@ class BeuiNotificationStack extends StatefulWidget {
   /// `maxVisible`, clamped to at least 1).
   final int maxVisible;
 
-  /// Footer label when collapsed (source `collapsedLabel`).
-  final String collapsedLabel;
+  /// Footer label when collapsed (source `collapsedLabel`). Null uses
+  /// [labels], then the locale provider, then the English default.
+  final String? collapsedLabel;
 
-  /// Footer label when expanded (source `expandedLabel`).
-  final String expandedLabel;
+  /// Footer label when expanded (source `expandedLabel`). Null uses [labels],
+  /// then the locale provider, then the English default.
+  final String? expandedLabel;
 
-  /// Resting-state label when [items] is empty (source `emptyLabel`).
-  final String emptyLabel;
+  /// Resting-state label when [items] is empty (source `emptyLabel`). Null
+  /// uses [labels], then the locale provider, then the English default.
+  final String? emptyLabel;
+
+  /// Overrides any built-in string (see [beuiNotificationStackMessages]). A
+  /// direct [collapsedLabel], [expandedLabel] or [emptyLabel] still wins.
+  final BeuiMessages? labels;
 
   /// Resting-state glyph when [items] is empty (source `BellOff`).
   final IconData emptyIcon;
@@ -215,8 +239,25 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
           focused &&
           FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     });
+    // Losing focus collapses, and the tap that opened it no longer counts.
+    if (!focused) _tapExpanded = false;
     _setExpanded(focused);
   }
+
+  // --- strings -------------------------------------------------------------
+
+  BeuiTranslator get _t => BeuiTranslator.of(
+    context,
+    'notificationStack',
+    beuiNotificationStackMessages,
+    widget.labels,
+  );
+
+  String get _collapsedText => widget.collapsedLabel ?? _t('collapsedLabel');
+
+  String get _expandedText => widget.expandedLabel ?? _t('expandedLabel');
+
+  String get _emptyText => widget.emptyLabel ?? _t('emptyLabel');
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent) _tapSnapshot = null;
@@ -544,8 +585,8 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   Widget _pointerSurface(Widget child, {required bool overflowHitTargetOpen}) {
     final count = widget.items.length;
     final label = _expanded
-        ? '$count notifications. ${widget.expandedLabel}.'
-        : '$count notifications. Expand notifications.';
+        ? _t('expandedAria', {'count': count, 'label': _expandedText})
+        : _t('collapsedAria', {'count': count});
     return Semantics(
       button: true,
       expanded: _expanded,
@@ -816,9 +857,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
                 Flexible(
                   child: BeuiActionSwapText(
                     value: _expanded ? 'expanded' : 'collapsed',
-                    text: _expanded
-                        ? widget.expandedLabel
-                        : widget.collapsedLabel,
+                    text: _expanded ? _expandedText : _collapsedText,
                     variant: BeuiActionSwapVariant.roll,
                     style: TextStyle(
                       fontSize: 14, // text-sm
@@ -885,7 +924,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
         ),
       ),
       child: Text(
-        '$count',
+        _t.formatNumber?.call(count) ?? '$count',
         style: const TextStyle(
           fontSize: 12, // text-xs
           height: 1,
@@ -916,7 +955,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
             const SizedBox(width: 8), // gap-2
             Flexible(
               child: Text(
-                widget.emptyLabel,
+                _emptyText,
                 style: TextStyle(
                   fontSize: 14, // text-sm
                   fontWeight: FontWeight.w500,

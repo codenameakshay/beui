@@ -753,12 +753,12 @@ void main() {
             find.byWidgetPredicate(
               (widget) =>
                   widget is Semantics &&
-                  widget.properties.label?.startsWith('3 notifications.') ==
+                  widget.properties.label?.startsWith('Notifications: 3.') ==
                       true,
             ),
           )
           .getSemanticsData();
-      expect(data.label, '3 notifications. Expand notifications.');
+      expect(data.label, 'Notifications: 3. Expand notifications.');
       expect(data.flagsCollection.isButton, isTrue);
       expect(data.flagsCollection.isExpanded, Tristate.isFalse);
       await tester.tap(find.byType(BeuiNotificationStack));
@@ -768,12 +768,12 @@ void main() {
             find.byWidgetPredicate(
               (widget) =>
                   widget is Semantics &&
-                  widget.properties.label?.startsWith('3 notifications.') ==
+                  widget.properties.label?.startsWith('Notifications: 3.') ==
                       true,
             ),
           )
           .getSemanticsData();
-      expect(data.label, '3 notifications. View all.');
+      expect(data.label, 'Notifications: 3. View all.');
       expect(data.flagsCollection.isButton, isTrue);
       expect(data.flagsCollection.isExpanded, Tristate.isTrue);
       handle.dispose();
