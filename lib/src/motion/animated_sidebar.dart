@@ -9,6 +9,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import 'shared_layout_bg.dart';
 
 // ---------------------------------------------------------------------------
 // Tokens (source `animated-sidebar.tsx`)
@@ -1749,26 +1750,32 @@ class _SidebarPanel extends StatelessWidget {
                                     colors: colors,
                                     reduce: reduce,
                                   ),
-                                for (
-                                  var ii = 0;
-                                  ii < groups[gi].items.length;
-                                  ii++
-                                ) ...[
-                                  // Source `AnimatedSidebarMenu`: `gap-0.5` — 2.
-                                  if (ii > 0) const SizedBox(height: 2),
-                                  _MenuItem(
-                                    item: groups[gi].items[ii],
-                                    itemKeys: itemKeys,
-                                    expanded: expanded,
-                                    selectedId: selectedId,
-                                    open: openSections.contains(
-                                      groups[gi].items[ii].id,
-                                    ),
-                                    colors: colors,
-                                    reduce: reduce,
-                                    onSelect: onSelect,
+                                // One pill glides between the rows under the
+                                // pointer or the keyboard (source
+                                // `AnimatedSidebarMenu`: `gap-0.5`, `h-9`,
+                                // `rounded-full bg-muted/70`).
+                                BeuiSharedLayoutBg(
+                                  inset: 0,
+                                  gap: 2,
+                                  pillHeight: 36,
+                                  pillRadius: 18,
+                                  pillColor: colors.muted.withValues(
+                                    alpha: colors.muted.a * 0.7,
                                   ),
-                                ],
+                                  children: [
+                                    for (final item in groups[gi].items)
+                                      _MenuItem(
+                                        item: item,
+                                        itemKeys: itemKeys,
+                                        expanded: expanded,
+                                        selectedId: selectedId,
+                                        open: openSections.contains(item.id),
+                                        colors: colors,
+                                        reduce: reduce,
+                                        onSelect: onSelect,
+                                      ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),

@@ -3,6 +3,8 @@
 // label, the labelled scrim of the mobile sheet, and Escape to close.
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/animated_sidebar.dart';
+import 'package:beui/src/motion/shared_layout_bg.dart' show beuiSharedPillKey;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -338,5 +340,28 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Main'), findsOneWidget);
     });
+  });
+
+  testWidgets('one pill glides to the row under the pointer', (tester) async {
+    await tester.pumpWidget(_wrap(_app()));
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    expect(find.byKey(beuiSharedPillKey), findsNothing);
+    await mouse.moveTo(tester.getCenter(find.text('People')));
+    await tester.pumpAndSettle();
+    final people = tester.getRect(find.byKey(beuiSharedPillKey));
+    expect(people.height, 36);
+    await mouse.moveTo(tester.getCenter(find.text('Notes')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+    final mid = tester.getRect(find.byKey(beuiSharedPillKey)).top;
+    await tester.pumpAndSettle();
+    final notes = tester.getRect(find.byKey(beuiSharedPillKey)).top;
+    expect(mid, inExclusiveRange(people.top, notes));
+    await mouse.moveTo(const Offset(900, 700));
+    await tester.pumpAndSettle();
+    expect(find.byKey(beuiSharedPillKey), findsNothing);
   });
 }

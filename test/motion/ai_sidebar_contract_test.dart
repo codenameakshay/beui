@@ -4,9 +4,13 @@
 // controlled value going back to null.
 import 'dart:async';
 
-import 'package:beui/src/motion/ai_sidebar.dart';
+import 'package:beui/beui.dart';
+import 'package:beui/src/motion/_corner_morph.dart';
+import 'package:beui/src/motion/ai_sidebar.dart'
+    show beuiAiSidebarRenameKey, beuiAiSidebarRowKey;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -631,5 +635,95 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Alpha notes'), findsOneWidget);
     });
+  });
+
+  testWidgets('rows slide to their new places after a move', (tester) async {
+    for (final reduce in [false, true]) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_host(items: _tree, reduce: reduce));
+      await tester.pumpAndSettle();
+      double top() => tester.getTopLeft(find.text('Alpha notes')).dy;
+      final before = top();
+      final moved = [_tree[1], _tree[2], _tree[3], _tree[0]];
+      await tester.pumpWidget(_host(items: moved, reduce: reduce));
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 48));
+      final mid = top();
+      await tester.pumpAndSettle();
+      final after = top();
+      expect(after, greaterThan(before + 100));
+      if (reduce) {
+        expect(mid, after);
+      } else {
+        expect(mid, inExclusiveRange(before, after));
+      }
+    }
+  });
+
+  testWidgets('the row menu is unclipped from the corner by its button', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host());
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('Bravo brief')));
+    await tester.pumpAndSettle();
+    // A press on the button opens the menu at once, and is not a press on the
+    // row under it.
+    await tester.tap(find.byIcon(LucideIcons.ellipsis).at(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+    expect(find.text('Rename'), findsOneWidget);
+    RRect clip() {
+      final box = tester.renderObject<RenderClipRRect>(
+        find.descendant(
+          of: find.byType(BeuiCornerMorph),
+          matching: find.byType(ClipRRect),
+        ),
+      );
+      return box.clipper!.getClip(box.size);
+    }
+
+    final early = clip();
+    await tester.pumpAndSettle();
+    final open = clip();
+    expect(early.width, lessThan(open.width));
+    expect(early.right, open.right);
+    expect(early.top, open.top);
+    expect(open.width, 160);
+  });
+
+  testWidgets('a long name glides back when the pointer leaves', (
+    tester,
+  ) async {
+    const name = 'A very long resource name that cannot fit in this row at all';
+    await tester.pumpWidget(
+      _host(
+        defaultItems: const [
+          BeuiSidebarResource(
+            id: 'x',
+            label: name,
+            kind: BeuiSidebarResourceKind.file,
+          ),
+        ],
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    double left() => tester.getTopLeft(find.text(name).first).dx;
+    final rest = left();
+    await mouse.moveTo(tester.getCenter(find.byType(BeuiAiSidebar)));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final away = left();
+    expect(away, lessThan(rest - 20));
+    await mouse.moveTo(Offset.zero);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(left(), inExclusiveRange(away - 1, rest));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(left(), rest);
   });
 }

@@ -345,9 +345,10 @@ export 'src/motion/animated_sidebar.dart'
         kBeuiAnimatedSidebarIconWidth,
         kBeuiAnimatedSidebarMobileBreakpoint,
         kBeuiAnimatedSidebarMobileWidth,
-        kBeuiAnimatedSidebarWidth;
+        kBeuiAnimatedSidebarWidth,
+        beuiAnimatedSidebarMessages;
 export 'src/motion/bounce_sidebar.dart'
-    show BeuiBounceSidebar, BeuiBounceSidebarItem;
+    show BeuiBounceSidebar, BeuiBounceSidebarItem, beuiBounceSidebarMessages;
 export 'src/motion/center_morph_modal.dart' show BeuiCenterMorphModal;
 export 'src/motion/context_menu.dart'
     show
@@ -389,7 +390,9 @@ export 'src/motion/ai_sidebar.dart'
         beuiSidebarInsert,
         beuiSidebarMove,
         beuiSidebarRemove,
-        beuiSidebarRename;
+        beuiSidebarRename,
+        BeuiSidebarResourceMoveCommands,
+        beuiAiSidebarMessages;
 export 'src/motion/approval_card.dart'
     show
         BeuiApprovalCard,
