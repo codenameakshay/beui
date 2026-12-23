@@ -7,7 +7,6 @@ import '../support.dart';
 
 Widget _folder({
   bool open = false,
-  bool? openControlled,
   String? semanticLabel,
   String? actionLabel,
   VoidCallback? onAction,

@@ -1,7 +1,6 @@
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/notification_stack.dart'
     show beuiNotificationStackMessages;
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
