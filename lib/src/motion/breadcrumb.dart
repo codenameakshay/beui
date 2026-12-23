@@ -1,34 +1,74 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart'
     show SingleMotionBuilder, SingleMotionController, CurvedMotion;
+import '_focus_ring.dart';
+import '_input_modality.dart';
+
+/// English strings for [BeuiBreadcrumb]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `breadcrumb`, the same keys as the source's `breadcrumbMessages`.
+const Map<String, String> beuiBreadcrumbMessages = {
+  'label': 'Breadcrumb',
+  'showHidden': 'Show hidden paths',
+};
+
+/// Carries a [BeuiBreadcrumb]'s `labels` down to its overflow disclosure, as
+/// the source's `BreadcrumbLabels` context does.
+class _BreadcrumbLabels extends InheritedWidget {
+  const _BreadcrumbLabels({required this.labels, required super.child});
+
+  final BeuiMessages? labels;
+
+  @override
+  bool updateShouldNotify(_BreadcrumbLabels oldWidget) =>
+      labels != oldWidget.labels;
+}
 
 /// A labelled navigation landmark for a path of [BeuiBreadcrumbItem]s.
 class BeuiBreadcrumb extends StatelessWidget {
   const BeuiBreadcrumb({
     required this.child,
     super.key,
-    this.label = 'Breadcrumb',
+    this.label,
+    this.labels,
   });
 
   final Widget child;
-  final String label;
+
+  /// Accessible name of the landmark. Null uses [labels], then the locale
+  /// provider, then the English default.
+  final String? label;
+
+  /// Overrides any built-in string (see [beuiBreadcrumbMessages]).
+  final BeuiMessages? labels;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    explicitChildNodes: true,
-    label: label,
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    final t = BeuiTranslator.of(
+      context,
+      'breadcrumb',
+      beuiBreadcrumbMessages,
+      labels,
+    );
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: label ?? t('label'),
+      child: _BreadcrumbLabels(labels: labels, child: child),
+    );
+  }
 }
 
 /// A wrapping path. Set [maxItems] to collapse middle items into an ellipsis.
@@ -37,7 +77,7 @@ class BeuiBreadcrumbList extends StatefulWidget {
     required this.children,
     super.key,
     this.maxItems = 4,
-    this.overflowLabel = 'Show hidden paths',
+    this.overflowLabel,
     this.spacing = 4,
     this.runSpacing = 4,
   });
@@ -47,7 +87,10 @@ class BeuiBreadcrumbList extends StatefulWidget {
   /// Maximum number of visible slots, including the overflow button. Null
   /// disables collapsing.
   final int? maxItems;
-  final String overflowLabel;
+
+  /// Accessible name of the overflow button. Null uses the breadcrumb's
+  /// `labels`, then the locale provider, then the English default.
+  final String? overflowLabel;
   final double spacing;
   final double runSpacing;
 
@@ -395,7 +438,7 @@ class _BreadcrumbInteraction extends InheritedWidget {
 }
 
 /// An ancestor path segment. [onPressed] may update the current path.
-class BeuiBreadcrumbLink extends StatelessWidget {
+class BeuiBreadcrumbLink extends StatefulWidget {
   const BeuiBreadcrumbLink({
     required this.child,
     super.key,
@@ -408,46 +451,83 @@ class BeuiBreadcrumbLink extends StatelessWidget {
   final String? semanticLabel;
 
   @override
+  State<BeuiBreadcrumbLink> createState() => _BeuiBreadcrumbLinkState();
+}
+
+class _BeuiBreadcrumbLinkState extends State<BeuiBreadcrumbLink> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'BeuiBreadcrumbLink');
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    _focusNode.addListener(_onChange);
+    BeuiInputModality.keyboard.addListener(_onChange);
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onChange);
+    BeuiInputModality.detach();
+    _focusNode.removeListener(_onChange);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _onChange() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final focusVisible =
+        _focusNode.hasFocus && BeuiInputModality.keyboard.value;
     return Semantics(
       link: true,
-      label: semanticLabel,
-      child: TextButton(
-        onPressed: onPressed == null
-            ? null
-            : () {
-                if (_BreadcrumbInteraction.enabledOf(context)) onPressed!();
-              },
-        style:
-            TextButton.styleFrom(
-              foregroundColor: colors.mutedForeground,
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.standard,
-              textStyle: Theme.of(
-                context,
-              ).textTheme.labelLarge?.copyWith(fontSize: 14, height: 20 / 14),
-              splashFactory: NoSplash.splashFactory,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
+      label: widget.semanticLabel,
+      child: BeuiFocusRing(
+        focused: focusVisible,
+        borderRadius: BorderRadius.circular(999),
+        child: TextButton(
+          focusNode: _focusNode,
+          onPressed: widget.onPressed == null
+              ? null
+              : () {
+                  if (_BreadcrumbInteraction.enabledOf(context)) {
+                    widget.onPressed!();
+                  }
+                },
+          style:
+              TextButton.styleFrom(
+                foregroundColor: colors.mutedForeground,
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 12), // px-3
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.standard,
+                textStyle: Theme.of(
+                  context,
+                ).textTheme.labelLarge?.copyWith(fontSize: 14, height: 20 / 14),
+                splashFactory: NoSplash.splashFactory,
+                shape: const StadiumBorder(), // rounded-full
+              ).copyWith(
+                // The ring above is the focus indicator, not Material's.
+                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                backgroundColor: WidgetStateProperty.resolveWith((states) {
+                  return states.contains(WidgetState.hovered)
+                      ? colors.muted.withValues(alpha: 0.6)
+                      : Colors.transparent;
+                }),
+                foregroundColor: WidgetStateColor.resolveWith((states) {
+                  return states.contains(WidgetState.hovered)
+                      ? colors.foreground
+                      : colors.mutedForeground;
+                }),
               ),
-            ).copyWith(
-              backgroundColor: WidgetStateProperty.resolveWith((states) {
-                return states.contains(WidgetState.hovered)
-                    ? colors.muted.withValues(alpha: 0.6)
-                    : Colors.transparent;
-              }),
-              foregroundColor: WidgetStateColor.resolveWith((states) {
-                return states.contains(WidgetState.hovered)
-                    ? colors.foreground
-                    : colors.mutedForeground;
-              }),
-            ),
-        child: DefaultTextStyle.merge(
-          style: const TextStyle(fontWeight: FontWeight.w500),
-          child: child,
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(fontWeight: FontWeight.w500),
+            child: widget.child,
+          ),
         ),
       ),
     );
@@ -467,7 +547,10 @@ class BeuiBreadcrumbPage extends StatelessWidget {
       container: true,
       label: 'Current page',
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 6,
+        ), // px-3
         child: DefaultTextStyle.merge(
           style: TextStyle(
             color: colors.foreground,
@@ -497,7 +580,13 @@ class BeuiBreadcrumbSeparator extends StatelessWidget {
             color: colors.mutedForeground.withValues(alpha: 0.55),
             size: 14,
           ),
-          child: child ?? Icon(LucideIcons.chevron_right, size: 14),
+          // rtl:rotate-180 in the source.
+          child: RotatedBox(
+            quarterTurns: Directionality.of(context) == TextDirection.rtl
+                ? 2
+                : 0,
+            child: child ?? Icon(LucideIcons.chevron_right, size: 14),
+          ),
         ),
       ),
     );
@@ -513,7 +602,10 @@ class BeuiBreadcrumbEllipsis extends StatefulWidget {
   });
 
   final List<Widget> children;
-  final String label;
+
+  /// Accessible name of the button. Null uses the enclosing breadcrumb's
+  /// `labels`, then the locale provider, then the English default.
+  final String? label;
 
   @override
   State<BeuiBreadcrumbEllipsis> createState() => _BeuiBreadcrumbEllipsisState();
@@ -526,6 +618,7 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
   final _triggerFocus = FocusNode();
   final _panelFocus = FocusScopeNode();
   Offset _panelOffset = const Offset(0, 38);
+  double _panelWidth = 224;
   bool _above = false;
   Timer? _closeTimer;
   final FocusNode _firstLinkFocus = FocusNode(
@@ -533,12 +626,27 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    _triggerFocus.addListener(_onTriggerFocus);
+    BeuiInputModality.keyboard.addListener(_onTriggerFocus);
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onTriggerFocus);
+    BeuiInputModality.detach();
+    _triggerFocus.removeListener(_onTriggerFocus);
     _closeTimer?.cancel();
     _firstLinkFocus.dispose();
     _triggerFocus.dispose();
     _panelFocus.dispose();
     super.dispose();
+  }
+
+  void _onTriggerFocus() {
+    if (mounted) setState(() {});
   }
 
   void _openAndFocus() {
@@ -573,23 +681,26 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
       if (trigger == null || panel == null || !panel.hasSize) return;
       final rect = trigger.localToGlobal(Offset.zero) & trigger.size;
       final viewport = MediaQuery.sizeOf(context);
-      final above =
-          rect.bottom + 6 + panel.size.height > viewport.height - 8 &&
-          rect.top > viewport.height - rect.bottom;
-      final x =
-          rect.left.clamp(
-            8.0,
-            (viewport.width - panel.size.width - 8).clamp(8.0, double.infinity),
-          ) -
-          rect.left;
+      // The source's placement: start-aligned to the trigger, end-aligned when
+      // there is little room to the right, and as wide as the room allows.
+      final roomRight = viewport.width - rect.left - 8;
+      final roomLeft = rect.right - 8;
+      final alignEnd = roomRight < 224 && roomLeft > roomRight;
+      final width = math.max(
+        32.0,
+        math.min(224.0, alignEnd ? roomLeft : roomRight),
+      );
+      final below = viewport.height - rect.bottom;
+      final above = below < 280 && rect.top > below;
       final offset = Offset(
-        x,
+        alignEnd ? rect.width - width : 0,
         above ? -panel.size.height - 6 : rect.height + 6,
       );
-      if (_panelOffset != offset || _above != above) {
+      if (_panelOffset != offset || _above != above || _panelWidth != width) {
         setState(() {
           _panelOffset = offset;
           _above = above;
+          _panelWidth = width;
         });
       }
     });
@@ -610,6 +721,15 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final t = BeuiTranslator.of(
+      context,
+      'breadcrumb',
+      beuiBreadcrumbMessages,
+      context.dependOnInheritedWidgetOfExactType<_BreadcrumbLabels>()?.labels,
+    );
+    final label = widget.label ?? t('showHidden');
+    final triggerFocusVisible =
+        _triggerFocus.hasFocus && BeuiInputModality.keyboard.value;
     _measurePanel();
     return TapRegion(
       groupId: _triggerKey,
@@ -687,16 +807,15 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
                                     elevation: 8,
                                     shape: RoundedRectangleBorder(
                                       side: BorderSide(color: colors.border),
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(16),
                                     ),
                                     clipBehavior: Clip.antiAlias,
                                     child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 224,
-                                        maxHeight: 256,
-                                      ),
+                                      constraints: BoxConstraints.tightFor(
+                                        width: _panelWidth,
+                                      ).copyWith(maxHeight: 256),
                                       child: Padding(
-                                        padding: const EdgeInsets.all(6),
+                                        padding: const EdgeInsets.all(8), // p-2
                                         child: SingleChildScrollView(
                                           child: Column(
                                             mainAxisSize: MainAxisSize.min,
@@ -750,42 +869,55 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
               setState(() => _open = true);
             },
             onExit: (_) => _scheduleClose(),
-            child: IconButton(
-              key: _triggerKey,
-              focusNode: _triggerFocus,
-              tooltip: widget.label,
-              visualDensity: VisualDensity.standard,
-              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-              onPressed: () {
-                if (_open) {
-                  _close();
-                } else if (FocusManager.instance.highlightMode ==
-                    FocusHighlightMode.traditional) {
-                  _openAndFocus();
-                } else {
-                  setState(() => _open = true);
-                }
-              },
-              style:
-                  IconButton.styleFrom(
-                    foregroundColor: colors.mutedForeground,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    minimumSize: const Size(32, 32),
-                    maximumSize: const Size(32, 32),
-                    padding: EdgeInsets.zero,
-                  ).copyWith(
-                    backgroundColor: WidgetStateProperty.resolveWith((states) {
-                      return states.contains(WidgetState.hovered)
-                          ? colors.muted.withValues(alpha: 0.6)
-                          : Colors.transparent;
-                    }),
-                    foregroundColor: WidgetStateColor.resolveWith((states) {
-                      return states.contains(WidgetState.hovered)
-                          ? colors.foreground
-                          : colors.mutedForeground;
-                    }),
-                  ),
-              icon: const Icon(LucideIcons.ellipsis, size: 16),
+            child: BeuiFocusRing(
+              focused: triggerFocusVisible,
+              borderRadius: BorderRadius.circular(999),
+              child: IconButton(
+                key: _triggerKey,
+                focusNode: _triggerFocus,
+                tooltip: label,
+                visualDensity: VisualDensity.standard,
+                constraints: const BoxConstraints.tightFor(
+                  width: 32,
+                  height: 32,
+                ),
+                onPressed: () {
+                  if (_open) {
+                    _close();
+                  } else if (FocusManager.instance.highlightMode ==
+                      FocusHighlightMode.traditional) {
+                    _openAndFocus();
+                  } else {
+                    setState(() => _open = true);
+                  }
+                },
+                style:
+                    IconButton.styleFrom(
+                      foregroundColor: colors.mutedForeground,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(32, 32),
+                      maximumSize: const Size(32, 32),
+                      padding: EdgeInsets.zero,
+                      shape: const CircleBorder(), // rounded-full
+                    ).copyWith(
+                      overlayColor: const WidgetStatePropertyAll(
+                        Colors.transparent,
+                      ),
+                      backgroundColor: WidgetStateProperty.resolveWith((
+                        states,
+                      ) {
+                        return states.contains(WidgetState.hovered)
+                            ? colors.muted.withValues(alpha: 0.6)
+                            : Colors.transparent;
+                      }),
+                      foregroundColor: WidgetStateColor.resolveWith((states) {
+                        return states.contains(WidgetState.hovered)
+                            ? colors.foreground
+                            : colors.mutedForeground;
+                      }),
+                    ),
+                icon: const Icon(LucideIcons.ellipsis, size: 16),
+              ),
             ),
           ),
         ),
@@ -808,7 +940,7 @@ class _BreadcrumbMorphClip extends CustomClipper<Path> {
       above ? size.height : size.height * (1 - hidden),
     );
     return Path()
-      ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(10)));
+      ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(16)));
   }
 
   @override
