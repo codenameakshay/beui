@@ -3,6 +3,7 @@ import 'dart:ui' show FontFeature, ImageFilter, lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_scramble.dart';
@@ -86,6 +87,16 @@ const Map<BeuiLoaderVariant, List<String>> _asciiSets = {
   BeuiLoaderVariant.asciiBounce: ['⠁', '⠂', '⠄', '⡀', '⢀', '⠠', '⠐', '⠈'],
 };
 
+/// English strings for [BeuiLoader]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `loader`, the same keys as the source's `loaderMessages`.
+/// `scramble` is the word the [BeuiLoaderVariant.scramble] variant settles on.
+const Map<String, String> beuiLoaderMessages = {
+  'label': 'Loading',
+  'scramble': 'LOADING',
+};
+
 /// A continuously looping loading indicator — the Flutter port of beUI's
 /// `loader`, with all 17 source variants selectable via [BeuiLoaderVariant].
 ///
@@ -111,7 +122,8 @@ class BeuiLoader extends StatelessWidget {
     this.size = 32,
     this.color,
     this.speed = 1.0,
-    this.label = 'Loading',
+    this.label,
+    this.labels,
     super.key,
   });
 
@@ -129,20 +141,26 @@ class BeuiLoader extends StatelessWidget {
   /// Seconds per animation cycle (source `speed`, default 1). Larger is slower.
   final double speed;
 
-  /// Accessible label announced to screen readers (source `label`).
-  final String label;
+  /// Accessible label announced to screen readers (source `label`). Null uses
+  /// [labels], then the locale provider, then the English default.
+  final String? label;
+
+  /// Overrides any built-in string (see [beuiLoaderMessages]). A direct
+  /// [label] still wins.
+  final BeuiMessages? labels;
 
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final color = this.color ?? colors.foreground;
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(context, 'loader', beuiLoaderMessages, labels);
 
     // No outer square: the base [size] scales the geometry, but some variants
     // are intentionally wider than tall (percent is 1.4× wide, scramble is a
     // word) — matching the source's `inline-flex` that sizes to its content.
     return Semantics(
-      label: label,
+      label: label ?? t('label'),
       liveRegion: true,
       container: true,
       child: _LoaderView(
@@ -154,6 +172,7 @@ class BeuiLoader extends StatelessWidget {
         color: color,
         speed: speed,
         reduce: reduce,
+        scrambleTarget: t('scramble'),
       ),
     );
   }
@@ -168,6 +187,7 @@ class _LoaderView extends StatefulWidget {
     required this.color,
     required this.speed,
     required this.reduce,
+    required this.scrambleTarget,
     super.key,
   });
 
@@ -176,6 +196,9 @@ class _LoaderView extends StatefulWidget {
   final Color color;
   final double speed;
   final bool reduce;
+
+  /// The word the scramble variant settles on (translated).
+  final String scrambleTarget;
 
   @override
   State<_LoaderView> createState() => _LoaderViewState();
@@ -191,8 +214,10 @@ class _LoaderViewState extends State<_LoaderView>
   // Scramble cache — regenerated only when the reveal tick advances so the
   // word doesn't re-randomise every frame.
   int _scrambleTick = -1;
-  String _scrambleText = _scrambleTarget;
+  String _scrambleText = '';
   final math.Random _rng = math.Random();
+
+  int get _scrambleTotal => widget.scrambleTarget.length + 4;
 
   @override
   void initState() {
@@ -238,7 +263,9 @@ class _LoaderViewState extends State<_LoaderView>
         return _seconds(s * 1.5); // source: speed * 1.5
       case BeuiLoaderVariant.scramble:
         // 11 ticks × (speed/7 × 0.55)s per tick — the source interval.
-        return _seconds(_scrambleTotal * (s / _scrambleTarget.length) * 0.55);
+        return _seconds(
+          _scrambleTotal * (s / widget.scrambleTarget.length) * 0.55,
+        );
       default:
         return _seconds(s); // source: speed
     }
@@ -558,14 +585,14 @@ class _LoaderViewState extends State<_LoaderView>
   Widget _scramble(double t, {required bool statik}) {
     String text;
     if (statik) {
-      text = _scrambleTarget;
+      text = widget.scrambleTarget;
     } else {
       final tick = (t * _scrambleTotal).floor();
       if (tick != _scrambleTick) {
         _scrambleTick = tick;
         final reveal = tick % _scrambleTotal;
         _scrambleText = beuiScramble(
-          _scrambleTarget,
+          widget.scrambleTarget,
           reveal,
           _rng,
           _scrambleGlyphs,
@@ -760,9 +787,7 @@ double _kf(
 // Scramble constants (source SCRAMBLE_TARGET / SCRAMBLE_GLYPHS)
 // ---------------------------------------------------------------------------
 
-const String _scrambleTarget = 'LOADING';
 const String _scrambleGlyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>/*#@';
-const int _scrambleTotal = _scrambleTarget.length + 4; // 11
 
 // ---------------------------------------------------------------------------
 // Dither: ordered Bayer 4×4 matrix (source BAYER_4)
