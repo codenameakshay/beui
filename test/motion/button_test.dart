@@ -153,9 +153,27 @@ void main() {
       await gesture.up();
     });
 
-    testWidgets('hover lifts to 1.02 by default', (tester) async {
+    // Upstream dropped the `whileHover` scale (2a02046): hover recolours only.
+    testWidgets('hover does not lift by default', (tester) async {
       await tester.pumpWidget(
         beuiTestApp(BeuiButton(onPressed: () {}, child: const Text('Go'))),
+      );
+      await tester.pumpAndSettle();
+      await _hover(tester, find.byType(BeuiButton));
+      expect(_buttonScale(tester), closeTo(1, 0.001));
+    });
+
+    testWidgets('enableHoverScale: true opts back into the 1.02 lift', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          BeuiButton(
+            onPressed: () {},
+            enableHoverScale: true,
+            child: const Text('Go'),
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       await _hover(tester, find.byType(BeuiButton));
