@@ -818,6 +818,10 @@ class _BeuiMessageBubbleCollapsibleState
     extends State<BeuiMessageBubbleCollapsible> {
   late bool _internalOpen = widget.defaultOpen;
 
+  /// Keeps the text's element as the mask comes and goes around it, so what is
+  /// inside keeps its state.
+  final GlobalKey _textKey = GlobalKey();
+
   bool get _isControlled => widget.open != null;
   bool get _open => widget.open ?? _internalOpen;
 
@@ -896,7 +900,11 @@ class _BeuiMessageBubbleCollapsibleState
           ),
         );
       },
-      child: SizedBox(width: double.infinity, child: widget.child),
+      child: SizedBox(
+        key: _textKey,
+        width: double.infinity,
+        child: widget.child,
+      ),
     );
 
     return Column(

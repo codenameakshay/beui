@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../locale/beui_locale.dart';
@@ -143,11 +143,14 @@ class _CitationAnchors {
   static BeuiMessages? labelsFor(String prefix) => _labels[prefix];
 
   static void setLabels(String prefix, BeuiMessages? labels) {
+    if (mapEquals(_labels[prefix], labels)) return;
     if (labels == null) {
       _labels.remove(prefix);
     } else {
       _labels[prefix] = labels;
     }
+    // Markers usually build before the list below them, so tell them.
+    _bumpAfterFrame(prefix);
   }
 
   /// The citation a marker last led to under [prefix], lit in its list.
@@ -186,6 +189,10 @@ class _CitationAnchors {
     final existing = _order[prefix];
     if (existing != null && listEquals(existing, ids)) return;
     _order[prefix] = List<String>.unmodifiable(ids);
+    _bumpAfterFrame(prefix);
+  }
+
+  static void _bumpAfterFrame(String prefix) {
     final revision = _revisions[prefix];
     if (revision == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -211,6 +218,13 @@ class _CitationAnchors {
     _keys.remove(prefix);
     _openers.remove(prefix);
     _order.remove(prefix);
+  }
+
+  /// Drops what a list lent its markers when the list goes away: its strings,
+  /// and the lit row, so a later list under [prefix] starts with nothing lit.
+  static void release(String prefix) {
+    _revisions[prefix]?.highlighted = null;
+    setLabels(prefix, null);
   }
 
   /// Lights the row for [citationId] under [prefix], opens the host panel if
@@ -965,6 +979,7 @@ class _BeuiCitationsState extends State<BeuiCitations> {
   @override
   void dispose() {
     _CitationAnchors.setOpener(_resolvedPrefix, null);
+    _CitationAnchors.release(_resolvedPrefix);
     if (widget.idPrefix == null) {
       _CitationAnchors.clearPrefix(_resolvedPrefix);
     }

@@ -473,4 +473,32 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  testWidgets('a list gives its labels to a marker above it, and lets go', (
+    tester,
+  ) async {
+    Widget app({required bool list}) => beuiTestApp(
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const BeuiCitation(citationId: 'a', idPrefix: 'late', index: 1),
+          if (list)
+            const BeuiCitations(
+              idPrefix: 'late',
+              labels: {'viewCitation': 'Voir la source {index}'},
+              citations: [BeuiCitationItem(id: 'a', title: Text('A'))],
+            ),
+        ],
+      ),
+      width: 360,
+    );
+    await tester.pumpWidget(app(list: true));
+    await tester.pumpAndSettle();
+    expect(find.semantics.byLabel('Voir la source 1').evaluate(), isNotEmpty);
+    await tester.pumpWidget(app(list: false));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app(list: false));
+    await tester.pumpAndSettle();
+    expect(find.semantics.byLabel('View citation 1').evaluate(), isNotEmpty);
+  });
 }

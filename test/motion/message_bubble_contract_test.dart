@@ -514,4 +514,44 @@ void main() {
       expect(find.text('Show more'), findsOneWidget);
     });
   });
+
+  testWidgets('show more and less keep the state of what is inside', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiMessageBubbleCollapsible(
+          collapsedLines: 2,
+          child: Column(children: [_Counter(), SizedBox(height: 200)]),
+        ),
+        width: 360,
+      ),
+    );
+    await tester.tap(find.text('count 0'));
+    await tester.pump();
+    expect(find.text('count 1'), findsOneWidget);
+    await tester.tap(find.text('Show more'));
+    await tester.pumpAndSettle();
+    expect(find.text('count 1'), findsOneWidget);
+    await tester.tap(find.text('Show less'));
+    await tester.pumpAndSettle();
+    expect(find.text('count 1'), findsOneWidget);
+  });
+}
+
+class _Counter extends StatefulWidget {
+  const _Counter();
+
+  @override
+  State<_Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<_Counter> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: () => setState(() => _count++),
+    child: Text('count $_count'),
+  );
 }

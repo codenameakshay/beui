@@ -622,7 +622,10 @@ void main() {
       expect(counts.last, 3);
       // The button is icon-only now (source `size-8`), so its name is the
       // accessible label rather than visible text.
-      expect(find.bySemanticsLabel('Jump to latest'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Jump to latest, 3 new messages'),
+        findsOneWidget,
+      );
       handle.dispose();
     });
 

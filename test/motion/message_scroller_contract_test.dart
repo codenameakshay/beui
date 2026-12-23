@@ -173,7 +173,7 @@ void main() {
         _host(BeuiMessageScroller(controller: controller, child: _rows(14))),
       );
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Jump to latest'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Jump to latest')), findsOneWidget);
       expect(controller.offset, lessThan(controller.position.maxScrollExtent));
       handle.dispose();
     });
@@ -389,5 +389,22 @@ void main() {
       await _leaveLiveEdge(tester, controller);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets('the jump button says how many messages are new', (tester) async {
+    Widget app(int n) => _host(BeuiMessageScroller(child: _rows(n)));
+    await tester.pumpWidget(app(12));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(BeuiMessageScroller), const Offset(0, 200));
+    await tester.pumpAndSettle();
+    expect(find.semantics.byLabel('Jump to latest').evaluate(), isNotEmpty);
+    await tester.pumpWidget(app(14));
+    await tester.pumpAndSettle();
+    expect(
+      find.semantics
+          .byLabel(RegExp(r'^Jump to latest, \d+ new message'))
+          .evaluate(),
+      isNotEmpty,
+    );
   });
 }

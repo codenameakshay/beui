@@ -12,6 +12,7 @@ import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '../tokens/shadows.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
@@ -427,8 +428,9 @@ class BeuiMessageScroller extends StatefulWidget {
   final String? jumpToLatestLabel;
 
   /// Reports the number of messages that have arrived since the reader left
-  /// the live edge. Fires with 0 when the reader returns. The count is no
-  /// longer drawn on the button, matching the source.
+  /// the live edge. Fires with 0 when the reader returns. The jump
+  /// button says the count to screen readers but does not draw it, as the
+  /// source.
   final ValueChanged<int>? onUnreadCountChange;
 
   /// Per-instance strings, keyed as [beuiMessageScrollerMessages]. They win
@@ -979,6 +981,7 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
                 label:
                     widget.jumpToLatestLabel ??
                     _themedOr(t, 'jumpToLatest', strings.jumpToLatest),
+                unread: _unread,
                 onTap: () {
                   _setFollowing(true);
                   scrollToEnd(smooth: true);
@@ -1117,12 +1120,17 @@ const double _jumpStartScale = 0.95;
 class _JumpToLatest extends StatefulWidget {
   const _JumpToLatest({
     required this.visible,
+    required this.unread,
     required this.label,
     required this.onTap,
   });
 
   /// Whether the button is shown. False animates it out and unmounts it.
   final bool visible;
+
+  /// Messages that arrived while the reader was away. Said, not drawn: the
+  /// source's button is an icon alone.
+  final int unread;
 
   /// The accessible name and tooltip text.
   final String label;
@@ -1159,14 +1167,7 @@ class _JumpToLatestState extends State<_JumpToLatest> {
           color: colors.borderStrong,
           width: agent.structure.borderWidth,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
-            blurRadius: 24,
-            spreadRadius: -8,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        boxShadow: beuiPanelShadow,
       ),
       child: Icon(
         LucideIcons.arrow_down,
@@ -1181,9 +1182,13 @@ class _JumpToLatestState extends State<_JumpToLatest> {
     final button = BeuiMinHitTarget(
       child: Semantics(
         button: true,
-        label: widget.label,
+        label: widget.unread > 0
+            ? '${widget.label}, ${widget.unread} new '
+                  '${widget.unread == 1 ? 'message' : 'messages'}'
+            : widget.label,
         child: BeuiTooltip(
-          content: Text(widget.label),
+          content: ExcludeSemantics(child: Text(widget.label)),
+          semanticLabel: widget.label,
           child: FocusableActionDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowHoverHighlight: (v) => setState(() {

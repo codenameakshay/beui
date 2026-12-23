@@ -416,7 +416,8 @@ export 'src/motion/citations.dart'
         BeuiCitationList,
         BeuiCitationStack,
         BeuiCitations,
-        beuiFaviconUrl;
+        beuiFaviconUrl,
+        beuiCitationsMessages;
 export 'src/motion/code_block.dart'
     show
         BeuiCodeBlock,
@@ -468,14 +469,16 @@ export 'src/motion/message_bubble.dart'
         BeuiMessageBubbleContent,
         BeuiMessageBubbleGroup,
         BeuiMessageBubbleSpacing,
-        BeuiMessageBubbleVariant;
+        BeuiMessageBubbleVariant,
+        beuiMessageBubbleMessages;
 export 'src/motion/message_scroller.dart'
     show
         BeuiMessageScroller,
         BeuiMessageScrollerAnchor,
         BeuiMessageScrollerNavigation,
         BeuiMessageScrollerRailItem,
-        BeuiMessageScrollerState;
+        BeuiMessageScrollerState,
+        beuiMessageScrollerMessages;
 export 'src/motion/prompt_input.dart'
     show
         BeuiPromptAction,
