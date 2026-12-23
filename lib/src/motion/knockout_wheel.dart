@@ -1313,11 +1313,19 @@ class _Caption extends StatelessWidget {
           color: colors.background,
           border: Border.all(color: colors.border),
           borderRadius: BorderRadius.circular(16), // rounded-2xl
-          boxShadow: [
+          // Tailwind `shadow-lg`, black in both themes.
+          boxShadow: const [
             BoxShadow(
-              color: colors.foreground.withValues(alpha: 0.12),
-              blurRadius: 15,
-              offset: const Offset(0, 10),
+              color: Color(0x1A000000),
+              blurRadius: 12.12,
+              spreadRadius: -3,
+              offset: Offset(0, 10),
+            ),
+            BoxShadow(
+              color: Color(0x1A000000),
+              blurRadius: 4.33,
+              spreadRadius: -4,
+              offset: Offset(0, 4),
             ),
           ],
         ),

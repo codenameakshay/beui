@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -328,17 +330,18 @@ class _BeuiKnockoutBracketState extends State<BeuiKnockoutBracket> {
         visibleCols * _cardW + (visibleCols - 1) * _gapX + 2 * _padX;
 
     // Cards and connectors are fixed 250x124 and the stage is computed from
-    // them, so text cannot grow the bracket. Text scale is capped at 1.2, the
-    // largest that still fits a card's height; beyond it the text would spill
-    // out of the card.
+    // them. So for larger text the whole bracket grows, lines and all, and
+    // scrolls sideways as it does on a narrow screen.
+    final grow = math.max(1.0, MediaQuery.textScalerOf(context).scale(14) / 14);
     return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.2,
+      maxScaleFactor: 1,
       child: Semantics(
         container: true,
         label: _t('label'),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: SizedBox(
+          child: _Grown(
+            by: grow,
             width: containerWidth,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1223,6 +1226,21 @@ String _matchLabel(BeuiMatch m, String roundName, BeuiTranslator t) {
       ? ', ${t('winner', {'team': winnerName})}'
       : '';
   return '$sides$when$outcome';
+}
+
+/// Lays [child] out at [width] and shows it [by] times as large.
+class _Grown extends StatelessWidget {
+  const _Grown({required this.by, required this.width, required this.child});
+  final double by;
+  final double width;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width * by,
+    child: FittedBox(
+      child: SizedBox(width: width, child: child),
+    ),
+  );
 }
 
 /// Joins round names for the page announcement: "A", "A and B", "A, B, and C".

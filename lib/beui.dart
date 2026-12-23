@@ -181,7 +181,8 @@ export 'src/motion/knockout_bracket.dart'
         BeuiMatchSide,
         BeuiMatchStatus,
         BeuiMatchWinner,
-        BeuiTeam;
+        BeuiTeam,
+        beuiKnockoutBracketMessages;
 export 'src/motion/loader.dart' show BeuiLoader, BeuiLoaderVariant;
 export 'src/motion/magnetic.dart' show BeuiMagnetic;
 export 'src/motion/marquee.dart' show BeuiMarquee, BeuiMarqueeDirection;
@@ -304,7 +305,7 @@ export 'src/motion/table/table.dart'
         BeuiTableSizing,
         BeuiTableIntrinsicSample;
 export 'src/motion/tabs.dart'
-    show BeuiTab, BeuiTabs, BeuiTabsIcons, BeuiTabsVariant;
+    show BeuiTab, BeuiTabs, BeuiTabsIcons, BeuiTabsVariant, beuiTabsMessages;
 export 'src/motion/text_cascade.dart' show BeuiTextCascade;
 export 'src/motion/text_reveal.dart' show BeuiTextReveal, BeuiTextRevealSplit;
 export 'src/motion/text_shimmer.dart' show BeuiTextShimmer;
@@ -447,7 +448,8 @@ export 'src/motion/image_generation.dart'
         BeuiImageGenerationSize,
         BeuiImageGenerationStatus,
         beuiImageGenerationMessages;
-export 'src/motion/knockout_wheel.dart' show BeuiKnockoutWheel;
+export 'src/motion/knockout_wheel.dart'
+    show BeuiKnockoutWheel, beuiKnockoutWheelMessages;
 export 'src/motion/loading_states.dart'
     show
         BeuiAgentProgress,
@@ -706,7 +708,7 @@ export 'src/motion/morphing_search.dart'
 export 'src/motion/morphing_search_chips.dart'
     show BeuiMorphingSearchChips, BeuiMorphingSearchChipsSide;
 export 'src/motion/morphing_tabs.dart'
-    show BeuiMorphingTabs, BeuiMorphingTabsItem;
+    show BeuiMorphingTabs, BeuiMorphingTabsItem, beuiMorphingTabsMessages;
 export 'src/motion/prediction_market_card.dart'
     show
         BeuiPredictionMarketCard,

@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/knockout_bracket.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -433,6 +432,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    // The bracket grows with the text: cards, lines and all.
+    final name = tester.renderObject<RenderBox>(find.text('Quarter-finals'));
+    expect(
+      name.localToGlobal(const Offset(0, 10)).dy -
+          name.localToGlobal(Offset.zero).dy,
+      moreOrLessEquals(20),
+    );
   });
 
   testWidgets('right to left, paging still works', (tester) async {

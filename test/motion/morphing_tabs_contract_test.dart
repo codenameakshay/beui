@@ -21,9 +21,7 @@ void main() {
   });
 
   test('every key is read by the component source', () {
-    final source = File(
-      'lib/src/motion/morphing_tabs.dart',
-    ).readAsStringSync();
+    final source = File('lib/src/motion/morphing_tabs.dart').readAsStringSync();
     final unused = [
       for (final key in beuiMorphingTabsMessages.keys)
         if (!source.contains("_t('$key'")) key,
@@ -121,9 +119,8 @@ void main() {
             return BeuiMorphingTabs(
               items: List.of(items),
               onValueChange: reported.add,
-              onClose: (id) => setState(
-                () => items.removeWhere((item) => item.id == id),
-              ),
+              onClose: (id) =>
+                  setState(() => items.removeWhere((item) => item.id == id)),
             );
           },
         ),
@@ -167,5 +164,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Panel A'), findsOneWidget);
     expect(reported, ['a']);
+  });
+
+  testWidgets('a parent that keeps a disabled tab is told once', (
+    tester,
+  ) async {
+    final told = <String>[];
+    Widget tabs() => beuiTestApp(
+      BeuiMorphingTabs(
+        value: 'b',
+        onValueChange: (id) => told.add('$id'),
+        items: const [
+          BeuiMorphingTabsItem(id: 'a', label: 'A', content: Text('Panel A')),
+          BeuiMorphingTabsItem(
+            id: 'b',
+            label: 'B',
+            content: Text('Panel B'),
+            disabled: true,
+          ),
+        ],
+      ),
+      width: 360,
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pumpWidget(tabs());
+      await tester.pump();
+    }
+    expect(told, ['a']);
   });
 }

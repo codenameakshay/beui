@@ -126,10 +126,20 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
 
   /// Moves the selection off a disabled or missing tab onto the first enabled
   /// one, and reports it, as upstream's effect does.
+  (String?, String)? _corrected;
+
   void _reconcileValue() {
     if (!mounted) return;
     final active = _activeItem;
-    if (active == null || active.id == _value) return;
+    final value = _value;
+    if (active == null || active.id == value) {
+      _corrected = null;
+      return;
+    }
+    // Once per value: a parent that keeps its value is not asked again on
+    // every rebuild.
+    if (_corrected == (value, active.id)) return;
+    _corrected = (value, active.id);
     _select(active.id);
   }
 

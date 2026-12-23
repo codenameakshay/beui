@@ -793,8 +793,6 @@ class _TabsOverflowHostState extends State<_TabsOverflowHost> {
   bool _overflow = false;
   bool _left = false;
   bool _right = false;
-  final GlobalKey _listKey = GlobalKey();
-  double? _listHeight;
 
   @override
   void initState() {
@@ -824,16 +822,6 @@ class _TabsOverflowHostState extends State<_TabsOverflowHost> {
     }
   }
 
-  /// Takes the list's height from its layout: the scroll view below fills any
-  /// height it is given, but the source's list is inline and sizes to its tabs.
-  void _measureList() {
-    if (!mounted) return;
-    final box = _listKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
-    final height = box.size.height;
-    if (height != _listHeight) setState(() => _listHeight = height);
-  }
-
   void _scroll(double direction) {
     if (!_controller.hasClients) return;
     final delta = direction * _controller.position.viewportDimension * 0.8;
@@ -851,10 +839,7 @@ class _TabsOverflowHostState extends State<_TabsOverflowHost> {
   @override
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _syncEdges();
-        _measureList();
-      }
+      if (mounted) _syncEdges();
     });
 
     final radius = switch (widget.variant) {
@@ -871,7 +856,7 @@ class _TabsOverflowHostState extends State<_TabsOverflowHost> {
       child: SingleChildScrollView(
         controller: _controller,
         scrollDirection: Axis.horizontal,
-        child: KeyedSubtree(key: _listKey, child: widget.child),
+        child: widget.child,
       ),
     );
 
@@ -910,12 +895,11 @@ class _TabsOverflowHostState extends State<_TabsOverflowHost> {
       );
     }
 
-    final body = Align(
+    return Align(
       alignment: Alignment.centerLeft,
       heightFactor: 1,
       child: SizedBox(
         width: widget.maxWidth,
-        height: _listHeight,
         child: ClipRect(
           child: !_overflow
               ? scroller
@@ -965,7 +949,5 @@ class _TabsOverflowHostState extends State<_TabsOverflowHost> {
         ),
       ),
     );
-    // Hidden until the list is measured, so the first frame is never oversized.
-    return _listHeight == null ? Opacity(opacity: 0, child: body) : body;
   }
 }

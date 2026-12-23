@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/knockout_wheel.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -116,7 +115,9 @@ void main() {
   });
 
   test('every key is read by the component source', () {
-    final source = File('lib/src/motion/knockout_wheel.dart').readAsStringSync();
+    final source = File(
+      'lib/src/motion/knockout_wheel.dart',
+    ).readAsStringSync();
     final unused = [
       for (final key in beuiKnockoutWheelMessages.keys)
         if (!source.contains("'$key'")) key,
@@ -245,9 +246,9 @@ void main() {
       beuiTestApp(
         Builder(
           builder: (context) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: const TextScaler.linear(2),
-            ),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
             child: const BeuiKnockoutWheel(rounds: _rounds),
           ),
         ),

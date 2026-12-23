@@ -232,36 +232,37 @@ void main() {
     expect(_style(tester, 'Closed').color, colors.mutedForeground);
   });
 
-  testWidgets('a clipped tab is scrolled into view by its button and by focus', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      beuiTestApp(BeuiTabs<String>(tabs: _overflowing), width: 220),
-    );
-    await tester.pumpAndSettle();
-    ScrollPosition position() =>
-        Scrollable.of(tester.element(find.text('Overview'))).position;
-    expect(position().pixels, 0);
+  testWidgets(
+    'a clipped tab is scrolled into view by its button and by focus',
+    (tester) async {
+      await tester.pumpWidget(
+        beuiTestApp(BeuiTabs<String>(tabs: _overflowing), width: 220),
+      );
+      await tester.pumpAndSettle();
+      ScrollPosition position() =>
+          Scrollable.of(tester.element(find.text('Overview'))).position;
+      expect(position().pixels, 0);
 
-    await tester.tap(find.byTooltip('Scroll tabs right'));
-    await tester.pumpAndSettle();
-    expect(position().pixels, greaterThan(0));
+      await tester.tap(find.byTooltip('Scroll tabs right'));
+      await tester.pumpAndSettle();
+      expect(position().pixels, greaterThan(0));
 
-    await tester.tap(find.byTooltip('Scroll tabs left'));
-    await tester.pumpAndSettle();
-    expect(position().pixels, 0);
+      await tester.tap(find.byTooltip('Scroll tabs left'));
+      await tester.pumpAndSettle();
+      expect(position().pixels, 0);
 
-    // Focus the first tab, then jump to the last: the list must follow focus.
-    await tester.tap(find.text('Overview'));
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.end);
-    await tester.pumpAndSettle();
-    expect(position().pixels, greaterThan(0));
-    expect(
-      Focus.of(tester.element(find.text('Settings'))).hasPrimaryFocus,
-      isTrue,
-    );
-  });
+      // Focus the first tab, then jump to the last: the list must follow focus.
+      await tester.tap(find.text('Overview'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(position().pixels, greaterThan(0));
+      expect(
+        Focus.of(tester.element(find.text('Settings'))).hasPrimaryFocus,
+        isTrue,
+      );
+    },
+  );
 
   testWidgets(
     'a controlled value going back to null resets to the default tab',
@@ -291,4 +292,41 @@ void main() {
       expect(_style(tester, 'Closed').color, colors.mutedForeground);
     },
   );
+
+  testWidgets('tabs hug their labels and show from the first frame', (
+    tester,
+  ) async {
+    for (final variant in BeuiTabsVariant.values) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        beuiTestApp(
+          SizedBox(
+            height: 400,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: BeuiTabs(variant: variant, tabs: _tabs),
+            ),
+          ),
+          width: 400,
+        ),
+      );
+      final first = tester
+          .getSize(find.byWidgetPredicate((w) => w is BeuiTabs))
+          .height;
+      expect(first, lessThan(60));
+      for (final fade in tester.widgetList<Opacity>(
+        find.ancestor(
+          of: find.byWidget(_tabs.first.label),
+          matching: find.byType(Opacity),
+        ),
+      )) {
+        expect(fade.opacity, 1);
+      }
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byWidgetPredicate((w) => w is BeuiTabs)).height,
+        first,
+      );
+    }
+  });
 }
