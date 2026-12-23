@@ -2,10 +2,20 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_title_hint.dart';
+
+/// English strings of [BeuiOverflowActions], under the `overflowActions`
+/// namespace. Override one through `labels`, or app-wide with
+/// `BeuiLocaleProvider`.
+const _overflowMessages = <String, String>{
+  'open': 'Show extra actions',
+  'close': 'Hide extra actions',
+};
 
 /// Size of a [BeuiOverflowActions] rail (source `OverflowActionsSize`).
 enum BeuiOverflowActionsSize {
@@ -73,8 +83,9 @@ class BeuiOverflowActions extends StatefulWidget {
     this.onAction,
     this.collapseOnAction = false,
     this.size = BeuiOverflowActionsSize.md,
-    this.openLabel = 'Show extra actions',
-    this.closeLabel = 'Hide extra actions',
+    this.openLabel,
+    this.closeLabel,
+    this.labels,
     super.key,
   });
 
@@ -102,11 +113,16 @@ class BeuiOverflowActions extends StatefulWidget {
   /// Size preset.
   final BeuiOverflowActionsSize size;
 
-  /// Toggle tooltip/semantics when collapsed.
-  final String openLabel;
+  /// Toggle tooltip/semantics when collapsed. Null uses the `open` string from
+  /// [labels] or the English default.
+  final String? openLabel;
 
-  /// Toggle tooltip/semantics when expanded.
-  final String closeLabel;
+  /// Toggle tooltip/semantics when expanded. Null uses the `close` string from
+  /// [labels] or the English default.
+  final String? closeLabel;
+
+  /// Overrides for the built-in strings, keyed `open` and `close`.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiOverflowActions> createState() => _BeuiOverflowActionsState();
@@ -176,6 +192,15 @@ class _BeuiOverflowActionsState extends State<BeuiOverflowActions> {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final m = _metrics[widget.size]!;
+    final t = BeuiTranslator.of(
+      context,
+      'overflowActions',
+      _overflowMessages,
+      widget.labels,
+    );
+    final toggleLabel = _expanded
+        ? (widget.closeLabel ?? t('close'))
+        : (widget.openLabel ?? t('open'));
 
     return Container(
       padding: EdgeInsets.all(m.trackPad),
@@ -251,7 +276,7 @@ class _BeuiOverflowActionsState extends State<BeuiOverflowActions> {
             metrics: m,
             colors: colors,
             reduce: reduce,
-            label: _expanded ? widget.closeLabel : widget.openLabel,
+            label: toggleLabel,
             onPressed: () => _setExpanded(!_expanded),
           ),
         ],
@@ -464,7 +489,8 @@ class _ToggleState extends State<_Toggle> {
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
           onTap: widget.onPressed,
-          child: body,
+          // Source `title`: the same words as the label, shown on a resting pointer.
+          child: BeuiTitleHint(title: widget.label, child: body),
         ),
       ),
     );

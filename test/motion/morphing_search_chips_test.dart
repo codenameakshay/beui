@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -284,8 +285,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     expect(
-      tester.widget<ListTile>(find.widgetWithText(ListTile, 'second')).selected,
-      isTrue,
+      tester
+          .getSemantics(find.byKey(const ValueKey('beui-search-row-second')))
+          .getSemanticsData()
+          .flagsCollection
+          .isSelected,
+      ui.Tristate.isTrue,
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -369,8 +374,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     expect(
-      tester.widget<ListTile>(find.widgetWithText(ListTile, 'second')).selected,
-      isTrue,
+      tester
+          .getSemantics(find.byKey(const ValueKey('beui-search-row-second')))
+          .getSemanticsData()
+          .flagsCollection
+          .isSelected,
+      ui.Tristate.isTrue,
     );
     update(() => open = false);
     await tester.pumpAndSettle();
@@ -562,8 +571,11 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
     }
-    final last = find.widgetWithText(ListTile, 'result7');
-    expect(tester.widget<ListTile>(last).selected, isTrue);
+    final last = find.byKey(const ValueKey('beui-search-row-result7'));
+    expect(
+      tester.getSemantics(last).getSemanticsData().flagsCollection.isSelected,
+      ui.Tristate.isTrue,
+    );
     expect(last.hitTestable(), findsOneWidget);
     expect(tester.getRect(last).top, greaterThanOrEqualTo(0));
     expect(tester.getRect(last).bottom, lessThanOrEqualTo(300));
@@ -628,8 +640,15 @@ void main() {
       }
       await tester.pumpAndSettle();
       final expected = reset == 'reopening' ? 'result' : 'res';
-      final first = find.widgetWithText(ListTile, expected);
-      expect(tester.widget<ListTile>(first).selected, isTrue);
+      final first = find.byKey(ValueKey('beui-search-row-$expected'));
+      expect(
+        tester
+            .getSemantics(first)
+            .getSemanticsData()
+            .flagsCollection
+            .isSelected,
+        ui.Tristate.isTrue,
+      );
       expect(first.hitTestable(), findsOneWidget);
       expect(tester.getRect(first).top, greaterThanOrEqualTo(0));
       expect(tester.getRect(first).bottom, lessThanOrEqualTo(300));
@@ -670,7 +689,7 @@ void main() {
     expect(
       spans.any(
         (span) =>
-            span.text == 'dark' && span.style?.fontWeight == FontWeight.w700,
+            span.text == 'dark' && span.style?.fontWeight == FontWeight.w500,
       ),
       isTrue,
     );

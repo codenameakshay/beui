@@ -5,12 +5,15 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '../_format.dart';
 import '../_spinner.dart';
+import '../tooltip.dart';
+import '_swap_text.dart';
 import 'data.dart';
 import 'models.dart';
 import 'token_picker.dart';
@@ -18,10 +21,8 @@ import 'token_picker.dart';
 export 'data.dart';
 export 'models.dart';
 
-/// Flip-arrow spring (source 380 · 26 · 0.6).
-const _flipSpring = SpringMotion(
-  SpringDescription(mass: 0.6, stiffness: 380, damping: 26),
-);
+/// Flip-arrow spring (source `SPRING_LAYOUT`, 360 · 32 · 0.6).
+const _flipSpring = beuiSpringLayout;
 
 String _sanitizeAmount(String v) {
   final cleaned = v.replaceAll(RegExp(r'[^0-9.]'), '');
@@ -78,6 +79,7 @@ class BeuiMultiChainSwap extends StatefulWidget {
     this.networkFee = '\$0.42',
     this.slippage = '0.50%',
     this.eta = '≈ 24s',
+    this.labels,
     super.key,
   });
 
@@ -102,6 +104,10 @@ class BeuiMultiChainSwap extends StatefulWidget {
 
   /// Demo ETA figure shown in the quote row.
   final String eta;
+
+  /// Overrides for the built-in strings. Keys are in the library's English
+  /// defaults (see `swap/_swap_text.dart`).
+  final BeuiMessages? labels;
 
   @override
   State<BeuiMultiChainSwap> createState() => _BeuiMultiChainSwapState();
@@ -188,6 +194,12 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final tr = BeuiTranslator.of(
+      context,
+      'swap',
+      beuiSwapMessages,
+      widget.labels,
+    );
     final from = _token(_fromId);
     final to = _token(_toId);
     final rate = (from.usd != null && to.usd != null && to.usd! > 0)
@@ -214,10 +226,10 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
-                  'Swap',
+                  tr('title'),
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     letterSpacing: -0.2,
                     color: colors.foreground,
                   ),
@@ -226,7 +238,7 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
               const Spacer(),
               Semantics(
                 button: true,
-                label: 'Settings',
+                label: tr('settings'),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
                   child: SizedBox(
@@ -334,30 +346,33 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
 
     // The picker is card-local (the source's absolute sheet), so the whole
     // card is a Stack the sheet slides within.
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: colors.card,
-          border: Border.all(
-            color: colors.border.withValues(alpha: colors.border.a * 0.2),
-          ),
-          borderRadius: BorderRadius.circular(24), // rounded-3xl
-        ),
-        child: Stack(
-          children: [
-            body,
-            BeuiTokenPicker(
-              open: _picking != null,
-              side: _picking,
-              chains: widget.chains,
-              tokens: widget.tokens,
-              selectedId: _picking == BeuiTokenSide.from ? _fromId : _toId,
-              onPick: _pickToken,
-              onClose: () => setState(() => _picking = null),
+    return BeuiSwapText(
+      t: tr,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: colors.card,
+            border: Border.all(
+              color: colors.border.withValues(alpha: colors.border.a * 0.2),
             ),
-          ],
+            borderRadius: BorderRadius.circular(24), // rounded-3xl
+          ),
+          child: Stack(
+            children: [
+              body,
+              BeuiTokenPicker(
+                open: _picking != null,
+                side: _picking,
+                chains: widget.chains,
+                tokens: widget.tokens,
+                selectedId: _picking == BeuiTokenSide.from ? _fromId : _toId,
+                onPick: _pickToken,
+                onClose: () => setState(() => _picking = null),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -418,7 +433,10 @@ class _Field extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            (side == BeuiTokenSide.from ? 'You pay' : 'You get').toUpperCase(),
+            (side == BeuiTokenSide.from
+                    ? BeuiSwapText.of(context)('youPay')
+                    : BeuiSwapText.of(context)('youGet'))
+                .toUpperCase(),
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w500,
@@ -544,10 +562,10 @@ class _Field extends StatelessWidget {
                         onAmountChanged?.call(text);
                       },
                       child: Text(
-                        'MAX',
+                        BeuiSwapText.of(context)('max').toUpperCase(),
                         style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
                           letterSpacing: 0.8,
                           color: colors.mutedForeground,
                         ),
@@ -719,18 +737,23 @@ class _FlipButtonState extends State<_FlipButton> {
       child: body,
     );
 
+    final reverse = BeuiSwapText.of(context)('reverse');
     return Semantics(
       button: true,
-      label: 'Reverse direction',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTap: widget.onPressed,
-          child: body,
+      label: reverse,
+      child: BeuiTooltip(
+        content: Text(reverse),
+        side: BeuiTooltipSide.right,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            onTap: widget.onPressed,
+            child: body,
+          ),
         ),
       ),
     );
@@ -760,6 +783,7 @@ class _QuoteRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = BeuiSwapText.of(context);
     final label = TextStyle(fontSize: 11, color: colors.mutedForeground);
     final value = TextStyle(
       fontSize: 11,
@@ -786,13 +810,13 @@ class _QuoteRow extends StatelessWidget {
         border: Border.all(
           color: colors.border.withValues(alpha: colors.border.a * 0.5),
         ),
-        borderRadius: BorderRadius.circular(12), // rounded-xl
+        borderRadius: BorderRadius.circular(16), // rounded-2xl
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           row(
-            'Rate',
+            t('rate'),
             quoting
                 ? BeuiSpinner(size: 12, color: colors.mutedForeground)
                 : Text(
@@ -800,9 +824,9 @@ class _QuoteRow extends StatelessWidget {
                     style: value,
                   ),
           ),
-          row('Network fee', Text(networkFee, style: value)),
-          row('Slippage', Text(slippage, style: value)),
-          row('ETA', Text(eta, style: value)),
+          row(t('networkFee'), Text(networkFee, style: value)),
+          row(t('slippage'), Text(slippage, style: value)),
+          row(t('eta'), Text(eta, style: value)),
         ],
       ),
     );
@@ -828,6 +852,7 @@ class _DestinationRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = BeuiSwapText.of(context);
     final address = controller.text;
     final hasAddress = address.isNotEmpty;
     final valid = _isValidAddress(address);
@@ -844,7 +869,7 @@ class _DestinationRow extends StatelessWidget {
         border: Border.all(
           color: colors.border.withValues(alpha: colors.border.a * 0.5),
         ),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16), // rounded-2xl
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -872,8 +897,10 @@ class _DestinationRow extends StatelessWidget {
                       Expanded(
                         child: Text(
                           show && hasAddress && valid
-                              ? 'To: ${beuiTruncateAddress(address)}'
-                              : 'Send to different address',
+                              ? t('sendTo', {
+                                  'address': beuiTruncateAddress(address),
+                                })
+                              : t('sendToOther'),
                           style: TextStyle(
                             fontSize: 12,
                             color: colors.mutedForeground,
@@ -938,7 +965,8 @@ class _DestinationRow extends StatelessWidget {
                         ? colors.destructive.withValues(alpha: 0.4)
                         : colors.border,
                   ),
-                  borderRadius: BorderRadius.circular(8),
+                  // Source `rounded-full`.
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(
                   spacing: 8,
@@ -956,7 +984,7 @@ class _DestinationRow extends StatelessWidget {
                         decoration: InputDecoration(
                           isCollapsed: true,
                           border: InputBorder.none,
-                          hintText: '0x... or name.eth',
+                          hintText: t('addressPlaceholder'),
                           hintStyle: TextStyle(
                             fontSize: 12,
                             fontFamily: 'monospace',
@@ -976,7 +1004,7 @@ class _DestinationRow extends StatelessWidget {
                             )
                           : Semantics(
                               button: true,
-                              label: 'Clear address',
+                              label: t('clearAddress'),
                               child: GestureDetector(
                                 onTap: () {
                                   controller.clear();
@@ -1019,15 +1047,20 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = BeuiSwapText.of(context);
     final noAmount = amount <= 0;
     final overBalance = from.balance != null && amount > from.balance!;
     final validDest = destAddress.isNotEmpty && _isValidAddress(destAddress);
     final label = switch ((noAmount, overBalance, validDest)) {
-      (true, _, _) => 'Enter an amount',
-      (false, true, _) => 'Insufficient ${from.symbol}',
-      (false, false, true) =>
-        'Swap + Send to ${beuiTruncateAddress(destAddress)}',
-      (false, false, false) => 'Swap ${from.symbol} → ${to.symbol}',
+      (true, _, _) => t('enterAmount'),
+      (false, true, _) => t('insufficient', {'symbol': from.symbol}),
+      (false, false, true) => t('swapAndSend', {
+        'address': beuiTruncateAddress(destAddress),
+      }),
+      (false, false, false) => t('swapTokens', {
+        'from': from.symbol,
+        'to': to.symbol,
+      }),
     };
     final disabled = noAmount || overBalance;
 
@@ -1046,7 +1079,8 @@ class _ActionButton extends StatelessWidget {
             color: disabled
                 ? colors.primary.withValues(alpha: 0.1)
                 : colors.primary,
-            borderRadius: BorderRadius.circular(16), // rounded-2xl
+            // Source `rounded-full`.
+            borderRadius: BorderRadius.circular(999),
           ),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 140), // label cross-fade
@@ -1061,7 +1095,7 @@ class _ActionButton extends StatelessWidget {
               key: ValueKey(label),
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: disabled
                     ? colors.mutedForeground
                     : colors.primaryForeground,
@@ -1121,7 +1155,7 @@ class SwapTokenDot extends StatelessWidget {
                   : token.symbol,
               style: TextStyle(
                 fontSize: size * 0.36,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 color: colors.foreground,
               ),
             ),
@@ -1137,16 +1171,6 @@ class SwapTokenDot extends StatelessWidget {
                 color: tone.background,
                 border: Border.all(color: colors.card, width: 2),
                 shape: BoxShape.circle,
-              ),
-              child: FittedBox(
-                child: Text(
-                  chain.symbol,
-                  style: TextStyle(
-                    fontSize: 7,
-                    fontWeight: FontWeight.w700,
-                    color: tone.foreground,
-                  ),
-                ),
               ),
             ),
           ),

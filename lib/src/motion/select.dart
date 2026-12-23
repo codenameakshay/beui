@@ -1217,6 +1217,47 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
     with _SelectStateMixin<BeuiMorphSelect> {
   bool _open = false;
 
+  /// The closed trigger's focus, so a Tab out of the panel can return to it and
+  /// then move on from there.
+  final FocusNode _morphTriggerFocus = FocusNode(
+    debugLabel: 'beui_morph_select_trigger',
+  );
+
+  /// Moves focus on once the panel has left: until then its own focus node is
+  /// still in the traversal order, so a move now would land back on the trigger.
+  Timer? _moveOnTimer;
+
+  @override
+  void dispose() {
+    _moveOnTimer?.cancel();
+    _morphTriggerFocus.dispose();
+    super.dispose();
+  }
+
+  /// Tab closes the panel at once and moves focus on from the trigger, as the
+  /// source's list does (it prevents the default and closes). Every other key is
+  /// the shared list's.
+  KeyEventResult _onMorphPanelKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.tab) {
+      final backwards = HardwareKeyboard.instance.isShiftPressed;
+      _setOpen(false, instant: true);
+      _morphTriggerFocus.requestFocus();
+      // The overlay's exit is 400ms (120ms under reduced motion); allow for the
+      // longer of the two so the panel is gone before focus moves on.
+      _moveOnTimer?.cancel();
+      _moveOnTimer = Timer(const Duration(milliseconds: 420), () {
+        if (!mounted) return;
+        if (backwards) {
+          _morphTriggerFocus.previousFocus();
+        } else {
+          _morphTriggerFocus.nextFocus();
+        }
+      });
+      return KeyEventResult.handled;
+    }
+    return _onPanelKey(node, event);
+  }
+
   @override
   bool get _isOpenNow => _open;
   @override
@@ -1319,6 +1360,7 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
               icon: _selectedIcon,
               selected: selected,
               colors: colors,
+              focusNode: _morphTriggerFocus,
               open: false,
               bordered: true,
               onTap: widget.enabled ? () => _setOpen(true) : null,
@@ -1388,7 +1430,7 @@ class _BeuiMorphSelectState extends State<BeuiMorphSelect>
       followerAnchor: rtl ? Alignment.topRight : Alignment.topLeft,
       child: Focus(
         focusNode: _panelFocus,
-        onKeyEvent: _onPanelKey,
+        onKeyEvent: _onMorphPanelKey,
         child: SizedBox(
           width: width,
           child: AnimatedBuilder(
@@ -1482,6 +1524,7 @@ class _MorphRow extends StatefulWidget {
     this.icon,
     this.onTap,
     this.onKeyEvent,
+    this.focusNode,
     this.openProgress = 1,
   });
 
@@ -1494,6 +1537,9 @@ class _MorphRow extends StatefulWidget {
   final bool bordered;
   final VoidCallback? onTap;
   final KeyEventResult Function(FocusNode, KeyEvent)? onKeyEvent;
+
+  /// Focus for the closed trigger; null for the open header.
+  final FocusNode? focusNode;
 
   @override
   State<_MorphRow> createState() => _MorphRowState();
@@ -1584,6 +1630,7 @@ class _MorphRowState extends State<_MorphRow> {
     }
     if (widget.onKeyEvent != null) {
       row = Focus(
+        focusNode: widget.focusNode,
         onKeyEvent: widget.onKeyEvent,
         onFocusChange: (f) => setState(() => _focused = f),
         child: row,

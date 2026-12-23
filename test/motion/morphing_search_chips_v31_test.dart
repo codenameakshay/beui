@@ -201,8 +201,10 @@ void main() {
   ) async {
     const key = 'v31-morph-search-max';
     var maxRecents = 3;
-    Finder recent(String term) =>
-        find.descendant(of: find.byType(ListTile), matching: find.text(term));
+    Finder recent(String term) => find.descendant(
+      of: find.byKey(ValueKey('beui-search-row-$term')),
+      matching: find.text(term),
+    );
     await tester.pumpWidget(
       beuiTestApp(
         StatefulBuilder(
@@ -273,7 +275,7 @@ void main() {
       ]);
       expect(find.byType(Chip), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Delete'));
+      await tester.tap(find.byTooltip('Remove filter remove me'));
       await tester.pumpAndSettle();
       expect(changes, [
         ['remove me'],

@@ -7,6 +7,7 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '_swap_text.dart';
 import 'swap.dart';
 
 /// The card-local token sheet of a [BeuiMultiChainSwap] (source
@@ -87,13 +88,20 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
 
   List<BeuiToken> get _filtered {
     final needle = _query.text.trim().toLowerCase();
-    return widget.tokens.where((t) {
+    final list = widget.tokens.where((t) {
       if (_chainFilter != 'all' && t.chainId != _chainFilter) return false;
       if (needle.isEmpty) return true;
       final chain = widget.chains.where((c) => c.id == t.chainId).firstOrNull;
       bool hit(String? h) => h?.toLowerCase().contains(needle) ?? false;
       return hit(t.symbol) || hit(t.name) || hit(chain?.name) || hit(t.address);
     }).toList();
+    // The unfiltered list is headed "Trending": those tokens lead, the rest keep
+    // their given order (a stable partition, as Dart's sort is not stable).
+    if (needle.isNotEmpty || _chainFilter != 'all') return list;
+    return [
+      ...list.where((t) => t.trending == true),
+      ...list.where((t) => t.trending != true),
+    ];
   }
 
   @override
@@ -182,13 +190,14 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
   }
 
   Widget _sheet(BeuiColors colors) {
+    final tr = BeuiSwapText.of(context);
     final filtered = _filtered;
     final popular = widget.tokens.where((t) => t.popular).take(6).toList();
     final showPopular = _query.text.isEmpty && _chainFilter == 'all';
     final sectionLabel = switch ((_query.text.isNotEmpty, _chainFilter)) {
-      (true, _) => 'Results',
-      (false, 'all') => 'Trending',
-      (false, _) => 'Tokens',
+      (true, _) => tr('results'),
+      (false, 'all') => tr('trending'),
+      (false, _) => tr('tokens'),
     };
 
     BeuiChain? chainOf(BeuiToken t) =>
@@ -202,7 +211,7 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
           text.toUpperCase(),
           style: TextStyle(
             fontSize: 11,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             letterSpacing: 0.8,
             color: colors.mutedForeground,
           ),
@@ -212,15 +221,17 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
 
     return Semantics(
       container: true,
-      label:
-          'Select ${widget.side == BeuiTokenSide.from ? 'from' : 'to'} token',
+      label: widget.side == BeuiTokenSide.from
+          ? tr('selectFromToken')
+          : tr('selectToToken'),
       child: Container(
         width: double.infinity,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: colors.card,
           border: Border(top: BorderSide(color: colors.border)),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          // Source `rounded-t-2xl`.
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           boxShadow: const [
             BoxShadow(
               color: Color(0x40000000),
@@ -269,7 +280,7 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
                       decoration: InputDecoration(
                         isCollapsed: true,
                         border: InputBorder.none,
-                        hintText: 'Search name or paste address',
+                        hintText: tr('searchPlaceholder'),
                         hintStyle: TextStyle(
                           fontSize: 14,
                           color: colors.mutedForeground.withValues(alpha: 0.7),
@@ -279,7 +290,7 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
                   ),
                   Semantics(
                     button: true,
-                    label: 'Close',
+                    label: tr('close'),
                     child: GestureDetector(
                       onTap: widget.onClose,
                       child: SizedBox(
@@ -309,7 +320,7 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
                   children: [
                     _ChainChip(
                       active: _chainFilter == 'all',
-                      label: 'All',
+                      label: tr('allChains'),
                       colors: colors,
                       onTap: () => setState(() => _chainFilter = 'all'),
                     ),
@@ -333,7 +344,7 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (showPopular && popular.isNotEmpty) ...[
-                      sectionTitle('Most popular'),
+                      sectionTitle(tr('popular')),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.only(bottom: 12),
@@ -358,7 +369,7 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
                         padding: const EdgeInsets.symmetric(vertical: 32),
                         child: Center(
                           child: Text(
-                            'No tokens found',
+                            tr('empty'),
                             style: TextStyle(
                               fontSize: 12,
                               color: colors.mutedForeground,
@@ -432,7 +443,8 @@ class _ChainChip extends StatelessWidget {
                     ? colors.primary.withValues(alpha: 0.2)
                     : colors.border.withValues(alpha: colors.border.a * 0.6),
               ),
-              borderRadius: BorderRadius.circular(12),
+              // Source `rounded-full`.
+              borderRadius: BorderRadius.circular(999),
             ),
             child: chain != null
                 ? Container(
@@ -456,7 +468,7 @@ class _ChainChip extends StatelessWidget {
                     label!,
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: colors.foreground,
                     ),
                   ),
@@ -516,7 +528,7 @@ class _PopularPill extends StatelessWidget {
                   token.symbol,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: colors.foreground,
                   ),
                 ),
@@ -555,13 +567,14 @@ class _TokenRow extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             margin: const EdgeInsets.only(bottom: 2),
             decoration: BoxDecoration(
               color: active
                   ? colors.primary.withValues(alpha: 0.05)
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
+              // Source `rounded-full px-3 py-2`.
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Row(
               children: [
@@ -583,12 +596,13 @@ class _TokenRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: colors.foreground,
                         ),
                       ),
                       Text(
-                        token.symbol,
+                        // Source `{symbol} · {chain name}`.
+                        '${token.symbol} · ${chain.name}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

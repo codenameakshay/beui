@@ -66,15 +66,13 @@ class BeuiExpandableActionBarItem {
   final String? shortcut;
 }
 
-/// Item layout/highlight spring (source `ITEM_TRANSITION`, 460 · 34 · 0.62).
-const _itemSpring = SpringMotion(
-  SpringDescription(mass: 0.62, stiffness: 460, damping: 34),
-);
+/// Item layout/highlight spring (source `ITEM_TRANSITION` = `SPRING_SWAP`,
+/// 460 · 30 · 0.55).
+const _itemSpring = beuiSpringSwap;
 
-/// Label unfurl spring (source `LABEL_TRANSITION`, 380 · 32 · 0.7).
-const _labelSpring = SpringMotion(
-  SpringDescription(mass: 0.7, stiffness: 380, damping: 32),
-);
+/// Label unfurl spring (source `LABEL_TRANSITION` = `SPRING_LAYOUT`,
+/// 360 · 32 · 0.6).
+const _labelSpring = beuiSpringLayout;
 
 /// A pill rail of icon actions that unfurl labels on hover/focus, with a
 /// highlight that glides between items — the Flutter port of beUI's
@@ -436,7 +434,7 @@ class _BarItemState extends State<_BarItem> {
               item.shortcut!,
               maxLines: 1,
               softWrap: false,
-              style: TextStyle(fontSize: 10, color: colors.mutedForeground),
+              style: TextStyle(fontSize: 11, color: colors.mutedForeground),
             ),
           ),
         if (item.badge != null && widget.expanded)
@@ -586,7 +584,7 @@ class _Badge extends StatelessWidget {
       ),
       child: DefaultTextStyle.merge(
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           height: 1,
           color: colors.primaryForeground,
         ),

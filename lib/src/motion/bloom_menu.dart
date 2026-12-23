@@ -6,12 +6,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+
+/// English strings of [BeuiBloomMenu], under the `bloomMenu` namespace. Override
+/// one through `labels`, or app-wide with `BeuiLocaleProvider`.
+const _bloomMessages = <String, String>{
+  'create': 'Create',
+  'close': 'Close menu',
+  'doc': 'Doc',
+  'board': 'Board',
+  'table': 'Table',
+  'folder': 'Folder',
+  'reminder': 'Reminder',
+  'link': 'Link',
+};
+
+/// The default items' English labels and their message keys. Default items keep
+/// the English label as their value; only the text on screen is translated.
+const _bloomItemKeys = <String, String>{
+  'Doc': 'doc',
+  'Board': 'board',
+  'Table': 'table',
+  'Folder': 'folder',
+  'Reminder': 'reminder',
+  'Link': 'link',
+};
 
 /// One entry in a [BeuiBloomMenu] grid (source `MenuItem`).
 @immutable
@@ -42,10 +67,13 @@ const _folderSpring = SpringMotion(
   SpringDescription(mass: 0.9, stiffness: 300, damping: 32),
 );
 
-/// Per-item bloom spring (source item transition, stiffness 440 · damping 34).
-const _itemSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 440, damping: 34),
-);
+/// Per-item bloom spring (source item transition `SPRING_SWAP`).
+const _itemSpring = beuiSpringSwap;
+
+/// Corner radius of the closed pill (source `borderRadius: 22`) and of the open
+/// panel (source `24`). The morphing box travels between them.
+const _triggerRadius = 22.0;
+const _panelRadius = 24.0;
 
 const _triggerSize = Size(144, 44); // source `h-11 w-36`
 const _panelMaxWidth = 420.0; // min(86vw, 420px)
@@ -79,7 +107,8 @@ class BeuiBloomMenu extends StatefulWidget {
   const BeuiBloomMenu({
     this.items = beuiDefaultBloomMenuItems,
     this.onSelect,
-    this.triggerLabel = 'Create',
+    this.triggerLabel,
+    this.labels,
     super.key,
   });
 
@@ -89,8 +118,13 @@ class BeuiBloomMenu extends StatefulWidget {
   /// Called with an item's label when it is chosen; the menu closes after.
   final ValueChanged<String>? onSelect;
 
-  /// Drives BOTH the collapsed pill and the open panel header.
-  final String triggerLabel;
+  /// Drives BOTH the collapsed pill and the open panel header. Null uses the
+  /// `create` string from [labels], or the English "Create".
+  final String? triggerLabel;
+
+  /// Overrides for the built-in strings: `create`, `close`, and the six default
+  /// item names (`doc`, `board`, `table`, `folder`, `reminder`, `link`).
+  final BeuiMessages? labels;
 
   @override
   State<BeuiBloomMenu> createState() => _BeuiBloomMenuState();
@@ -343,10 +377,24 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
   double _panelWidth(BuildContext context) =>
       math.min(MediaQuery.sizeOf(context).width * 0.86, _panelMaxWidth);
 
+  /// The strings for this menu: `labels`, then the app's provider, then English.
+  BeuiTranslator _translator(BuildContext context) =>
+      BeuiTranslator.of(context, 'bloomMenu', _bloomMessages, widget.labels);
+
+  /// The text shown for [item]. Only the default items are translated; a custom
+  /// list shows its own labels.
+  String _itemText(BeuiTranslator t, BeuiBloomMenuItem item) {
+    if (!identical(widget.items, beuiDefaultBloomMenuItems)) return item.label;
+    final key = _bloomItemKeys[item.label];
+    return key == null ? item.label : t(key);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = _translator(context);
+    final label = widget.triggerLabel ?? t('create');
     _scheduleMeasure();
 
     return Stack(
@@ -366,7 +414,9 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
                 onFocusLeaving: _checkFocusLeaving,
                 onCloseFocus: (_) {},
                 colors: colors,
-                title: widget.triggerLabel,
+                title: label,
+                itemText: (item) => _itemText(t, item),
+                closeLabel: t('close'),
                 measuring: true,
               ),
             ),
@@ -383,7 +433,7 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
               _buildOverlay(context, animation, link, reduce: reduce),
           child: _Trigger(
             key: _triggerKey,
-            label: widget.triggerLabel,
+            label: label,
             colors: colors,
             hidden: _overlayVisible,
             focusNode: _triggerFocusNode,
@@ -403,6 +453,8 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
     required bool reduce,
   }) {
     final colors = BeuiColors.resolve(context);
+    final t = _translator(context);
+    final label = widget.triggerLabel ?? t('create');
     final panelSize = _panelSize ?? Size(_panelWidth(context), 300);
     final triggerSize = _triggerMeasured ?? _triggerSize;
 
@@ -425,24 +477,34 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
             beuiEaseOut,
           ),
         ),
-        builder: (context, size, child) => Container(
-          width: size.width,
-          height: size.height,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: colors.card,
-            border: Border.all(color: colors.border),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: OverflowBox(
-            minWidth: 0,
-            maxWidth: double.infinity,
-            minHeight: 0,
-            maxHeight: double.infinity,
-            alignment: Alignment.center,
-            child: child,
-          ),
-        ),
+        builder: (context, size, child) {
+          // The corners travel from the pill's 22 to the panel's 24 as the box
+          // grows, by how far its height has come.
+          final span = panelSize.height - triggerSize.height;
+          final grown = span <= 0
+              ? 1.0
+              : ((size.height - triggerSize.height) / span).clamp(0.0, 1.0);
+          return Container(
+            width: size.width,
+            height: size.height,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: colors.card,
+              border: Border.all(color: colors.border),
+              borderRadius: BorderRadius.circular(
+                _triggerRadius + (_panelRadius - _triggerRadius) * grown,
+              ),
+            ),
+            child: OverflowBox(
+              minWidth: 0,
+              maxWidth: double.infinity,
+              minHeight: 0,
+              maxHeight: double.infinity,
+              alignment: Alignment.center,
+              child: child,
+            ),
+          );
+        },
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -478,7 +540,9 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
                     if (!focused) _checkFocusLeaving();
                   },
                   colors: colors,
-                  title: widget.triggerLabel,
+                  title: label,
+                  itemText: (item) => _itemText(t, item),
+                  closeLabel: t('close'),
                   clock: _clock,
                   reduce: reduce,
                   onClose: () => _setOpen(false, returnFocus: true),
@@ -496,10 +560,7 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
               IgnorePointer(
                 child: FadeTransition(
                   opacity: ReverseAnimation(animation),
-                  child: _TriggerLabel(
-                    label: widget.triggerLabel,
-                    colors: colors,
-                  ),
+                  child: _TriggerLabel(label: label, colors: colors),
                 ),
               ),
           ],
@@ -557,13 +618,13 @@ class _TriggerState extends State<_Trigger> {
       decoration: BoxDecoration(
         color: colors.card,
         border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(_triggerRadius),
       ),
       child: _TriggerLabel(label: widget.label, colors: colors),
     );
     body = BeuiFocusRing(
       focused: _focusVisible,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(_triggerRadius),
       child: body,
     );
 
@@ -659,6 +720,8 @@ class _PanelContent extends StatelessWidget {
     required this.onCloseFocus,
     required this.colors,
     required this.title,
+    required this.itemText,
+    required this.closeLabel,
     this.clock,
     this.reduce = false,
     this.measuring = false,
@@ -675,6 +738,12 @@ class _PanelContent extends StatelessWidget {
   final ValueChanged<bool> onCloseFocus;
   final BeuiColors colors;
   final String title;
+
+  /// The visible text of an item (translated for the default list).
+  final String Function(BeuiBloomMenuItem item) itemText;
+
+  /// The header's close button label.
+  final String closeLabel;
   final Animation<double>? clock;
   final bool reduce;
   final bool measuring;
@@ -697,6 +766,7 @@ class _PanelContent extends StatelessWidget {
                   child: r * cols + c < items.length
                       ? _Cell(
                           item: items[r * cols + c],
+                          text: itemText(items[r * cols + c]),
                           index: r * cols + c,
                           focusNode: measuring
                               ? null
@@ -718,7 +788,7 @@ class _PanelContent extends StatelessWidget {
                           clock: measuring ? null : clock,
                           reduce: reduce,
                           borderRight: c != cols - 1,
-                          borderBottom: r == 0,
+                          borderBottom: r < rows - 1,
                           onTap: onSelect == null
                               ? null
                               : () => onSelect!(items[r * cols + c].label),
@@ -781,6 +851,7 @@ class _PanelContent extends StatelessWidget {
               ),
               _CloseButton(
                 colors: colors,
+                label: closeLabel,
                 onTap: onClose,
                 onFocusChange: onCloseFocus,
               ),
@@ -801,11 +872,13 @@ const _hoverCurve = Curves.fastOutSlowIn;
 class _CloseButton extends StatefulWidget {
   const _CloseButton({
     required this.colors,
+    required this.label,
     required this.onTap,
     required this.onFocusChange,
   });
 
   final BeuiColors colors;
+  final String label;
   final VoidCallback? onTap;
   final ValueChanged<bool> onFocusChange;
 
@@ -854,7 +927,7 @@ class _CloseButtonState extends State<_CloseButton> {
     },
     child: Semantics(
       button: widget.onTap != null,
-      label: 'Close menu',
+      label: widget.label,
       onTap: widget.onTap,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -872,7 +945,8 @@ class _CloseButtonState extends State<_CloseButton> {
             ),
             builder: (context, color, _) => BeuiFocusRing(
               focused: _focusVisible,
-              borderRadius: BorderRadius.circular(4),
+              // Source `rounded-full` focus ring.
+              borderRadius: BorderRadius.circular(999),
               child: Icon(LucideIcons.x, size: 16, color: color),
             ),
           ),
@@ -902,6 +976,7 @@ class _IrisClipper extends CustomClipper<Rect> {
 class _Cell extends StatefulWidget {
   const _Cell({
     required this.item,
+    required this.text,
     required this.index,
     required this.focusNode,
     required this.active,
@@ -918,6 +993,7 @@ class _Cell extends StatefulWidget {
   });
 
   final BeuiBloomMenuItem item;
+  final String text;
   final int index;
   final FocusNode? focusNode;
   final bool active;
@@ -965,7 +1041,7 @@ class _CellState extends State<_Cell> {
         children: [
           Icon(item.icon, size: 20, color: color),
           Text(
-            item.label,
+            widget.text,
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
@@ -1019,7 +1095,7 @@ class _CellState extends State<_Cell> {
       button: onTap != null,
       focusable: onTap != null,
       focused: widget.focusNode?.hasFocus ?? false,
-      label: item.label,
+      label: widget.text,
       role: onTap == null ? null : SemanticsRole.menuItem,
       onTap: onTap,
       child: MouseRegion(
