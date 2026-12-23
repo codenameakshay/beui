@@ -28,9 +28,9 @@ class _ColorSelectorPreviewState extends State<_ColorSelectorPreview> {
             label: 'Blue',
           ),
           BeuiColorSelectorItem(
-            value: 'purple',
-            color: Color(0xff9270e8),
-            label: 'Purple',
+            value: 'cyan',
+            color: Color(0xff3fb1d8),
+            label: 'Cyan',
           ),
           BeuiColorSelectorItem(
             value: 'pink',

@@ -309,6 +309,13 @@ class _BeuiInputState extends State<BeuiInput>
         composing: TextRange.empty,
       );
     }
+    // Controlled back to null with the internal controller: the field
+    // restarts from defaultValue instead of keeping the parent's last text.
+    if (widget.value == null &&
+        old.value != null &&
+        widget.controller == null) {
+      _controller.text = widget.defaultValue ?? '';
+    }
     // Fire the shake on the rising edge of an error, mirroring the source's
     // `useEffect([hasError])` — or whenever the caller bumps `errorNonce`, so a
     // repeated rejection of the same value still registers as a rejection.

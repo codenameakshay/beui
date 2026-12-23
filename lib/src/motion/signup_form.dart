@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
@@ -13,6 +14,45 @@ import 'checkbox.dart';
 import 'input.dart';
 
 enum BeuiSignUpStatus { idle, loading, success, error }
+
+/// English strings for [BeuiSignUpForm]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `signUpForm`, the same keys as the source's `signUpFormMessages`.
+/// `{count}` is the minimum password length, `{level}` the strength word.
+const Map<String, String> beuiSignUpFormMessages = {
+  'title': 'Create your account',
+  'description': 'Start building in under a minute.',
+  'submit': 'Create account',
+  'submitting': 'Creating account',
+  'submitted': 'Account created',
+  'retry': 'Try again',
+  'nameLabel': 'Name',
+  'namePlaceholder': 'Ada Lovelace',
+  'emailLabel': 'Email',
+  'emailPlaceholder': 'you@example.com',
+  'passwordLabel': 'Password',
+  'passwordPlaceholder': 'At least {count} characters',
+  'showPassword': 'Show password',
+  'hidePassword': 'Hide password',
+  'confirmPasswordLabel': 'Confirm password',
+  'confirmPasswordPlaceholder': 'Re-enter your password',
+  'terms': 'I agree to the Terms and Privacy Policy',
+  'strength': 'Password strength: {level}',
+  'strengthTooShort': 'Too short',
+  'strengthWeak': 'Weak',
+  'strengthFair': 'Fair',
+  'strengthGood': 'Good',
+  'strengthStrong': 'Strong',
+  'nameRequired': 'Enter your name.',
+  'emailRequired': 'Enter your email.',
+  'emailInvalid': "That doesn't look like an email address.",
+  'passwordRequired': 'Choose a password.',
+  'passwordTooShort': 'Use at least {count} characters.',
+  'confirmPasswordRequired': 'Confirm your password.',
+  'passwordMismatch': "Passwords don't match.",
+  'termsRequired': 'Accept the terms to continue.',
+};
 
 @immutable
 class BeuiSignUpValues {
@@ -71,7 +111,14 @@ class BeuiSignUpErrors {
 
 const _emailPattern = r'^[^\s@]+@[^\s@]+\.[^\s@]+$';
 const _minimumPasswordLength = 8;
-const _strengthLabels = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'];
+// Message key per strength score, 0 to 4.
+const _strengthKeys = [
+  'strengthTooShort',
+  'strengthWeak',
+  'strengthFair',
+  'strengthGood',
+  'strengthStrong',
+];
 
 int beuiPasswordStrength(String password) {
   if (password.length < _minimumPasswordLength) return 0;
@@ -89,29 +136,29 @@ int beuiPasswordStrength(String password) {
   return score.clamp(0, 4);
 }
 
-BeuiSignUpErrors _defaultValidation(BeuiSignUpValues values) {
+BeuiSignUpErrors _defaultValidation(BeuiSignUpValues values, BeuiTranslator t) {
   String? name;
   String? email;
   String? password;
   String? confirmPassword;
   String? terms;
-  if (values.name.trim().isEmpty) name = 'Enter your name.';
+  if (values.name.trim().isEmpty) name = t('nameRequired');
   if (values.email.trim().isEmpty) {
-    email = 'Enter your email.';
+    email = t('emailRequired');
   } else if (!RegExp(_emailPattern).hasMatch(values.email)) {
-    email = "That doesn't look like an email address.";
+    email = t('emailInvalid');
   }
   if (values.password.isEmpty) {
-    password = 'Choose a password.';
+    password = t('passwordRequired');
   } else if (values.password.length < _minimumPasswordLength) {
-    password = 'Use at least $_minimumPasswordLength characters.';
+    password = t('passwordTooShort', {'count': _minimumPasswordLength});
   }
   if (values.confirmPassword.isEmpty) {
-    confirmPassword = 'Confirm your password.';
+    confirmPassword = t('confirmPasswordRequired');
   } else if (values.confirmPassword != values.password) {
-    confirmPassword = "Passwords don't match.";
+    confirmPassword = t('passwordMismatch');
   }
-  if (!values.terms) terms = 'Accept the terms to continue.';
+  if (!values.terms) terms = t('termsRequired');
   return BeuiSignUpErrors(
     name: name,
     email: email,
@@ -130,11 +177,12 @@ class BeuiSignUpForm extends StatefulWidget {
     this.validate,
     this.status,
     this.errorMessage,
-    this.title = 'Create your account',
-    this.description = 'Start building in under a minute.',
-    this.submitLabel = 'Create account',
+    this.title,
+    this.description,
+    this.submitLabel,
     this.footer,
     this.strengthMeter = true,
+    this.labels,
     super.key,
   });
 
@@ -145,11 +193,27 @@ class BeuiSignUpForm extends StatefulWidget {
   final BeuiSignUpErrors Function(BeuiSignUpValues)? validate;
   final BeuiSignUpStatus? status;
   final String? errorMessage;
-  final String title;
-  final String description;
-  final String submitLabel;
+
+  /// Heading above the fields. Null uses the `title` string; an empty string
+  /// hides it. (The source takes `null` for that, which Dart can't tell apart
+  /// from an omitted argument.)
+  final String? title;
+
+  /// Line under the heading. Null uses the `description` string; an empty
+  /// string hides it.
+  final String? description;
+
+  /// Submit button text. Null uses the `submit` string.
+  final String? submitLabel;
+
+  /// Content below the submit button, e.g. a sign-in link.
   final Widget? footer;
+
+  /// Shows the password strength meter.
   final bool strengthMeter;
+
+  /// Overrides any built-in string (see [beuiSignUpFormMessages]).
+  final Map<String, String>? labels;
 
   @override
   State<BeuiSignUpForm> createState() => _BeuiSignUpFormState();
@@ -183,6 +247,13 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
     if (oldWidget.values == null && widget.values != null) {
       _values = widget.values!;
     }
+    // Controlled back to null: the form starts again from defaultValues, with
+    // no touched fields and no leftover submit state.
+    if (oldWidget.values != null && widget.values == null) {
+      _values = widget.defaultValues;
+      _touched.clear();
+      _internalStatus = BeuiSignUpStatus.idle;
+    }
   }
 
   @override
@@ -211,6 +282,16 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
     widget.onValuesChange?.call(values);
   }
 
+  BeuiTranslator _translator() => BeuiTranslator.of(
+    context,
+    'signUpForm',
+    beuiSignUpFormMessages,
+    widget.labels,
+  );
+
+  BeuiSignUpErrors _validate(BeuiSignUpValues values, BeuiTranslator t) =>
+      widget.validate?.call(values) ?? _defaultValidation(values, t);
+
   Future<void> _submit() async {
     setState(() {
       _touched.addAll([
@@ -222,7 +303,7 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
       ]);
     });
     final values = _currentValues;
-    final errors = (widget.validate ?? _defaultValidation)(values);
+    final errors = _validate(values, _translator());
     if (errors.hasErrors || widget.onSubmit == null) return;
     if (widget.status == null) {
       setState(() => _internalStatus = BeuiSignUpStatus.loading);
@@ -242,8 +323,9 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final t = _translator();
     final values = _currentValues;
-    final errors = (widget.validate ?? _defaultValidation)(values);
+    final errors = _validate(values, t);
     final status = _currentStatus;
     final busy = status == BeuiSignUpStatus.loading;
     String? shown(String field, String? error) =>
@@ -302,6 +384,8 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
     }
 
     final strength = beuiPasswordStrength(values.password);
+    final resolvedTitle = widget.title ?? t('title');
+    final resolvedDescription = widget.description ?? t('description');
     return SingleChildScrollView(
       child: Center(
         child: ConstrainedBox(
@@ -318,31 +402,35 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  widget.title,
-                  style: Theme.of(context).textTheme.titleLarge!.copyWith(
-                    fontSize: 20,
-                    height: 28 / 20,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.5,
-                    color: colors.foreground,
+                if (resolvedTitle.isNotEmpty)
+                  Text(
+                    resolvedTitle,
+                    style: Theme.of(context).textTheme.titleLarge!.copyWith(
+                      fontSize: 20,
+                      height: 28 / 20,
+                      fontWeight: FontWeight.w500, // font-medium
+                      letterSpacing: -0.5,
+                      color: colors.foreground,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  widget.description,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontSize: 14,
-                    height: 20 / 14,
-                    color: colors.mutedForeground,
+                if (resolvedTitle.isNotEmpty && resolvedDescription.isNotEmpty)
+                  const SizedBox(height: 4),
+                if (resolvedDescription.isNotEmpty)
+                  Text(
+                    resolvedDescription,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 14,
+                      height: 20 / 14,
+                      color: colors.mutedForeground,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 20),
+                if (resolvedTitle.isNotEmpty || resolvedDescription.isNotEmpty)
+                  const SizedBox(height: 20),
                 textField(
                   keyName: 'name',
-                  label: 'Name',
+                  label: t('nameLabel'),
                   value: values.name,
-                  placeholder: 'Ada Lovelace',
+                  placeholder: t('namePlaceholder'),
                   icon: LucideIcons.user,
                   autofillHints: [AutofillHints.name],
                   error: errors.name,
@@ -353,9 +441,9 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
                 const SizedBox(height: 4),
                 textField(
                   keyName: 'email',
-                  label: 'Email',
+                  label: t('emailLabel'),
                   value: values.email,
-                  placeholder: 'you@example.com',
+                  placeholder: t('emailPlaceholder'),
                   icon: LucideIcons.mail,
                   keyboardType: TextInputType.emailAddress,
                   autofillHints: [AutofillHints.email],
@@ -367,9 +455,11 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
                 const SizedBox(height: 4),
                 textField(
                   keyName: 'password',
-                  label: 'Password',
+                  label: t('passwordLabel'),
                   value: values.password,
-                  placeholder: 'At least 8 characters',
+                  placeholder: t('passwordPlaceholder', {
+                    'count': _minimumPasswordLength,
+                  }),
                   icon: LucideIcons.lock,
                   obscure: !_revealPassword,
                   autofillHints: [AutofillHints.newPassword],
@@ -377,16 +467,16 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
                   onChanged: (value) =>
                       _setValues(values.copyWith(password: value)),
                   rightIcon: Tooltip(
-                    message: _revealPassword
-                        ? 'Hide password'
-                        : 'Show password',
+                    message: t(
+                      _revealPassword ? 'hidePassword' : 'showPassword',
+                    ),
                     excludeFromSemantics: true,
                     child: MergeSemantics(
                       child: Semantics(
                         button: true,
-                        label: _revealPassword
-                            ? 'Hide password'
-                            : 'Show password',
+                        label: t(
+                          _revealPassword ? 'hidePassword' : 'showPassword',
+                        ),
                         child: IconButton(
                           onPressed: busy
                               ? null
@@ -439,7 +529,9 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Password strength: ${_strengthLabels[strength]}',
+                                  t('strength', {
+                                    'level': t(_strengthKeys[strength]),
+                                  }),
                                   style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(
                                         fontSize: 12,
@@ -457,9 +549,9 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
                 const SizedBox(height: 4),
                 textField(
                   keyName: 'confirmPassword',
-                  label: 'Confirm password',
+                  label: t('confirmPasswordLabel'),
                   value: values.confirmPassword,
-                  placeholder: 'Re-enter your password',
+                  placeholder: t('confirmPasswordPlaceholder'),
                   icon: LucideIcons.lock,
                   obscure: !_revealPassword,
                   autofillHints: [AutofillHints.newPassword],
@@ -474,7 +566,7 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
                 ),
                 const SizedBox(height: 20),
                 BeuiCheckbox(
-                  label: 'I agree to the Terms and Privacy Policy',
+                  label: t('terms'),
                   value: values.terms,
                   enabled: !busy,
                   onChanged: (value) {
@@ -495,7 +587,7 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
                 Semantics(
                   hint: widget.errorMessage,
                   child: BeuiStatefulButton(
-                    label: widget.submitLabel,
+                    label: widget.submitLabel ?? t('submit'),
                     size: BeuiButtonSize.lg,
                     state: switch (status) {
                       BeuiSignUpStatus.idle => BeuiButtonState.idle,
@@ -503,9 +595,9 @@ class _BeuiSignUpFormState extends State<BeuiSignUpForm> {
                       BeuiSignUpStatus.success => BeuiButtonState.success,
                       BeuiSignUpStatus.error => BeuiButtonState.error,
                     },
-                    loadingText: 'Creating account',
-                    successText: 'Account created',
-                    errorText: 'Try again',
+                    loadingText: t('submitting'),
+                    successText: t('submitted'),
+                    errorText: t('retry'),
                     onPressed: _submit,
                   ),
                 ),

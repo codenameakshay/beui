@@ -27,12 +27,14 @@ class _SwitchDemoState extends State<_SwitchDemo> {
         BeuiSwitch(
           value: _notifications,
           label: 'Enable notifications',
+          sound: true,
           onChanged: (v) => setState(() => _notifications = v),
         ),
         const SizedBox(height: 12),
         BeuiSwitch(
           value: _off,
           label: 'Off',
+          sound: true,
           onChanged: (v) => setState(() => _off = v),
         ),
         const SizedBox(height: 12),
