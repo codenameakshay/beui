@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../locale/beui_locale.dart';
@@ -141,7 +141,9 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
   late final SingleMotionController _bubbleScale;
   late final SingleMotionController _bubbleFade;
   bool _bubbleShown = false;
+  bool _bubbleLeaving = false;
   _Bubble? _bubble;
+  Offset? _downAt;
 
   @override
   void initState() {
@@ -223,31 +225,41 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
   void _showBubble(_Bubble value) {
     if (!_bubbleShown) {
       _bubbleShown = true;
-      _bubbleY.value = 8;
-      _bubbleScale.value = 0.6;
+      // Reduced motion only fades it.
+      _bubbleY.value = _reduce ? 0 : 8;
+      _bubbleScale.value = _reduce ? 1 : 0.6;
       _bubbleFade.value = 0;
-      _bubbleY.motion = _bubbleSpring;
-      _bubbleScale.motion = _bubbleSpring;
-      _bubbleFade.motion = _bubbleIn;
-      _bubbleY.animateTo(0);
-      _bubbleScale.animateTo(1);
-      _bubbleFade.animateTo(1);
+      _raiseBubble();
+    } else if (_bubbleLeaving) {
+      // Caught on its way out: it comes back from where it is.
+      _raiseBubble();
     }
     _bubble = value;
   }
 
+  void _raiseBubble() {
+    _bubbleLeaving = false;
+    _bubbleY.motion = _bubbleSpring;
+    _bubbleScale.motion = _bubbleSpring;
+    _bubbleFade.motion = _bubbleIn;
+    _bubbleY.animateTo(0);
+    _bubbleScale.animateTo(1);
+    _bubbleFade.animateTo(1);
+  }
+
   void _hideBubble() {
     if (!_bubbleShown) return;
+    _bubbleLeaving = true;
     _bubbleY.motion = _bubbleOut;
     _bubbleFade.motion = _bubbleOut;
     unawaited(
       _bubbleFade.animateTo(0).then((_) {
-        if (mounted && _bubbleFade.value == 0) {
+        if (mounted && _bubbleLeaving) {
           setState(() => _bubbleShown = false);
         }
       }, onError: (_) {}),
     );
-    _bubbleY.animateTo(-6);
+    if (!_reduce) _bubbleY.animateTo(-6);
   }
 
   void _clap() {
@@ -304,6 +316,7 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
       return;
     }
     _held = false;
+    _downAt = event.position;
     _stopHold();
     _holdTimer = Timer(const Duration(milliseconds: _holdDelayMs), () {
       _held = true;
@@ -314,6 +327,14 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
         (_) => _clap(),
       );
     });
+  }
+
+  /// A finger that moves away is scrolling the page, not holding the button. A
+  /// browser cancels the pointer then; here the moves keep coming.
+  void _onPointerMove(PointerMoveEvent event) {
+    final from = _downAt;
+    if (from == null || event.kind == PointerDeviceKind.mouse) return;
+    if ((event.position - from).distance > kTouchSlop) _stopHold();
   }
 
   void _onActivate() {
@@ -333,6 +354,9 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
       widget.labels,
     );
     _reduce = MediaQuery.disableAnimationsOf(context);
+    // Every clap rebuilds, so an owner that refused it is heard here.
+    _count = widget.count ?? _count;
+    _claps = widget.claps ?? _claps;
     final colors = BeuiColors.resolve(context);
     final maxed = _claps >= widget.maxClaps;
     final formatted = t.formatNumber?.call(_count) ?? '$_count';
@@ -345,12 +369,13 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
       onExit: (_) => _stopHold(),
       child: Listener(
         onPointerDown: _onPointerDown,
+        onPointerMove: _onPointerMove,
         onPointerUp: (_) => _stopHold(),
         onPointerCancel: (_) => _stopHold(),
         child: MicroPressable(
           label: maxed
-              ? t('labelMax', {'count': _count})
-              : t('label', {'count': _count}),
+              ? t('labelMax', {'count': formatted})
+              : t('label', {'count': formatted}),
           enabled: !widget.disabled,
           borderRadius: BorderRadius.circular(999),
           pressScale: 0.95,
@@ -418,8 +443,12 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
           left: 0,
           right: 0,
           bottom: 44,
+          height: 28,
           child: IgnorePointer(
-            child: Center(
+            // As wide as its text, which can be more than the button.
+            child: OverflowBox(
+              minWidth: 0,
+              maxWidth: double.infinity,
               child: AnimatedBuilder(
                 animation: Listenable.merge([
                   _bubbleY,
@@ -443,8 +472,12 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
     final text = bubble == null
         ? ''
         : bubble.max
-        ? t('max', {'max': widget.maxClaps})
-        : t('streak', {'count': bubble.value});
+        ? t('max', {
+            'max': t.formatNumber?.call(widget.maxClaps) ?? widget.maxClaps,
+          })
+        : t('streak', {
+            'count': t.formatNumber?.call(bubble.value) ?? bubble.value,
+          });
     final kick = _kick.value;
     final chip = Stack(
       clipBehavior: Clip.none,
@@ -452,20 +485,22 @@ class _BeuiClapButtonState extends State<BeuiClapButton>
         Container(
           height: 28,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: colors.primary,
             borderRadius: BorderRadius.circular(999),
           ),
-          child: Text(
-            text,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.2,
-              color: colors.primaryForeground,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          // A width factor, not an alignment, which would stretch the chip.
+          child: Center(
+            widthFactor: 1,
+            child: DefaultTextStyle.merge(
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.325,
+                color: colors.primaryForeground,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              child: ExcludeSemantics(child: BeuiDigitSwap(value: text)),
             ),
           ),
         ),

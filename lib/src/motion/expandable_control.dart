@@ -250,29 +250,33 @@ class _BeuiExpandableChipState extends State<BeuiExpandableChip> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              button: true,
-              enabled: !widget.disabled,
-              expanded: expanded,
-              child: TextButton(
-                focusNode: _triggerFocus,
-                onPressed: widget.disabled
-                    ? null
-                    : () => _setExpanded(!expanded),
-                style: TextButton.styleFrom(
-                  foregroundColor: foreground,
-                  padding: EdgeInsets.only(left: 12, right: expanded ? 4 : 12),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: const StadiumBorder(),
-                ),
-                child: DefaultTextStyle.merge(
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+            // One node: the name comes from the label, the state from here.
+            MergeSemantics(
+              child: Semantics(
+                expanded: expanded,
+                child: TextButton(
+                  focusNode: _triggerFocus,
+                  onPressed: widget.disabled
+                      ? null
+                      : () => _setExpanded(!expanded),
+                  style: TextButton.styleFrom(
+                    foregroundColor: foreground,
+                    padding: EdgeInsets.only(
+                      left: 12,
+                      right: expanded ? 4 : 12,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: const StadiumBorder(),
                   ),
-                  child: widget.label,
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    child: widget.label,
+                  ),
                 ),
               ),
             ),
@@ -282,28 +286,28 @@ class _BeuiExpandableChipState extends State<BeuiExpandableChip> {
                 child: SizedBox(
                   width: 32,
                   height: 40,
-                  child: Semantics(
-                    button: true,
-                    enabled: !widget.disabled,
-                    label: widget.actionLabel,
-                    child: IconButton(
-                      onPressed: widget.disabled
-                          ? null
-                          : () {
-                              widget.onAction?.call();
-                              if (widget.collapseOnAction) {
-                                _setExpanded(false);
-                                _triggerFocus.requestFocus();
-                              }
-                            },
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 32,
-                        height: 40,
-                      ),
-                      icon: IconTheme.merge(
-                        data: IconThemeData(color: foreground, size: 14),
-                        child: ExcludeSemantics(child: widget.actionIcon),
+                  child: MergeSemantics(
+                    child: Semantics(
+                      label: widget.actionLabel,
+                      child: IconButton(
+                        onPressed: widget.disabled
+                            ? null
+                            : () {
+                                widget.onAction?.call();
+                                if (widget.collapseOnAction) {
+                                  _setExpanded(false);
+                                  _triggerFocus.requestFocus();
+                                }
+                              },
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 40,
+                        ),
+                        icon: IconTheme.merge(
+                          data: IconThemeData(color: foreground, size: 14),
+                          child: ExcludeSemantics(child: widget.actionIcon),
+                        ),
                       ),
                     ),
                   ),

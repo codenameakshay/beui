@@ -575,7 +575,9 @@ class _BeuiBookshelfState extends State<BeuiBookshelf>
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // A held arrow keeps browsing. Left alone, its repeats would move focus off
+    // the shelf.
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final books = widget.books;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {

@@ -10,6 +10,7 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_svg_path.dart';
 import '../text_morph.dart';
+import '../_engine.dart';
 import '_feedback_button.dart';
 
 /// English strings for [BeuiRefreshButton]. Override per instance with `labels`, or
@@ -185,7 +186,10 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
     if (status == AnimationStatus.completed &&
         _phase == _RefreshPhase.refreshing &&
         mounted) {
-      _loop.repeat();
+      // From the top: the last refresh left it part way round.
+      _loop
+        ..value = 0
+        ..repeat();
     }
   }
 
@@ -211,7 +215,11 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
       _wind.forward(from: 0);
       // The breath waits out the wind, as the source's delay does.
       _breatheTimer = Timer(const Duration(milliseconds: _windMs), () {
-        if (mounted && _phase == _RefreshPhase.refreshing) _breathe.repeat();
+        if (mounted && _phase == _RefreshPhase.refreshing) {
+          _breathe
+            ..value = 0
+            ..repeat();
+        }
       });
     }
     try {
@@ -385,6 +393,7 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
                               beuiEaseOut,
                             ),
                       color: text,
+                      reduce: reduce,
                     ),
                   ),
                 ),
@@ -401,6 +410,32 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
   }
 }
 
+/// One face of the icon slot: it springs up from 0.6 as it takes over, and
+/// shrinks back to 0.6 over 140ms as it leaves.
+class _Swap extends StatelessWidget {
+  const _Swap({required this.shown, required this.reduce, required this.child});
+
+  final bool shown;
+  final bool reduce;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FeedbackAnimatedValue(
+    value: shown ? 1 : 0,
+    duration: Duration(milliseconds: shown ? 160 : 140),
+    builder: (context, fade) => FeedbackSpring(
+      value: shown || reduce ? 1 : 0,
+      motion: shown
+          ? beuiSpringPress
+          : const CurvedMotion(Duration(milliseconds: 140), beuiEaseOut),
+      builder: (context, pop) => Opacity(
+        opacity: fade.clamp(0.0, 1.0),
+        child: Transform.scale(scale: 0.6 + 0.4 * pop, child: child),
+      ),
+    ),
+  );
+}
+
 /// The arrows, the check, and their motion, in the shared 16px icon slot.
 class _RefreshIcon extends StatelessWidget {
   const _RefreshIcon({
@@ -410,7 +445,12 @@ class _RefreshIcon extends StatelessWidget {
     required this.updated,
     required this.checkProgress,
     required this.color,
+    required this.reduce,
   });
+
+  /// Whether the swap only fades.
+
+  final bool reduce;
 
   /// Degrees the arrows are turned by, about their centre.
   final double angle;
@@ -443,8 +483,9 @@ class _RefreshIcon extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Opacity(
-          opacity: updated ? 0 : 1,
+        _Swap(
+          shown: !updated,
+          reduce: reduce,
           child: Transform.rotate(
             angle: angle * math.pi / 180,
             child: Stack(
@@ -487,8 +528,9 @@ class _RefreshIcon extends StatelessWidget {
             ),
           ),
         ),
-        Opacity(
-          opacity: updated ? 1 : 0,
+        _Swap(
+          shown: updated,
+          reduce: reduce,
           child: FeedbackStrokes(
             size: 16,
             color: color,

@@ -1116,6 +1116,9 @@ class BeuiSlideActionButton extends StatefulWidget {
 
 class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
   double _x = 0;
+
+  /// Where the thumb is drawn, which trails [_x] while it springs back.
+  double _drawnX = 0;
   double _maxDistance = 0;
   bool _dragging = false;
   bool _completed = false;
@@ -1226,7 +1229,7 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
               value: _x,
               active: !_dragging && !reduce,
               builder: (context, moving, _) {
-                final x = _dragging || reduce ? _x : moving;
+                final x = _drawnX = _dragging || reduce ? _x : moving;
                 final progress = _maxDistance == 0 ? 0.0 : x / _maxDistance;
                 return Stack(
                   clipBehavior: Clip.none,
@@ -1355,7 +1358,11 @@ class _BeuiSlideActionButtonState extends State<BeuiSlideActionButton> {
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: _completed
               ? null
-              : (_) => setState(() => _dragging = true),
+              // Caught on its way back, it is held where it is.
+              : (_) => setState(() {
+                  _dragging = true;
+                  _x = _drawnX.clamp(0.0, _maxDistance);
+                }),
           onHorizontalDragUpdate: _completed
               ? null
               : (drag) => setState(

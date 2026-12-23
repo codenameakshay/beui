@@ -388,11 +388,13 @@ class _BeuiPredictionMarketState extends State<BeuiPredictionMarket>
       setState(() {}); // surface the error state on the button
       return;
     }
+    // The order this quote is for: a controlled one can change while it fills.
+    final order = _order;
     setState(() => _status = _OrderStatus.placing);
     _fillTimer = Timer(const Duration(milliseconds: 650), () {
       if (!mounted) return;
       setState(() => _status = _OrderStatus.filled);
-      widget.onTrade?.call(_order, quote);
+      widget.onTrade?.call(order, quote);
     });
   }
 

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 // TextField is the one Material widget the field is built on; the rest of
 // the widgets come from widgets.dart.
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' show TextField;
 import 'package:flutter/widgets.dart';
 
@@ -181,6 +182,7 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
   late final List<SingleMotionController> _lashP;
   late final List<SingleMotionController> _lashO;
 
+  // Made on demand: an owner may take its controller back at any time.
   TextEditingController get _text => widget.controller ?? _ownText!;
 
   FocusNode get _focus => _focusNode;
@@ -235,11 +237,23 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
     _ownFocus = widget.focusNode == null ? FocusNode() : null;
     _focusNode = widget.focusNode ?? _ownFocus!;
     _focusNode.addListener(_onFocusChanged);
+    // The pupil follows the pointer anywhere on the page, not only over the
+    // field.
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+  }
+
+  void _onPointer(PointerEvent event) {
+    if (event is! PointerHoverEvent && event is! PointerMoveEvent) return;
+    if (event.kind == PointerDeviceKind.touch) return;
+    _lookAtPointer(event.position);
   }
 
   @override
   void didUpdateWidget(BeuiPasswordReveal oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller == null) {
+      _ownText ??= TextEditingController.fromValue(_listened.value);
+    }
     if (!identical(_listened, _text)) {
       _listened.removeListener(_onTextChanged);
       _listened = _text;
@@ -247,8 +261,9 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
     }
     if (!identical(oldWidget.focusNode, widget.focusNode)) {
       _focusNode.removeListener(_onFocusChanged);
-      _focusNode = widget.focusNode ?? _ownFocus!;
+      _focusNode = widget.focusNode ?? (_ownFocus ??= FocusNode());
       _focusNode.addListener(_onFocusChanged);
+      _focused = _focusNode.hasFocus;
     }
     final visible = widget.visible;
     if (visible != null && visible != _shown) _applyVisible(visible);
@@ -257,6 +272,7 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
   @override
   void dispose() {
     _token++;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     _listened.removeListener(_onTextChanged);
     _focusNode.removeListener(_onFocusChanged);
     for (final timer in _timers) {
@@ -278,6 +294,8 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
   void _onTextChanged() {
     if (!mounted) return;
     if (_focus.hasFocus) _glanceAtCaret();
+    // An edit ends the run for good, even if the same text is typed again.
+    if (_run?.text != _text.text) _run = null;
     setState(() {});
   }
 
@@ -343,6 +361,7 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
         style: _textStyle(BeuiColors.resolve(context)),
       ),
       textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     return painter.width <= _available;
   }
@@ -484,6 +503,7 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
         label: t('show'),
         toggled: visible,
         enabled: !disabled,
+        dim: false,
         pressScale: 0.88,
         borderRadius: BorderRadius.circular(999),
         onHoverChanged: (value) => setState(() => _hovered = value),
@@ -516,71 +536,68 @@ class _BeuiPasswordRevealState extends State<BeuiPasswordReveal>
 
     return Opacity(
       opacity: disabled ? 0.5 : 1,
-      child: MouseRegion(
-        onHover: (event) => _lookAtPointer(event.position),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            _available =
-                (constraints.hasBoundedWidth ? constraints.maxWidth : 240) -
-                _padLeft -
-                _padRight;
-            return SizedBox(
-              height: _fieldHeight,
-              width: constraints.hasBoundedWidth ? constraints.maxWidth : 240,
-              child: BeuiFocusRing(
-                focused: _focused,
-                borderRadius: BorderRadius.circular(999),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.background,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: colors.border),
-                  ),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      // A single line, centred vertically on the pill, and as
-                      // wide as the text area. Obscured fields must be one line.
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          _available =
+              (constraints.hasBoundedWidth ? constraints.maxWidth : 240) -
+              _padLeft -
+              _padRight;
+          return SizedBox(
+            height: _fieldHeight,
+            width: constraints.hasBoundedWidth ? constraints.maxWidth : 240,
+            child: BeuiFocusRing(
+              focused: _focused,
+              borderRadius: BorderRadius.circular(999),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.background,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // A single line, centred vertically on the pill, and as
+                    // wide as the text area. Obscured fields must be one line.
+                    Positioned.fill(
+                      left: _padLeft,
+                      right: _padRight,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(width: double.infinity, child: field),
+                      ),
+                    ),
+                    if (active)
                       Positioned.fill(
                         left: _padLeft,
                         right: _padRight,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: SizedBox(width: double.infinity, child: field),
-                        ),
-                      ),
-                      if (active)
-                        Positioned.fill(
-                          left: _padLeft,
-                          right: _padRight,
-                          child: IgnorePointer(
-                            child: ExcludeSemantics(
-                              child: _RunLayer(
-                                key: ValueKey(run.id),
-                                run: run,
-                                style: baseStyle,
-                                onDone: () {
-                                  if (mounted && _run?.id == run.id) {
-                                    setState(() => _run = null);
-                                  }
-                                },
-                              ),
+                        child: IgnorePointer(
+                          child: ExcludeSemantics(
+                            child: _RunLayer(
+                              key: ValueKey(run.id),
+                              run: run,
+                              style: baseStyle,
+                              onDone: () {
+                                if (mounted && _run?.id == run.id) {
+                                  setState(() => _run = null);
+                                }
+                              },
                             ),
                           ),
                         ),
-                      Positioned(
-                        right: 4,
-                        top: 4,
-                        bottom: 4,
-                        child: Center(child: eye),
                       ),
-                    ],
-                  ),
+                    Positioned(
+                      right: 4,
+                      top: 4,
+                      bottom: 4,
+                      child: Center(child: eye),
+                    ),
+                  ],
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -706,7 +723,11 @@ class _RunLayer extends StatelessWidget {
         ? math.min(_revealStep, _revealSpan / count)
         : math.min(_hideStep, _hideSpan / count);
     final lastIndex = run.reveal ? count - 1 : 0;
-    final painter = TextPainter(textDirection: TextDirection.ltr);
+    final scaler = MediaQuery.textScalerOf(context);
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    );
     final height =
         (painter
               ..text = TextSpan(text: 'M', style: style)
@@ -721,6 +742,7 @@ class _RunLayer extends StatelessWidget {
             for (var i = 0; i < count; i++)
               _RunCell(
                 glyph: glyphs[i],
+                scaler: scaler,
                 style: style,
                 height: height,
                 reveal: run.reveal,
@@ -742,6 +764,7 @@ class _RunLayer extends StatelessWidget {
 class _RunCell extends StatelessWidget {
   const _RunCell({
     required this.glyph,
+    required this.scaler,
     required this.style,
     required this.height,
     required this.reveal,
@@ -750,6 +773,7 @@ class _RunCell extends StatelessWidget {
   });
 
   final String glyph;
+  final TextScaler scaler;
   final TextStyle style;
   final double height;
   final bool reveal;
@@ -760,6 +784,7 @@ class _RunCell extends StatelessWidget {
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
+      textScaler: scaler,
     )..layout();
     return painter.width;
   }

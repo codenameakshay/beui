@@ -64,6 +64,18 @@ class _BeuiScrollRevealState extends State<BeuiScrollReveal>
   Timer? _delayTimer;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // With nothing to scroll there is nothing to wait for, and the content must
+    // not stay hidden.
+    if (Scrollable.maybeOf(context) == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _enter();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _delayTimer?.cancel();
     super.dispose();
@@ -74,19 +86,24 @@ class _BeuiScrollRevealState extends State<BeuiScrollReveal>
     final fraction = visibleFraction;
     if (fraction == null) return;
     final inView = fraction >= widget.amount;
-    if (inView && !_shown) {
-      if (widget.delay == Duration.zero) {
-        setState(() => _shown = _revealedOnce = true);
-      } else {
-        _delayTimer ??= Timer(widget.delay, () {
-          _delayTimer = null;
-          if (mounted) setState(() => _shown = _revealedOnce = true);
-        });
-      }
+    if (inView) {
+      _enter();
     } else if (!inView && _shown && !(widget.once && _revealedOnce)) {
       _delayTimer?.cancel();
       _delayTimer = null;
       setState(() => _shown = false);
+    }
+  }
+
+  void _enter() {
+    if (_shown) return;
+    if (widget.delay == Duration.zero) {
+      setState(() => _shown = _revealedOnce = true);
+    } else {
+      _delayTimer ??= Timer(widget.delay, () {
+        _delayTimer = null;
+        if (mounted) setState(() => _shown = _revealedOnce = true);
+      });
     }
   }
 
@@ -101,16 +118,17 @@ class _BeuiScrollRevealState extends State<BeuiScrollReveal>
         Widget body = child!;
         if (!reduce) {
           final sigma = (1 - t) * widget.blur / 2; // blur(Npx) ≈ σ N/2
-          if (sigma > 0.05) {
-            body = ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: TileMode.decal,
-              ),
-              child: body,
-            );
-          }
+          // Always here, only switched off: taking the filter away would start
+          // the content over.
+          body = ImageFiltered(
+            enabled: sigma > 0.05,
+            imageFilter: ImageFilter.blur(
+              sigmaX: sigma,
+              sigmaY: sigma,
+              tileMode: TileMode.decal,
+            ),
+            child: body,
+          );
           body = Transform.translate(
             offset: Offset(0, (1 - t) * widget.y),
             child: body,

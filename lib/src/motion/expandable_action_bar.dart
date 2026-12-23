@@ -2,12 +2,16 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
+import '_title_hint.dart';
 
 /// Size of a [BeuiExpandableActionBar] (source `ExpandableActionBarSize`).
 enum BeuiExpandableActionBarSize {
@@ -80,8 +84,10 @@ const _labelSpring = beuiSpringLayout;
 ///
 /// `expanded` follows the controlled + uncontrolled convention. Hover
 /// expansion runs on [MouseRegion] (never fires on touch); focus expansion
-/// covers keyboard users. Reduced motion snaps the label widths and drops the
-/// slide/blur and press scale.
+/// covers keyboard users. A finger cannot hover, so its first tap expands the
+/// bar and the next one runs the action; a tap elsewhere closes it again.
+/// Labels that outgrow the space scroll. Reduced motion snaps the label widths
+/// and drops the slide/blur and press scale.
 class BeuiExpandableActionBar extends StatefulWidget {
   /// Creates an expandable action bar.
   const BeuiExpandableActionBar({
@@ -119,7 +125,9 @@ class BeuiExpandableActionBar extends StatefulWidget {
   /// Size preset.
   final BeuiExpandableActionBarSize size;
 
-  /// Expand while a pointer hovers the rail (source `expandOnHover`).
+  /// Expand while a pointer hovers the rail (source `expandOnHover`). It also
+  /// governs the touch equivalent, the first tap that only expands. Set false to
+  /// make every tap act at once.
   final bool expandOnHover;
 
   /// Expand while focus is inside the rail (source `expandOnFocus`).
@@ -177,11 +185,22 @@ class _BeuiExpandableActionBarState extends State<BeuiExpandableActionBar> {
   late bool _internalExpanded = widget.defaultExpanded;
   String? _hoveredId;
   Timer? _collapseTimer;
+  // Set by the tap that expands the bar: it arms the next tap, and a tap
+  // elsewhere closes the bar. A hovering pointer has its own way out.
+  bool _tapExpanded = false;
   final Map<String, GlobalKey> _itemKeys = {};
   final GlobalKey _trackKey = GlobalKey();
   Rect? _highlightRect;
 
   bool get _expanded => widget.expanded ?? _internalExpanded;
+
+  @override
+  void didUpdateWidget(BeuiExpandableActionBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A collapse from outside takes the labels with it, so the next tap has to
+    // bring them back before one acts.
+    if (oldWidget.expanded == true && !_expanded) _tapExpanded = false;
+  }
 
   @override
   void dispose() {
@@ -208,8 +227,24 @@ class _BeuiExpandableActionBarState extends State<BeuiExpandableActionBar> {
       _collapseTimer = null;
       if (!mounted) return;
       _setExpanded(false);
-      setState(() => _hoveredId = null);
+      setState(() {
+        _hoveredId = null;
+        _tapExpanded = false;
+      });
     });
+  }
+
+  void _press(BeuiExpandableActionBarItem item, {required bool reveals}) {
+    if (reveals && widget.expandOnHover && !_tapExpanded) {
+      setState(() {
+        _tapExpanded = true;
+        _hoveredId = item.id;
+      });
+      _open();
+      return;
+    }
+    item.onPressed?.call();
+    widget.onAction?.call(item);
   }
 
   String? get _highlightId {
@@ -276,59 +311,76 @@ class _BeuiExpandableActionBarState extends State<BeuiExpandableActionBar> {
               _scheduleHighlightMeasure();
               return true;
             },
-            child: Stack(
-              key: _trackKey,
-              children: [
-                if (_highlightRect != null)
-                  MotionBuilder<Rect>(
-                    value: _highlightRect!,
-                    motion: motionFor(context, _itemSpring, isMovement: true),
-                    converter: const RectMotionConverter(),
-                    builder: (context, rect, _) {
-                      final r = reduce ? _highlightRect! : rect;
-                      return Positioned(
-                        left: r.left,
-                        top: r.top,
-                        width: r.width,
-                        height: r.height,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: colors.primary.withValues(alpha: 0.07),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: m.gap,
+            // Labels can outgrow the space the bar sits in: the pill stays inside
+            // it and scrolls, or the last action would be out of reach.
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(scrollbars: false),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Stack(
+                  key: _trackKey,
                   children: [
-                    for (final item in widget.items)
-                      SizeChangedLayoutNotifier(
-                        child: _BarItem(
-                          key: _itemKeys.putIfAbsent(item.id, GlobalKey.new),
-                          item: item,
-                          metrics: m,
-                          expanded: _expanded,
-                          highlighted: _highlightId == item.id,
-                          reduce: reduce,
-                          colors: colors,
-                          onHover: () {
-                            _collapseTimer?.cancel();
-                            _collapseTimer = null;
-                            setState(() => _hoveredId = item.id);
-                            _scheduleHighlightMeasure();
-                          },
-                          onAction: () {
-                            item.onPressed?.call();
-                            widget.onAction?.call(item);
-                          },
+                    if (_highlightRect != null)
+                      MotionBuilder<Rect>(
+                        value: _highlightRect!,
+                        motion: motionFor(
+                          context,
+                          _itemSpring,
+                          isMovement: true,
                         ),
+                        converter: const RectMotionConverter(),
+                        builder: (context, rect, _) {
+                          final r = reduce ? _highlightRect! : rect;
+                          return Positioned(
+                            left: r.left,
+                            top: r.top,
+                            width: r.width,
+                            height: r.height,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                // Source `bg-muted/80`. Here card and muted are one colour, so
+                                // that pill would not show on the bar.
+                                color: colors.primary.withValues(alpha: 0.07),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          );
+                        },
                       ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: m.gap,
+                      children: [
+                        for (final item in widget.items)
+                          SizeChangedLayoutNotifier(
+                            child: _BarItem(
+                              key: _itemKeys.putIfAbsent(
+                                item.id,
+                                GlobalKey.new,
+                              ),
+                              item: item,
+                              metrics: m,
+                              expanded: _expanded,
+                              highlighted: _highlightId == item.id,
+                              reduce: reduce,
+                              colors: colors,
+                              onHover: () {
+                                _collapseTimer?.cancel();
+                                _collapseTimer = null;
+                                setState(() => _hoveredId = item.id);
+                                _scheduleHighlightMeasure();
+                              },
+                              onAction: ({required reveals}) =>
+                                  _press(item, reveals: reveals),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -346,15 +398,19 @@ class _BeuiExpandableActionBarState extends State<BeuiExpandableActionBar> {
           _close();
         }
       },
-      child: MouseRegion(
-        onEnter: (_) {
-          if (widget.expandOnHover) _open();
-        },
-        onExit: (_) {
-          setState(() => _hoveredId = null);
-          if (widget.expandOnHover) _close();
-        },
-        child: track,
+      child: TapRegion(
+        consumeOutsideTaps: _tapExpanded && _expanded,
+        onTapOutside: _tapExpanded && _expanded ? (_) => _close() : null,
+        child: MouseRegion(
+          onEnter: (_) {
+            if (widget.expandOnHover) _open();
+          },
+          onExit: (_) {
+            setState(() => _hoveredId = null);
+            if (widget.expandOnHover) _close();
+          },
+          child: track,
+        ),
       ),
     );
   }
@@ -380,14 +436,19 @@ class _BarItem extends StatefulWidget {
   final bool reduce;
   final BeuiColors colors;
   final VoidCallback onHover;
-  final VoidCallback onAction;
+
+  /// `reveals` is true for a touch that began on a collapsed bar, whose labels
+  /// nobody has read yet.
+  final void Function({required bool reveals}) onAction;
 
   @override
   State<_BarItem> createState() => _BarItemState();
 }
 
-class _BarItemState extends State<_BarItem> {
+class _BarItemState extends State<_BarItem> with BeuiInputModalityAware {
   bool _pressed = false;
+  bool _hasFocus = false;
+  bool _reveals = false;
 
   @override
   Widget build(BuildContext context) {
@@ -395,7 +456,7 @@ class _BarItemState extends State<_BarItem> {
     final m = widget.metrics;
     final colors = widget.colors;
     final reduce = widget.reduce;
-    final color = widget.highlighted
+    final color = widget.highlighted || (_hasFocus && focusFromKeyboard)
         ? colors.foreground
         : colors.mutedForeground;
 
@@ -425,7 +486,8 @@ class _BarItemState extends State<_BarItem> {
             ),
           ),
         ),
-        if (item.shortcut != null)
+        // Source `hidden sm:inline-block`: no room for keys on a phone.
+        if (item.shortcut != null && MediaQuery.sizeOf(context).width >= 640)
           _Unfurl(
             expanded: widget.expanded,
             reduce: reduce,
@@ -480,24 +542,54 @@ class _BarItemState extends State<_BarItem> {
       body = Opacity(opacity: 0.4, child: body);
     }
 
-    return Semantics(
-      button: true,
+    void act() => widget.onAction(reveals: false);
+    return FocusableActionDetector(
       enabled: !item.disabled,
-      label: item.label,
-      child: MouseRegion(
-        cursor: item.disabled
-            ? SystemMouseCursors.basic
-            : SystemMouseCursors.click,
-        onEnter: (_) => widget.onHover(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: item.disabled
-              ? null
-              : (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTap: item.disabled ? null : widget.onAction,
-          child: body,
+      includeFocusSemantics: false,
+      onFocusChange: (focused) => setState(() => _hasFocus = focused),
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => act()),
+      },
+      child: Semantics(
+        container: true,
+        button: true,
+        enabled: !item.disabled,
+        focusable: !item.disabled,
+        focused: _hasFocus,
+        label: item.label,
+        onTap: item.disabled ? null : act,
+        excludeSemantics: true,
+        child: BeuiTitleHint(
+          title: item.label,
+          child: MouseRegion(
+            cursor: item.disabled
+                ? SystemMouseCursors.basic
+                : SystemMouseCursors.click,
+            onEnter: (_) => widget.onHover(),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: item.disabled
+                  ? null
+                  : (details) {
+                      // The state the tap began in, not the one it ends in.
+                      _reveals =
+                          !widget.expanded &&
+                          details.kind != PointerDeviceKind.mouse &&
+                          details.kind != PointerDeviceKind.trackpad;
+                      setState(() => _pressed = true);
+                    },
+              onTapUp: (_) => setState(() => _pressed = false),
+              onTapCancel: () => setState(() => _pressed = false),
+              onTap: item.disabled
+                  ? null
+                  : () => widget.onAction(reveals: _reveals),
+              child: body,
+            ),
+          ),
         ),
       ),
     );
@@ -551,10 +643,10 @@ class _Unfurl extends StatelessWidget {
         }
         return ClipRect(
           child: Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             widthFactor: math.max(0.0, raw),
             child: Padding(
-              padding: EdgeInsets.only(left: leadGap),
+              padding: EdgeInsetsDirectional.only(start: leadGap),
               child: body,
             ),
           ),

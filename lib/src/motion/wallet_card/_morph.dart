@@ -463,17 +463,17 @@ class _WalletRevealItemState extends State<WalletRevealItem>
         final t = _t.value;
         final dy = kItemOffsetY * (1 - t);
         final sigma = beuiBlurSigma(kItemBlurPx) * (1 - t);
-        Widget body = child!;
-        if (sigma > 0.05) {
-          body = ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: sigma,
-              sigmaY: sigma,
-              tileMode: TileMode.decal,
-            ),
-            child: body,
-          );
-        }
+        // Always here, only switched off: taking the filter away would start the
+        // row over.
+        final body = ImageFiltered(
+          enabled: sigma > 0.05,
+          imageFilter: ImageFilter.blur(
+            sigmaX: sigma,
+            sigmaY: sigma,
+            tileMode: TileMode.decal,
+          ),
+          child: child,
+        );
         return Opacity(
           opacity: t.clamp(0.0, 1.0),
           child: Transform.translate(offset: Offset(0, dy), child: body),

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
-import '../_format.dart';
 import '../_press_target.dart';
 import '../action_swap.dart';
 import '_morph.dart';
@@ -142,14 +141,10 @@ class _BeuiWalletCardState extends State<BeuiWalletCard> {
   }
 
   String _formatBalance() {
-    final v = widget.balance;
-    final whole = v.truncate().abs();
-    final cents = ((v - v.truncate()).abs() * 100).round().toString().padLeft(
-      2,
-      '0',
-    );
-    final grouped = beuiGroupThousands(whole.toString());
-    return '${widget.balancePrefix}$grouped.$cents';
+    final money = walletMoney(widget.balance);
+    // The sign sits after the prefix, as the source formats it.
+    final sign = widget.balance < 0 ? '-' : '';
+    return '${widget.balancePrefix}$sign$money';
   }
 
   @override
@@ -345,18 +340,34 @@ class _BellButton extends StatefulWidget {
 }
 
 class _BellButtonState extends State<_BellButton>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   AnimationController? _ping;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    if (widget.hasNotifications && !reduce && _ping == null) {
+    _syncPing();
+  }
+
+  @override
+  void didUpdateWidget(_BellButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncPing();
+  }
+
+  /// Pulses only while there is something unread, and motion is allowed.
+  void _syncPing() {
+    final pulse =
+        widget.hasNotifications && !MediaQuery.disableAnimationsOf(context);
+    if (pulse == (_ping != null)) return;
+    if (pulse) {
       _ping = AnimationController(
         vsync: this,
         duration: const Duration(milliseconds: 1400),
       )..repeat();
+    } else {
+      _ping!.dispose();
+      _ping = null;
     }
   }
 

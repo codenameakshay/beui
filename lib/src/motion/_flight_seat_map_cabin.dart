@@ -218,10 +218,9 @@ String _group(int value) {
 /// `initials("Maya Chen")` is "MC", as the source's `initials()`.
 String _initials(String name) {
   final parts = name.trim().split(RegExp(r'\s+'));
-  final first = parts.isNotEmpty && parts.first.isNotEmpty
-      ? parts.first[0]
-      : '';
-  final last = parts.length > 1 && parts.last.isNotEmpty ? parts.last[0] : '';
+  // Whole characters: half of an emoji cannot be drawn.
+  final first = parts.first.characters.firstOrNull ?? '';
+  final last = parts.length > 1 ? parts.last.characters.firstOrNull ?? '' : '';
   return (first + last).toUpperCase();
 }
 

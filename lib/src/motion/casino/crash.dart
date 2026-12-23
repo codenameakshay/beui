@@ -10,8 +10,10 @@ import 'package:flutter/material.dart';
 
 import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
+import '../../tokens/motion.dart';
 import '_crash_parts.dart';
 import '_game_parts.dart';
+import '_game_widgets.dart';
 import '_crash_game.dart';
 import 'crash_controller.dart';
 
@@ -29,8 +31,6 @@ const double _yMin = 2.2;
 const double _headX = 0.82;
 const double _headY = 0.72;
 
-/// A crash game: a paper plane flies the multiplier up a curve until it crashes
-/// at a random point. Cash out before it does.
 /// A crash game: a paper plane flies the multiplier up a curve until it crashes
 /// at a random point. Cash out before it does.
 class BeuiCrash extends StatelessWidget {
@@ -167,7 +167,6 @@ class _PlanePainter extends CustomPainter {
     final colors = look.colors;
     final lost = crashed && cashed == null;
     final flying = t > 0 && !crashed;
-    final skipping = _c.skipping;
     final reduce = look.reduce;
     final muted = colors.mutedForeground;
 
@@ -191,21 +190,29 @@ class _PlanePainter extends CustomPainter {
     final line = path(0, flown);
 
     // Speed field: far dots and near streaks stream past, faster as the plane
-    // climbs. Hidden under a skip and once the round is over.
-    final fieldAlpha = flying && !skipping ? 1.0 : 0.0;
-    if (fieldAlpha > 0 && !reduce) {
-      final travel =
-          30 * t +
-          9 * math.pow(math.min(t, 20), 2).toDouble() +
-          360 * math.max(0, t - 20);
+    // climbs. It fades out under a skip, where it would only flicker, and once
+    // the round is over. Reduced motion holds it still.
+    final fieldAlpha = flying
+        ? look.clock.sceneOpacity
+        : crashed
+        ? (1 - (look.clock.sinceCrash ?? 1) / 0.2).clamp(0.0, 1.0) *
+              look.clock.sceneOpacity
+        : 0.0;
+    if (fieldAlpha > 0) {
+      final travel = reduce
+          ? 0.0
+          : 30 * t +
+                9 * math.pow(math.min(t, 20), 2).toDouble() +
+                360 * math.max(0, t - 20);
       final far = travel * 0.35;
       final streak = 4 + math.min(14, (30 + 18 * math.min(t, 20)) * 0.035);
-      final dot = Paint()..color = colors.foreground.withValues(alpha: 0.15);
+      final dot = Paint()
+        ..color = colors.foreground.withValues(alpha: 0.15 * fieldAlpha);
       for (final p in _far) {
         canvas.drawCircle(Offset(_wrap(p.dx - far, _w), p.dy), 1, dot);
       }
       final lineP = Paint()
-        ..color = colors.foreground.withValues(alpha: 0.10)
+        ..color = colors.foreground.withValues(alpha: 0.10 * fieldAlpha)
         ..strokeWidth = 1.5
         ..strokeCap = StrokeCap.round;
       for (final p in _near) {
@@ -217,6 +224,11 @@ class _PlanePainter extends CustomPainter {
     // Axes and labels.
     final labelSize = 10 / scale;
     final muteStroke = Paint()..strokeWidth = 1;
+    // Grid lines fade in from the left, leaving the readout's corner clear.
+    Shader fadeIn(Color color) => LinearGradient(
+      colors: [color.withValues(alpha: 0), color],
+      stops: const [0.2, 0.6],
+    ).createShader(const Rect.fromLTWH(0, 0, _w, _h));
     final yStep = beuiCrashNiceAtLeast((yMax - 1) / 4);
     final yTicks = <double>[1];
     for (var k = (1 / yStep + 1e-9).ceil(); k * yStep <= yMax + 1e-9; k++) {
@@ -225,9 +237,11 @@ class _PlanePainter extends CustomPainter {
       }
     }
     for (final value in yTicks) {
-      muteStroke.color = value == 1
-          ? colors.border
-          : colors.foreground.withValues(alpha: 0.07);
+      muteStroke
+        ..color = colors.border
+        ..shader = value == 1
+            ? null
+            : fadeIn(colors.foreground.withValues(alpha: 0.07));
       canvas.drawLine(
         Offset(_padLeft, y(value)),
         Offset(_w - _padRight, y(value)),
@@ -249,7 +263,8 @@ class _PlanePainter extends CustomPainter {
       _label(
         canvas,
         look.text('seconds', {
-          'seconds': '${double.parse(value.toStringAsFixed(1))}',
+          // 2s, not 2.0s.
+          'seconds': value.toStringAsFixed(1).replaceFirst('.0', ''),
         }),
         Offset(x(value), _h - 8),
         labelSize,
@@ -267,7 +282,7 @@ class _PlanePainter extends CustomPainter {
       final ty = y(math.min(target, yMax));
       if (!above) {
         final dash = Paint()
-          ..color = colors.primary.withValues(alpha: 0.75)
+          ..shader = fadeIn(colors.primary.withValues(alpha: 0.75))
           ..strokeWidth = 1.5;
         _dashed(
           canvas,
@@ -284,7 +299,7 @@ class _PlanePainter extends CustomPainter {
             (above ? ' ↑' : ''),
         Offset(_w - _padRight - 4, above ? _padTop + 4 : ty - 6),
         labelSize,
-        colors.primary,
+        beuiCasinoPrimaryText(colors, look.brightness),
         TextAlign.right,
         bold: true,
       );
@@ -300,14 +315,18 @@ class _PlanePainter extends CustomPainter {
     canvas.drawPath(
       area,
       Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            lineColor.withValues(alpha: 0.22),
-            lineColor.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromLTWH(0, _padTop, _w, _h)),
+        ..shader =
+            LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                lineColor.withValues(alpha: 0.22),
+                lineColor.withValues(alpha: 0),
+              ],
+            ).createShader(
+              // The fill's own box, as the source's gradient measures it.
+              Rect.fromLTRB(x(0), y(beuiCrashGrowthAt(flown)) - 0.01, _w, base),
+            ),
     );
     canvas.drawPath(
       line,
@@ -336,15 +355,33 @@ class _PlanePainter extends CustomPainter {
       if (!reduce && look.clock.sinceCashOut != null) {
         _parachute(canvas, Offset(mx, my), look.clock.sinceCashOut!);
       }
-      canvas.drawCircle(Offset(mx, my), 4.5, Paint()..color = colors.card);
-      canvas.drawCircle(
-        Offset(mx, my),
-        4.5,
-        Paint()
-          ..color = colors.primary
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5,
+      // The badge in the readout names the value; the curve marks where.
+      final pop = beuiCrashSpringAt(
+        casinoSwapSpring,
+        0,
+        1,
+        look.clock.sinceCashOut,
       );
+      final shown = pop.clamp(0.0, 1.0);
+      final size = reduce ? 1.0 : 0.25 + 0.75 * pop;
+      canvas
+        ..save()
+        ..translate(mx, my)
+        ..scale(size)
+        ..drawCircle(
+          Offset.zero,
+          4.5,
+          Paint()..color = colors.card.withValues(alpha: shown),
+        )
+        ..drawCircle(
+          Offset.zero,
+          4.5,
+          Paint()
+            ..color = colors.primary.withValues(alpha: shown)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5,
+        )
+        ..restore();
     }
 
     // The head: the plane, its crash burst and the end mark.
@@ -395,30 +432,32 @@ class _PlanePainter extends CustomPainter {
     canvas.restore();
 
     if (crashed) {
-      final endAt = since == null
+      // Where the flight ended, left behind once the plane has fallen.
+      final end = since == null
           ? 1.0
-          : ((since - 0.35) / 0.3).clamp(0.0, 1.0);
-      final endX = x(crashT);
-      final endY = y(crashAt);
-      if (endAt > 0) {
-        final c = Paint()..color = headColor.withValues(alpha: 0.15 * endAt);
-        canvas.drawCircle(Offset(endX, endY), 7 * (0.25 + 0.75 * endAt), c);
-        final cross = Paint()
-          ..color = headColor.withValues(alpha: endAt)
-          ..strokeWidth = 2
-          ..strokeCap = StrokeCap.round;
-        canvas
-          ..drawLine(
-            Offset(endX - 3, endY - 3),
-            Offset(endX + 3, endY + 3),
-            cross,
-          )
-          ..drawLine(
-            Offset(endX + 3, endY - 3),
-            Offset(endX - 3, endY + 3),
-            cross,
-          );
-      }
+          : beuiCrashSpringAt(
+              casinoSwapSpring,
+              0,
+              1,
+              since - (reduce ? 0 : 0.35),
+            );
+      final alpha = end.clamp(0.0, 1.0);
+      final cross = Paint()
+        ..color = headColor.withValues(alpha: alpha)
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round;
+      canvas
+        ..save()
+        ..translate(x(crashT), y(crashAt))
+        ..scale(reduce ? 1 : 0.25 + 0.75 * end)
+        ..drawCircle(
+          Offset.zero,
+          7,
+          Paint()..color = headColor.withValues(alpha: 0.15 * alpha),
+        )
+        ..drawLine(const Offset(-3, -3), const Offset(3, 3), cross)
+        ..drawLine(const Offset(3, -3), const Offset(-3, 3), cross)
+        ..restore();
     }
     canvas.restore();
   }
@@ -492,7 +531,7 @@ class _PlanePainter extends CustomPainter {
 
   void _burst(Canvas canvas, Color color, double since) {
     final p = (since / 0.45).clamp(0.0, 1.0);
-    final ease = _easeOut(p);
+    final ease = beuiEaseOut.transform(p);
     final ring = Paint()
       ..color = color.withValues(alpha: 0.7 * (1 - ease))
       ..style = PaintingStyle.stroke
@@ -516,33 +555,21 @@ class _PlanePainter extends CustomPainter {
   }
 
   void _parachute(Canvas canvas, Offset at, double since) {
-    // Opens at the cash point and drifts down, swaying, before it fades.
+    // Opens at the cash point and drifts down over 2.2s, swinging like a
+    // pendulum from the canopy, before it fades.
     final p = (since / 2.2).clamp(0.0, 1.0);
     if (p >= 1) return;
-    final fade = p < 0.08
-        ? p / 0.08
-        : p < 0.7
-        ? 1.0
-        : (1 - p) / 0.3;
-    final drop = 2 + 38 * _easeOut(p);
-    final sway = (-12 + 21 * math.sin(p * math.pi * 2)) * (1 - p);
-    final paint = Paint()..color = _primaryTint(look, fade.clamp(0.0, 1.0));
+    final color = look.colors.primary.withValues(
+      alpha: beuiCrashChuteOpacity(p),
+    );
     canvas
       ..save()
-      ..translate(at.dx, at.dy + drop)
-      ..rotate(sway * math.pi / 180);
-    final canopy = Path()
-      ..moveTo(-9, 0)
-      ..quadraticBezierTo(-9, -11, 0, -11)
-      ..quadraticBezierTo(9, -11, 9, 0)
-      ..quadraticBezierTo(6, -3, 3, 0)
-      ..quadraticBezierTo(0, -3, -3, 0)
-      ..quadraticBezierTo(-6, -3, -9, 0)
-      ..close();
-    canvas
-      ..drawPath(canopy, paint)
-      ..drawCircle(const Offset(0, 11.5), 2, paint)
-      ..restore();
+      ..translate(at.dx, at.dy + 2 + 38 * beuiEaseOut.transform(p) - 11)
+      ..rotate(beuiCrashKeyframes(const [-12, 9, -6, 4, 0], p) * math.pi / 180)
+      ..translate(0, 11)
+      ..scale(beuiCrashSpringAt(casinoSwapSpring, 0.6, 1, since));
+    beuiCrashParachute(canvas, color);
+    canvas.restore();
   }
 
   void _plane(Canvas canvas, Paint body, Color card) {
@@ -576,20 +603,15 @@ class _PlanePainter extends CustomPainter {
 }
 
 /// The fall after a crash: tumble and drop out of the sky, accelerating.
-double _fallEase(double since) => _easeIn((since / 0.6).clamp(0.0, 1.0));
+double _fallEase(double since) =>
+    beuiEaseIn.transform((since / 0.6).clamp(0.0, 1.0));
 
 double _fallOpacity(double since) {
   final p = (since / 0.6).clamp(0.0, 1.0);
   return p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4;
 }
 
-double _easeIn(double t) => t * t;
-double _easeOut(double t) => 1 - (1 - t) * (1 - t) * (1 - t);
-
 double _wrap(double value, double span) => ((value % span) + span) % span;
-
-Color _primaryTint(BeuiCrashStageLook look, double alpha) =>
-    look.colors.primary.withValues(alpha: alpha);
 
 /// Points scattered over the plot by fixed strides.
 const double _plotH = _h - _padTop - _padBottom;
@@ -619,28 +641,66 @@ final List<({double dx, double dy, double spin})> _shreds = [
 
 /// The round's flight in miniature: the curve replays to your cash out, runs on
 /// dashed to the crash and ends in a cross. A missed target is a dashed line.
-class _MiniFlight extends StatelessWidget {
+class _MiniFlight extends StatefulWidget {
   const _MiniFlight({required this.miniature});
 
   final BeuiCrashMiniature miniature;
 
   @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      size: const Size(88, 48),
-      painter: _MiniPainter(miniature, BeuiColors.resolve(context)),
-    );
+  State<_MiniFlight> createState() => _MiniFlightState();
+}
+
+class _MiniFlightState extends State<_MiniFlight>
+    with SingleTickerProviderStateMixin {
+  // Its last part, the cross, starts at 0.85s on a 0.3s spring.
+  static const double _total = 1.4;
+  late final AnimationController _replay;
+
+  @override
+  void initState() {
+    super.initState();
+    _replay = AnimationController(
+      vsync: this,
+      upperBound: _total,
+      duration: Duration(milliseconds: (_total * 1000).round()),
+    )..forward();
   }
+
+  @override
+  void dispose() {
+    _replay.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(88, 48),
+    painter: _MiniPainter(
+      widget.miniature,
+      BeuiColors.resolve(context),
+      _replay,
+    ),
+  );
 }
 
 class _MiniPainter extends CustomPainter {
-  _MiniPainter(this.miniature, this.colors);
+  _MiniPainter(this.miniature, this.colors, this.seconds)
+    : super(repaint: seconds);
 
   final BeuiCrashMiniature miniature;
   final BeuiColors colors;
 
+  /// Seconds since the ticket opened.
+  final Animation<double> seconds;
+
   @override
   void paint(Canvas canvas, Size size) {
+    final now = seconds.value;
+    final reduce = miniature.reduce;
+    // Draws along the curve from 0.3s, over 0.6s.
+    final drawn = reduce
+        ? 1.0
+        : beuiEaseOut.transform(((now - 0.3) / 0.6).clamp(0.0, 1.0));
     final top = math.max(
       miniature.crash,
       math.max(miniature.target ?? 1, 1.01),
@@ -662,68 +722,102 @@ class _MiniPainter extends CustomPainter {
       return p;
     }
 
+    void replay(Path path, Color color) {
+      for (final metric in path.computeMetrics()) {
+        canvas.drawPath(
+          metric.extractPath(0, metric.length * drawn),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = 2
+            ..color = color,
+        );
+      }
+    }
+
     final crashT = beuiCrashTimeAt(miniature.crash);
-    final cashT = miniature.cashed == null
-        ? null
-        : beuiCrashTimeAt(miniature.cashed!);
+    final cashed = miniature.cashed;
     canvas.drawLine(
       Offset(4, size.height - 4),
       Offset(size.width - 4, size.height - 4),
       Paint()..color = colors.border,
     );
+    final muted = colors.mutedForeground;
     if (miniature.target != null) {
       final ty = y(miniature.target!);
-      final p = Paint()
-        ..color = colors.mutedForeground.withValues(alpha: 0.6)
-        ..strokeWidth = 1;
-      for (var dx = 4.0; dx < size.width - 4; dx += 5) {
-        canvas.drawLine(
-          Offset(dx, ty),
-          Offset(math.min(dx + 2, size.width - 4), ty),
-          p,
+      _dash(
+        canvas,
+        Path()
+          ..moveTo(4, ty)
+          ..lineTo(size.width - 4, ty),
+        Paint()
+          ..color = muted.withValues(alpha: 0.6)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+    if (cashed == null) {
+      replay(path(0, crashT), const Color(0xFFF43F5E));
+    } else {
+      final cashT = beuiCrashTimeAt(cashed);
+      replay(path(0, cashT), colors.primary);
+      // The rest of the flight fades in, dashed, once the climb is drawn.
+      final rest = beuiEaseOut.transform(
+        ((now - (reduce ? 0 : 0.8)) / 0.25).clamp(0.0, 1.0),
+      );
+      _dash(
+        canvas,
+        path(cashT, crashT),
+        Paint()
+          ..color = muted.withValues(alpha: 0.6 * rest)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 1.5,
+      );
+      final at = Offset(x(cashT), y(cashed));
+      canvas
+        ..drawCircle(at, 3, Paint()..color = colors.card)
+        ..drawCircle(
+          at,
+          3,
+          Paint()
+            ..color = colors.primary
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+    }
+    final pop = beuiCrashSpringAt(
+      casinoSwapSpring,
+      0,
+      1,
+      now - (reduce ? 0 : 0.85),
+    );
+    final cross = Paint()
+      ..color = const Color(0xFFF43F5E).withValues(alpha: pop.clamp(0.0, 1.0))
+      ..strokeWidth = 1.75
+      ..strokeCap = StrokeCap.round;
+    canvas
+      ..save()
+      ..translate(x(crashT), y(miniature.crash))
+      ..scale(reduce ? 1 : 0.25 + 0.75 * pop)
+      ..drawLine(const Offset(-2.5, -2.5), const Offset(2.5, 2.5), cross)
+      ..drawLine(const Offset(2.5, -2.5), const Offset(-2.5, 2.5), cross)
+      ..restore();
+  }
+
+  /// 2 on, 3 off, as the source's dasharray.
+  static void _dash(Canvas canvas, Path path, Paint paint) {
+    for (final metric in path.computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += 5) {
+        canvas.drawPath(
+          metric.extractPath(at, math.min(at + 2, metric.length)),
+          paint,
         );
       }
     }
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    if (cashT == null) {
-      canvas.drawPath(
-        path(0, crashT),
-        stroke
-          ..color = const Color(0xFFF43F5E)
-          ..strokeWidth = 2,
-      );
-    } else {
-      canvas.drawPath(
-        path(0, cashT),
-        stroke
-          ..color = colors.primary
-          ..strokeWidth = 2,
-      );
-      canvas.drawPath(
-        path(cashT, crashT),
-        stroke
-          ..color = colors.mutedForeground.withValues(alpha: 0.6)
-          ..strokeWidth = 1.5,
-      );
-      canvas.drawCircle(
-        Offset(x(cashT), y(miniature.cashed!)),
-        3,
-        Paint()..color = colors.card,
-      );
-    }
-    final cross = Paint()
-      ..color = const Color(0xFFF43F5E)
-      ..strokeWidth = 1.75
-      ..strokeCap = StrokeCap.round;
-    final cx = x(crashT);
-    final cy = y(miniature.crash);
-    canvas
-      ..drawLine(Offset(cx - 2.5, cy - 2.5), Offset(cx + 2.5, cy + 2.5), cross)
-      ..drawLine(Offset(cx + 2.5, cy - 2.5), Offset(cx - 2.5, cy + 2.5), cross);
   }
 
   @override
-  bool shouldRepaint(covariant _MiniPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _MiniPainter oldDelegate) =>
+      oldDelegate.miniature != miniature || oldDelegate.colors != colors;
 }

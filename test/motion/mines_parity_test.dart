@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' show Random;
 
 import 'package:beui/beui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -363,5 +364,120 @@ void main() {
     expect(find.byType(BeuiMines), findsNothing);
     expect(tester.takeException(), isNull);
     semantics.dispose();
+  });
+
+  Future<void> tapMain(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label));
+    await _step(tester, 300);
+  }
+
+  Finder tile(int index) => find.byKey(ValueKey('mines-tile-$index'));
+
+  testWidgets('a held arrow walks the board and stops at its edge', (
+    tester,
+  ) async {
+    await _pumpMines(tester, const BeuiMines());
+    await tapMain(tester, 'Start');
+    Focus.of(tester.element(tile(0))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    for (var i = 0; i < 8; i++) {
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'Mines tile 21');
+  });
+
+  testWidgets('arrows follow the mirrored board in right-to-left', (
+    tester,
+  ) async {
+    await _pumpMines(
+      tester,
+      const Directionality(
+        textDirection: TextDirection.rtl,
+        child: BeuiMines(),
+      ),
+    );
+    Focus.of(tester.element(tile(1))).requestFocus();
+    await tester.pump();
+    final from = tester.getCenter(tile(1)).dx;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'Mines tile 1');
+    expect(tester.getCenter(tile(0)).dx, greaterThan(from));
+  });
+
+  testWidgets('cash out is dimmed until there is a gem to cash', (
+    tester,
+  ) async {
+    await _pumpMines(tester, BeuiMines(random: Random(7)));
+    double dim(String label) => tester
+        .widgetList<Opacity>(
+          find.ancestor(of: find.text(label), matching: find.byType(Opacity)),
+        )
+        .last
+        .opacity;
+    expect(dim('Start'), 1);
+    await tapMain(tester, 'Start');
+    expect(dim('Cash out 1.00×'), 0.5);
+    await tester.tap(tile(_gemTile(_minesFor(7))));
+    await _step(tester, 300);
+    expect(dim('Cash out 1.14×'), 1);
+  });
+
+  testWidgets('a picked tile the pointer has left is not lifted next round', (
+    tester,
+  ) async {
+    await _pumpMines(tester, BeuiMines(random: Random(7), showResult: false));
+    await tapMain(tester, 'Start');
+    final gem = tile(_gemTile(_minesFor(7)));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(gem));
+    await _step(tester, 200);
+    await tester.tap(gem);
+    await _step(tester, 200);
+    await mouse.moveTo(Offset.zero);
+    await _step(tester, 200);
+    await tapMain(tester, 'Cash out 1.14×');
+    await _step(tester, 900);
+    await tapMain(tester, 'Play again');
+    await _step(tester, 600);
+    double lift(Finder tile) => tester
+        .widgetList<Transform>(
+          find.descendant(of: tile, matching: find.byType(Transform)),
+        )
+        .first
+        .transform
+        .getTranslation()
+        .y;
+    expect(lift(gem), 0);
+  });
+
+  testWidgets('changing the mines from outside keeps a finished round', (
+    tester,
+  ) async {
+    // A game that gets harder: the owner adds a mine after every cash out.
+    var mines = 3;
+    await _pumpMines(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) => BeuiMines(
+          mines: mines,
+          random: Random(7),
+          onCashOut: (_, _) => setState(() => mines++),
+        ),
+      ),
+    );
+    await tapMain(tester, 'Start');
+    await tester.tap(tile(_gemTile(_minesFor(7))));
+    await _step(tester, 300);
+    await tapMain(tester, 'Cash out 1.14×');
+    await _step(tester, 1500);
+    expect(find.text('Play again'), findsOneWidget);
+    expect(find.text('Odds beaten'), findsOneWidget);
+    expect(find.text('1 of 22'), findsOneWidget);
   });
 }

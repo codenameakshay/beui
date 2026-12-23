@@ -111,6 +111,7 @@ void main() {
       expect(find.byType(TextField), findsNothing);
 
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500)); // morph + focus
 
       expect(find.byType(TextField), findsOneWidget);
@@ -127,6 +128,7 @@ void main() {
       );
 
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.enterText(find.byType(TextField), 'Love it');
       await tester.pump();
@@ -148,6 +150,7 @@ void main() {
         );
 
         await tester.tap(_trigger());
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(
           tester
@@ -185,15 +188,18 @@ void main() {
       await tester.pumpWidget(_app(onSubmit: (_) {}));
 
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.enterText(find.byType(TextField), 'half-written report');
       await tester.pump();
 
       await tester.tapAt(const Offset(10, 10));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(TextField), findsNothing);
 
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -214,6 +220,7 @@ void main() {
       expect(find.text('Thanks!'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 2000));
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('half-written report'), findsNothing);
     });
@@ -221,15 +228,18 @@ void main() {
     testWidgets('Escape closes and discards the draft', (tester) async {
       await tester.pumpWidget(_app(onSubmit: (_) {}));
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.enterText(find.byType(TextField), 'keep me');
       await tester.pump();
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(TextField), findsNothing);
 
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -250,6 +260,7 @@ void main() {
         _app(onSubmit: (_) {}, accessibleNavigation: true),
       );
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.enterText(find.byType(TextField), 'Nice');
       await tester.pump();
@@ -267,6 +278,7 @@ void main() {
     testWidgets('sentiment is off by default', (tester) async {
       await tester.pumpWidget(_app(onSubmit: (_) {}));
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       // Off by default, for fidelity with the source, which has no rating.
       expect(find.text('Good'), findsNothing);
@@ -281,6 +293,7 @@ void main() {
         _app(onSubmit: (d) => received = d, showSentiment: true),
       );
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Good'), findsOneWidget);
 
@@ -317,6 +330,7 @@ void main() {
       );
 
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.bySemanticsLabel('Close'), findsOneWidget);
       expect(
@@ -349,6 +363,7 @@ void main() {
       );
 
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.enterText(find.byType(TextField), 'Broken');
       await tester.pump();
@@ -398,6 +413,7 @@ void main() {
         );
 
         await tester.tap(_trigger());
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         await tester.enterText(find.byType(TextField), 'Broken');
         await tester.pump();
@@ -423,6 +439,7 @@ void main() {
       await tester.pumpWidget(_app(onSubmit: (_) {}));
 
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.enterText(find.byType(TextField), 'Done');
       await tester.pump();
@@ -447,6 +464,7 @@ void main() {
       // ~240ms and is reliably observable mid-transition.
       await tester.pumpWidget(_app(onSubmit: (_) {}));
       await tester.tap(_trigger());
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500)); // form shown
       await tester.enterText(find.byType(TextField), 'Nice');
       await tester.pump();

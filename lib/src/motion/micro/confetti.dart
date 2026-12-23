@@ -216,6 +216,12 @@ class _BeuiConfettiState extends State<BeuiConfetti>
         : box.globalToLocal(origin);
     final palette =
         colors ?? [BeuiColors.resolve(context).primary, ..._accents];
+    // An idle ticker starts again from zero, so its clock must too, before the
+    // pieces are stamped with it. The last run's time would hold them back.
+    if (!_ticker.isActive) {
+      _frame.now = 0;
+      _last = 0;
+    }
     final now = _frame.now;
     for (var index = 0; index < count; index++) {
       final direction =
@@ -247,13 +253,7 @@ class _BeuiConfettiState extends State<BeuiConfetti>
     }
     final settled = Completer<void>();
     _settled.add(settled);
-    if (!_ticker.isActive) {
-      // A new run starts its clock at zero; pieces still in the air are
-      // only ever left over from a run that has already finished.
-      _frame.now = 0;
-      _last = 0;
-      _ticker.start();
-    }
+    if (!_ticker.isActive) _ticker.start();
     if (!_portal.isShowing) _portal.show();
     return settled.future;
   }

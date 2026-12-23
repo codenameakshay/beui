@@ -279,7 +279,11 @@ class _BeuiUpvoteButtonState extends State<BeuiUpvoteButton> {
                   motion: _floatMotion,
                   // Opacity keyframes 0, 1, 0 over the float; the rise eases out.
                   builder: (context, progress) => Opacity(
-                    opacity: 1 - (2 * progress - 1).abs(),
+                    opacity: microKeyframe(
+                      progress,
+                      const [0, 1, 0],
+                      curves: const [beuiEaseOut],
+                    ),
                     child: Transform.translate(
                       offset: Offset(
                         0,

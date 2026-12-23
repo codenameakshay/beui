@@ -330,6 +330,9 @@ class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
     super.didUpdateWidget(oldWidget);
     if (widget.disabled && _gesture != null) _endGesture(null);
     if (_controlled && widget.value != oldWidget.value) {
+      // The hint would sweep back to where it started and leave the divider
+      // there.
+      _stopHint();
       _applyTarget(_current, smooth: _glideNext);
       _glideNext = false;
     }

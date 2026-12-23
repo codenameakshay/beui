@@ -5,6 +5,13 @@ import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_format.dart';
 
+/// [value] without its sign, grouped and to two decimals: 1,234.50. Rounded as
+/// one number: rounding the cents alone turns 9.999 into 9.100.
+String walletMoney(double value) {
+  final parts = value.abs().toStringAsFixed(2).split('.');
+  return '${beuiGroupThousands(parts[0])}.${parts[1]}';
+}
+
 /// A transient change indicator for the balance: a tinted pill with a trend
 /// arrow that pops in whenever the balance moves and persists until it moves
 /// again — the Flutter port of the source's `BalanceDelta`.
@@ -43,7 +50,8 @@ class _Delta {
 
 class _WalletBalanceDeltaState extends State<WalletBalanceDelta> {
   late double _prev = widget.balance;
-  late _Delta? _delta = widget.initialChange != null
+  // No change is nothing to show, as in the source.
+  late _Delta? _delta = (widget.initialChange ?? 0) != 0
       ? _Delta(0, widget.initialChange!)
       : null;
   int _seq = 0;
@@ -55,13 +63,6 @@ class _WalletBalanceDeltaState extends State<WalletBalanceDelta> {
     _prev = widget.balance;
     if (diff == 0) return;
     setState(() => _delta = _Delta(++_seq, diff));
-  }
-
-  String _formatMoney(double v) {
-    final whole = v.truncate();
-    final cents = ((v - whole).abs() * 100).round().toString().padLeft(2, '0');
-    final grouped = beuiGroupThousands(whole.abs().toString());
-    return '$grouped.$cents';
   }
 
   @override
@@ -124,7 +125,7 @@ class _WalletBalanceDeltaState extends State<WalletBalanceDelta> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '${up ? '+' : '-'}${widget.prefix}${_formatMoney(delta.amount)}',
+                        '${up ? '+' : '-'}${widget.prefix}${walletMoney(delta.amount)}',
                         style: TextStyle(
                           fontSize: 12, // text-xs
                           height: 16 / 12, // …/16

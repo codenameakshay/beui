@@ -624,7 +624,14 @@ class _BeuiPreviewRailState extends State<BeuiPreviewRail> {
             beuiPreviewRailMessages,
             widget.labels,
           )('label'),
-      child: MouseRegion(onExit: (_) => _setHovered(null), child: rail),
+      // A finger never leaves the rail, so the next touch outside it puts the
+      // preview away. That touch still reaches what it landed on.
+      child: TapRegion(
+        onTapOutside: _touchPreviewId == null
+            ? null
+            : (_) => setState(() => _touchPreviewId = null),
+        child: MouseRegion(onExit: (_) => _setHovered(null), child: rail),
+      ),
     );
 
     // ---- preview card -----------------------------------------------------
@@ -1020,21 +1027,20 @@ class _PreviewCard extends StatelessWidget {
                 final t = animation.value;
                 final blur = beuiBlurSigma(6) * (1 - t);
                 // Enter: y 4 → 0 (source `y: 4 → 0`, blur(6px) → 0 mapped to σ3).
-                Widget out = Transform.translate(
-                  offset: Offset(0, 4 * (1 - t)),
-                  child: inner,
+                // The filter is always here, only switched off: taking it away
+                // would start the preview over.
+                return ImageFiltered(
+                  enabled: blur > 0.05,
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: blur,
+                    sigmaY: blur,
+                    tileMode: TileMode.decal,
+                  ),
+                  child: Transform.translate(
+                    offset: Offset(0, 4 * (1 - t)),
+                    child: inner,
+                  ),
                 );
-                if (blur > 0.05) {
-                  out = ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: blur,
-                      sigmaY: blur,
-                      tileMode: TileMode.decal,
-                    ),
-                    child: out,
-                  );
-                }
-                return out;
               },
               child: child,
             ),

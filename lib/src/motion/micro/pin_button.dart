@@ -476,7 +476,6 @@ class _BeuiPinButtonState extends State<BeuiPinButton>
         padding: showLabel
             ? const EdgeInsets.only(left: 10, right: 8)
             : EdgeInsets.zero,
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: pinned
               ? colors.primary.withValues(alpha: 0.1)
@@ -495,7 +494,9 @@ class _BeuiPinButtonState extends State<BeuiPinButton>
             color: ink,
           ),
           child: Row(
+            // No alignment on the pill, which would stretch it to its parent.
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               icon,
               if (showLabel)

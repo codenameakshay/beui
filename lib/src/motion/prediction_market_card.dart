@@ -4,10 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
-import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_input_modality.dart';
+import '_svg_path.dart';
+import 'micro/_micro_button.dart';
 import 'action_swap.dart';
 import 'tooltip.dart';
 
@@ -121,8 +122,8 @@ class BeuiPredictionMarketCard extends StatefulWidget {
 
   /// Called when an outcome CTA is selected.
   ///
-  /// Matches the source card. Every row selects `yes` for its outcome,
-  /// including rows whose alternate visual treatment displays "No" on hover.
+  /// The side is the button's own label: yes on the 1st, 3rd, ... outcome and no
+  /// on the others.
   final ValueChanged<BeuiPredictionMarketCardSelection>? onOutcomeClick;
 
   /// Controlled bookmark state. When null, state is managed internally.
@@ -683,6 +684,12 @@ class _RingPainter extends CustomPainter {
       color != oldDelegate.color || spread != oldDelegate.spread;
 }
 
+/// Lucide `bookmark`, exact.
+final Path _bookmark = beuiSvgPath(
+  'M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0'
+  'l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z',
+);
+
 class _BookmarkButton extends StatefulWidget {
   const _BookmarkButton({
     required this.title,
@@ -747,11 +754,29 @@ class _BookmarkButtonState extends State<_BookmarkButton> {
           shape: BoxShape.circle,
           color: _hovered ? widget.colors.muted : Colors.transparent,
         ),
-        child: Icon(
-          LucideIcons.bookmark,
-          size: 17,
-          color: widget.colors.foreground,
-          fill: widget.saved ? 1 : 0,
+        // Drawn from its path: the icon font has no fill axis, so an
+        // `Icon(fill: 1)` looks no different. Saving gives it a small swell.
+        child: MicroTween(
+          target: widget.saved ? 1 : 0,
+          motion: const CurvedMotion(
+            Duration(milliseconds: 220),
+            Curves.linear,
+          ),
+          reduce: reduce,
+          builder: (context, p) => Transform.scale(
+            scale: widget.saved
+                ? microKeyframe(
+                    p,
+                    const [1, 1.2, 1],
+                    curves: const [beuiEaseOut],
+                  )
+                : 1,
+            child: MicroGlyph(
+              paths: [_bookmark],
+              fillColor: widget.saved ? widget.colors.foreground : null,
+              strokeColor: widget.colors.foreground,
+            ),
+          ),
         ),
       ),
     );

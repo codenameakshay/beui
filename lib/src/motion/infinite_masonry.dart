@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 
 import '../locale/beui_locale.dart';
@@ -310,18 +311,27 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
       _scrollOffset = position.pixels;
       _viewportHeight = position.viewportDimension;
       _updateVisibleRange();
-      if ((oldFirst != _firstVisibleIndex || oldLast != _lastVisibleIndex) &&
-          mounted &&
-          !_controllerRebuildScheduled) {
-        _controllerRebuildScheduled = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _controllerRebuildScheduled = false;
-          if (mounted) setState(() {});
-        });
+      if (oldFirst != _firstVisibleIndex || oldLast != _lastVisibleIndex) {
+        _rebuildAfterFrame();
       }
       _maybeLoadMore(position);
     }
   }
+
+  void _rebuildAfterFrame() {
+    if (!mounted || _controllerRebuildScheduled) return;
+    _controllerRebuildScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _controllerRebuildScheduled = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  /// A scroll position can move while the page is being laid out, when its
+  /// content changes height. Nothing may rebuild until that is over.
+  bool get _inLayout =>
+      SchedulerBinding.instance.schedulerPhase ==
+      SchedulerPhase.persistentCallbacks;
 
   double _estimate(T item, int index) =>
       widget.estimateSize?.call(item, index) ?? 240;
@@ -342,7 +352,7 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
       final oldLast = _lastVisibleIndex;
       _updateVisibleRange();
       if (oldFirst != _firstVisibleIndex || oldLast != _lastVisibleIndex) {
-        setState(() {});
+        _inLayout ? _rebuildAfterFrame() : setState(() {});
       }
     }
     _maybeLoadMore(notification.metrics);
@@ -366,7 +376,25 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
 
   void _fireLoadMore() {
     _loadPending = true;
-    final result = widget.onLoadMore();
+    // The owner answers with a setState.
+    if (_inLayout) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _callLoadMore();
+      });
+      return;
+    }
+    _callLoadMore();
+  }
+
+  void _callLoadMore() {
+    final FutureOr<void> result;
+    try {
+      result = widget.onLoadMore();
+    } catch (_) {
+      // It threw before it began: the next scroll may ask again.
+      _loadPending = false;
+      rethrow;
+    }
     Future<void>.value(result).whenComplete(() {
       if (mounted) _loadPending = false;
     });

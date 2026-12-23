@@ -107,7 +107,8 @@ class _BeuiDynamicIslandState extends State<BeuiDynamicIsland> {
     // The sizer holds only the incoming slot in layout (exiting slots are
     // lifted out of flow, the popLayout contract), so it reports the natural
     // size the shell should spring toward.
-    final sizer = KeyedSubtree(
+    // Content that grows on its own, with no rebuild here, reports it too.
+    final sizer = SizeChangedLayoutNotifier(
       key: _sizerKey,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 900), // > spring settle
@@ -120,9 +121,11 @@ class _BeuiDynamicIslandState extends State<BeuiDynamicIsland> {
           clipBehavior: Clip.none,
           alignment: Alignment.topCenter,
           children: [
-            // Exiting slots leave layout immediately (source popLayout).
-            for (final p in previous) Positioned(top: 0, child: p),
-            ?current,
+            // Exiting slots leave layout immediately (source popLayout). The one
+            // in layout has the same wrapper, so a slot keeps its state when it
+            // starts to leave.
+            for (final p in previous) Positioned(key: p.key, top: 0, child: p),
+            if (current != null) Positioned(key: current.key, child: current),
           ],
         ),
         child: active != null
@@ -173,50 +176,56 @@ class _BeuiDynamicIslandState extends State<BeuiDynamicIsland> {
     return Semantics(
       container: true,
       liveRegion: true, // role="status" aria-live="polite"
-      child: MotionBuilder<Size>(
-        value: _contentSize ?? _pillSize,
-        from: _pillSize,
-        converter: const SizeMotionConverter(),
-        motion: motionFor(context, _shellSpring, isMovement: true),
-        builder: (context, size, child) {
-          // NoMotion freezes rather than snaps — place directly at target.
-          final s = reduce ? (_contentSize ?? _pillSize) : size;
-          return Container(
-            width: s.width,
-            height: s.height,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: colors.foreground,
-              borderRadius: BorderRadius.circular(_radius),
-              boxShadow: const [
-                // shadow-2xl
-                BoxShadow(
-                  color: Color(0x40000000),
-                  blurRadius: 50,
-                  offset: Offset(0, 25),
-                  spreadRadius: -12,
-                ),
-              ],
-            ),
-            // items-start: content pins to the top edge while the shell
-            // springs, so expansion unfurls downward out of the pill.
-            child: OverflowBox(
-              minWidth: 0,
-              maxWidth: double.infinity,
-              minHeight: 0,
-              maxHeight: double.infinity,
-              alignment: Alignment.topCenter,
-              child: DefaultTextStyle.merge(
-                style: TextStyle(color: colors.background),
-                child: IconTheme.merge(
-                  data: IconThemeData(color: colors.background),
-                  child: child!,
+      child: NotificationListener<SizeChangedLayoutNotification>(
+        onNotification: (_) {
+          _scheduleMeasure();
+          return true;
+        },
+        child: MotionBuilder<Size>(
+          value: _contentSize ?? _pillSize,
+          from: _pillSize,
+          converter: const SizeMotionConverter(),
+          motion: motionFor(context, _shellSpring, isMovement: true),
+          builder: (context, size, child) {
+            // NoMotion freezes rather than snaps — place directly at target.
+            final s = reduce ? (_contentSize ?? _pillSize) : size;
+            return Container(
+              width: s.width,
+              height: s.height,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: colors.foreground,
+                borderRadius: BorderRadius.circular(_radius),
+                boxShadow: const [
+                  // shadow-2xl
+                  BoxShadow(
+                    color: Color(0x40000000),
+                    blurRadius: 50,
+                    offset: Offset(0, 25),
+                    spreadRadius: -12,
+                  ),
+                ],
+              ),
+              // items-start: content pins to the top edge while the shell
+              // springs, so expansion unfurls downward out of the pill.
+              child: OverflowBox(
+                minWidth: 0,
+                maxWidth: double.infinity,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                alignment: Alignment.topCenter,
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: colors.background),
+                  child: IconTheme.merge(
+                    data: IconThemeData(color: colors.background),
+                    child: child!,
+                  ),
                 ),
               ),
-            ),
-          );
-        },
-        child: sizer,
+            );
+          },
+          child: sizer,
+        ),
       ),
     );
   }
@@ -281,7 +290,7 @@ class _RenderMinContentWidth extends RenderProxyBox {
 /// (source `Slot`): opacity 0→1, scale 0.9→1, y -8→0, blur 5px→0, origin top
 /// center. Exit is sucked up into the pill — 80ms, blur-free. Reduced motion
 /// keeps fades only.
-class _SlotTransition extends StatelessWidget {
+class _SlotTransition extends StatefulWidget {
   const _SlotTransition({
     required this.animation,
     required this.reduce,
@@ -293,8 +302,19 @@ class _SlotTransition extends StatelessWidget {
   final Widget child;
 
   @override
+  State<_SlotTransition> createState() => _SlotTransitionState();
+}
+
+class _SlotTransitionState extends State<_SlotTransition> {
+  // The way in and the way out are built differently. The key carries the
+  // content across, so a clock or a field in it does not start over.
+  final GlobalKey _contentKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
-    if (reduce) return FadeTransition(opacity: animation, child: child);
+    final animation = widget.animation;
+    final child = KeyedSubtree(key: _contentKey, child: widget.child);
+    if (widget.reduce) return FadeTransition(opacity: animation, child: child);
     return AnimatedBuilder(
       animation: animation,
       builder: (context, _) {
@@ -321,17 +341,15 @@ class _SlotTransition extends StatelessWidget {
           builder: (context, t, inner) {
             final clamped = t.clamp(0.0, 1.0);
             final sigma = 2.5 * (1 - clamped); // blur(5px) ≈ σ2.5
-            Widget body = inner!;
-            if (sigma > 0.05) {
-              body = ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: sigma,
-                  sigmaY: sigma,
-                  tileMode: TileMode.decal,
-                ),
-                child: body,
-              );
-            }
+            final body = ImageFiltered(
+              enabled: sigma > 0.05,
+              imageFilter: ImageFilter.blur(
+                sigmaX: sigma,
+                sigmaY: sigma,
+                tileMode: TileMode.decal,
+              ),
+              child: inner,
+            );
             return Opacity(
               opacity: clamped,
               child: Transform.translate(

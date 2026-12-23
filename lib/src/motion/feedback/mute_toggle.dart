@@ -272,7 +272,8 @@ class _MuteGlyph extends StatelessWidget {
     if (reduce) return (scale: 1, x: 0);
     if (muted) {
       final x = feedbackKeyframe(
-        feedbackWindow(seconds, 0, _pumpBackMs / 1000, beuiEaseOut),
+        // Linear: each keyframe segment eases on its own.
+        feedbackWindow(seconds, 0, _pumpBackMs / 1000),
         const [0, _pumpBackX, 0],
         curves: const <Curve>[beuiEaseOut],
       );
@@ -283,7 +284,6 @@ class _MuteGlyph extends StatelessWidget {
         seconds,
         _cutDelayMs / 1000,
         _pumpMs / 1000 + _cutDelayMs / 1000,
-        beuiEaseOut,
       ),
       const [1, _pumpPeakScale, 1],
       curves: const <Curve>[beuiEaseOut],
@@ -338,20 +338,17 @@ class _Wave extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final target = muted ? _waveFolded : _waveOpen;
+    // Reduced motion only fades them.
+    final target = muted && !reduce ? _waveFolded : _waveOpen;
     return FeedbackDelayedValue<double>(
       value: target,
       delay: delay,
-      builder: (context, shown) => SingleMotionBuilder(
+      builder: (context, shown) => FeedbackSpring(
         value: shown,
-        motion: motionFor(
-          context,
-          muted
-              ? const CurvedMotion(Duration(milliseconds: _foldMs), beuiEaseIn)
-              : beuiSpringPress,
-          isMovement: true,
-        ),
-        builder: (context, scale, _) => FeedbackAnimatedValue(
+        motion: muted
+            ? const CurvedMotion(Duration(milliseconds: _foldMs), beuiEaseIn)
+            : beuiSpringPress,
+        builder: (context, scale) => FeedbackAnimatedValue(
           value: muted ? 0 : 1,
           duration: reduce
               ? Duration.zero

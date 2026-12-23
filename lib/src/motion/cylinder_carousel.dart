@@ -184,6 +184,10 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
   Duration _autoLast = Duration.zero;
 
   int _activeIndex = 0;
+
+  /// The index the owner asked for, until the roll gets there. The ones it
+  /// passes are not the user's choice, so they are not reported.
+  int? _asked;
   bool _dragging = false;
   bool _hovering = false;
   Timer? _wheelSettle;
@@ -217,6 +221,7 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
     );
     _activeIndex = _indexFrom(seed);
     _scroll.addListener(_onScroll);
+    _focusNode.addListener(_onFocus);
     _autoTicker = createTicker(_onAutoTick);
     if (widget.autoRotate) _autoTicker.start();
   }
@@ -231,7 +236,12 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
   void didUpdateWidget(BeuiCylinderCarousel old) {
     super.didUpdateWidget(old);
     // Controlled index change → glide to the nearest wrapped target.
-    if (widget.index != null && widget.index != old.index) {
+    // One the roll already reported is only the owner keeping up: answering it
+    // would take the roll out of the user's hand.
+    if (widget.index != null &&
+        widget.index != old.index &&
+        widget.index != _activeIndex) {
+      _asked = widget.index;
       _glideTo(_nearestTargetFor(widget.index!), _scroll.velocity);
     }
     if (widget.autoRotate != old.autoRotate) {
@@ -251,8 +261,15 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
-    _focusNode.dispose();
+    _focusNode
+      ..removeListener(_onFocus)
+      ..dispose();
     super.dispose();
+  }
+
+  // The semantics say whether it is focused.
+  void _onFocus() {
+    if (mounted) setState(() {});
   }
 
   int _indexFrom(double v) {
@@ -266,7 +283,20 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
     final idx = _indexFrom(_scroll.value);
     if (idx != _activeIndex) {
       _activeIndex = idx;
-      widget.onIndexChange?.call(idx);
+      final asked = _asked;
+      if (asked != null) {
+        if (idx != asked) return;
+        _asked = null;
+      }
+      // Without motion the roll lands while the owner is still building.
+      if (SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _activeIndex == idx) widget.onIndexChange?.call(idx);
+        });
+      } else {
+        widget.onIndexChange?.call(idx);
+      }
     }
   }
 
@@ -309,6 +339,7 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
   }
 
   void _rollBy(int dir) {
+    _asked = null;
     _glideTo(_scroll.value.roundToDouble() + dir, _scroll.velocity);
   }
 
@@ -316,6 +347,7 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
 
   void _onPointerDown(PointerDownEvent e) {
     if (_count == 0) return;
+    _asked = null;
     _stopGlide();
     _wheelSettle?.cancel();
     _dragging = true;
@@ -349,6 +381,7 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
 
   void _onPointerSignal(PointerSignalEvent e) {
     if (e is! PointerScrollEvent || _count == 0) return;
+    _asked = null;
     _stopGlide();
     final d = e.scrollDelta;
     final delta = d.dx.abs() > d.dy.abs() ? d.dx : d.dy;

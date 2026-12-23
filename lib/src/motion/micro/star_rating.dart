@@ -29,8 +29,10 @@ const _stagger = Duration(milliseconds: 60);
 const _fillMotion = CurvedMotion(Duration(milliseconds: 280), beuiEaseOut);
 const _drainMotion = CurvedMotion(Duration(milliseconds: 180), beuiEaseOut);
 const _previewMotion = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
-const _hopMotion = CurvedMotion(Duration(milliseconds: 420), beuiEaseOut);
-const _sparkMotion = CurvedMotion(Duration(milliseconds: 450), beuiEaseOut);
+// Linear clocks: each keyframe segment of the hop and of the sparks' fade takes
+// its own ease-out.
+const _hopMotion = CurvedMotion(Duration(milliseconds: 420), Curves.linear);
+const _sparkMotion = CurvedMotion(Duration(milliseconds: 450), Curves.linear);
 
 /// Six sparks around the chosen star, alternating near and far.
 final List<({double x, double y, bool far})> _sparks = [
@@ -311,19 +313,23 @@ class _BeuiStarRatingState extends State<BeuiStarRating> {
               delay:
                   _waveDelay(star, reduce) + const Duration(milliseconds: 50),
               reduce: reduce,
-              builder: (context, progress) => Stack(
+              builder: (context, clock) => Stack(
                 clipBehavior: Clip.none,
                 children: [
                   for (final spark in _sparks)
                     () {
                       final dot = spark.far ? 4.0 : 3.0;
+                      final progress = beuiEaseOut.transform(
+                        clock.clamp(0.0, 1.0),
+                      );
                       return Positioned(
                         left: size / 2 + spark.x * size * progress - dot / 2,
                         top: size / 2 + spark.y * size * progress - dot / 2,
                         child: Opacity(
-                          opacity: (1 - (2 * progress - 1).abs()).clamp(
-                            0.0,
-                            1.0,
+                          opacity: microKeyframe(
+                            clock,
+                            const [0, 1, 0],
+                            curves: const [beuiEaseOut],
                           ),
                           child: DecoratedBox(
                             decoration: const BoxDecoration(
@@ -352,7 +358,11 @@ class _BeuiStarRatingState extends State<BeuiStarRating> {
       delay: hopDelay,
       reduce: reduce,
       builder: (context, hopProgress) {
-        final tri = 1 - (2 * hopProgress - 1).abs();
+        final tri = microKeyframe(
+          hopProgress,
+          const [0, 1, 0],
+          curves: const [beuiEaseOut],
+        );
         return Transform.translate(
           offset: Offset(0, -6 * tri),
           child: Transform.rotate(

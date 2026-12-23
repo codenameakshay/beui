@@ -36,6 +36,7 @@ const _waveDrawMs = 300;
 const _waveTimes = <double>[0, 0.35, 1];
 const _waveOpacityKeys = <double>[0, 0.8, 0];
 const _waveShift = 1.5;
+const _badgeOut = CurvedMotion(Duration(milliseconds: 180), beuiEaseIn);
 
 const _bellViewBox = 24.0;
 
@@ -96,6 +97,8 @@ class _BeuiNotificationBellState extends State<BeuiNotificationBell>
   // The count the widget last reacted to, so each change is seen once. Both are
   // set in initState, so the baseline is the widget as first built.
   late int _seen;
+  // What the badge says. It keeps its last count while it shrinks away.
+  String _badge = '';
 
   late final AnimationController _swing;
   late final AnimationController _nodCtl;
@@ -180,7 +183,9 @@ class _BeuiNotificationBellState extends State<BeuiNotificationBell>
     );
     final colors = BeuiColors.resolve(context);
     final count = _count;
-    final shown = count > widget.max ? '${widget.max}+' : '$count';
+    if (count > 0) {
+      _badge = count > widget.max ? '${widget.max}+' : '$count';
+    }
     final label = count > 0
         ? t('unread', {'count': count})
         : t('notifications');
@@ -225,11 +230,13 @@ class _BeuiNotificationBellState extends State<BeuiNotificationBell>
                 ),
                 // The badge sits on the bell's shoulder, top right.
                 Positioned(
-                  top: 0,
-                  right: 0,
+                  // -2px from the inside of the 1px border.
+                  top: -1,
+                  right: -1,
                   child: SingleMotionBuilder(
                     value: count > 0 ? 1 : 0,
-                    motion: beuiSpringPress,
+                    // Pops out on the spring, and shrinks back in quickly.
+                    motion: count > 0 ? beuiSpringPress : _badgeOut,
                     builder: (context, pose, _) {
                       final p = reduce ? (count > 0 ? 1.0 : 0.0) : pose;
                       return Transform.translate(
@@ -254,7 +261,7 @@ class _BeuiNotificationBellState extends State<BeuiNotificationBell>
                                 child: child,
                               ),
                               child: _Badge(
-                                label: shown,
+                                label: _badge,
                                 background: colors.background,
                                 destructive: colors.destructive,
                               ),

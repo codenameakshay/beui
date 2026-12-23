@@ -105,6 +105,8 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
   // the widget as first built.
   late String? _last;
   late String? _from;
+  // A vote that was already there is not news to a screen reader.
+  bool _changed = false;
 
   String? get _value => widget.controlled ? widget.value : _internal;
 
@@ -127,6 +129,7 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
     if (value == _last) return;
     _from = _last;
     _last = value;
+    _changed = true;
   }
 
   void _vote(String id) {
@@ -174,6 +177,9 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
           children: [
             for (var index = 0; index < options.length; index++)
               Padding(
+                // Kept with its option: a poll that reorders must not hand one
+                // row's bar to another.
+                key: ValueKey(options[index].id),
                 padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
                 child: _row(
                   index: index,
@@ -216,7 +222,9 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
             ),
             // Announces the vote to screen readers as it changes.
             BeuiAnnouncer(
-              chosen == null ? '' : t('voted', {'label': chosen.label}),
+              chosen == null || !_changed
+                  ? ''
+                  : t('voted', {'label': chosen.label}),
             ),
           ],
         ),
@@ -283,21 +291,17 @@ class _BeuiPollVoteState extends State<BeuiPollVote> {
                 child: FeedbackDelayedValue<double>(
                   value: percent / 100,
                   delay: delay,
-                  builder: (context, share) => SingleMotionBuilder(
+                  builder: (context, share) => FeedbackSpring(
                     value: share,
-                    motion: motionFor(
-                      context,
-                      voted
-                          ? beuiSpringLayout
-                          : const CurvedMotion(
-                              Duration(milliseconds: _drainMs),
-                              beuiEaseIn,
-                            ),
-                      isMovement: true,
-                    ),
+                    motion: voted
+                        ? beuiSpringLayout
+                        : const CurvedMotion(
+                            Duration(milliseconds: _drainMs),
+                            beuiEaseIn,
+                          ),
                     // Scales the width only, from the left, at the row's full
                     // height. The row's clip gives it the rounded ends.
-                    builder: (context, scale, _) => FractionallySizedBox(
+                    builder: (context, scale) => FractionallySizedBox(
                       widthFactor: scale.clamp(0.0, 1.0),
                       alignment: Alignment.centerLeft,
                       child: ColoredBox(
@@ -421,10 +425,10 @@ class _Mark extends StatelessWidget {
           FeedbackAnimatedValue(
             value: on ? 1 : 0,
             duration: const Duration(milliseconds: 160),
-            builder: (context, fill) => SingleMotionBuilder(
+            builder: (context, fill) => FeedbackSpring(
               value: on || reduce ? 1 : 0,
-              motion: motionFor(context, beuiSpringPress, isMovement: true),
-              builder: (context, scale, _) => Opacity(
+              motion: beuiSpringPress,
+              builder: (context, scale) => Opacity(
                 opacity: fill.clamp(0.0, 1.0),
                 child: Transform.scale(
                   scale: scale.clamp(0.0, 1.0),

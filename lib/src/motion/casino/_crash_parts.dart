@@ -13,6 +13,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'package:flutter/services.dart';
@@ -28,6 +29,7 @@ import '../_engine.dart';
 import '../_focus_ring.dart';
 import '../_focusable_detector.dart';
 import '../button/base.dart';
+import '../number_ticker.dart';
 import '../select.dart';
 import '_game_parts.dart';
 import '_game_sounds.dart';
@@ -291,12 +293,11 @@ class BeuiCrashShell extends StatefulWidget {
 
 /// The shell's state. Public so a design's tests can find it.
 class BeuiCrashShellState extends State<BeuiCrashShell>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   final ValueNotifier<int> _frame = ValueNotifier<int>(0);
   final BeuiCrashClock _clock = BeuiCrashClock();
   late final Ticker _ticker;
   late BeuiCrashController controller;
-  late final AnimationController _ticketIn;
   final FocusNode _mainFocus = FocusNode(debugLabel: 'Crash main action');
   Duration _last = Duration.zero;
   double _elapsed = 0;
@@ -319,7 +320,6 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
-    _ticketIn = AnimationController.unbounded(vsync: this);
     controller = _buildController();
     _unsubscribe = controller.addListener(_onRoundChanged);
   }
@@ -353,7 +353,11 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   void didUpdateWidget(covariant BeuiCrashShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     // The target follows the parent's value; it applies from the next round.
-    controller.syncAutoCashOut(widget.autoCashOut);
+    controller
+      ..syncAutoCashOut(widget.autoCashOut)
+      ..live = widget.live
+      ..getCrashPoint = widget.getCrashPoint
+      ..houseEdge = widget.houseEdge;
     if (widget.reveal != oldWidget.reveal) {
       controller.reveal = widget.reveal;
     }
@@ -364,7 +368,6 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
     _stopTicker();
     _ticker.dispose();
     _ticketTimer?.cancel();
-    _ticketIn.dispose();
     _frame.dispose();
     _mainFocus.dispose();
     _unsubscribe();
@@ -378,7 +381,9 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
     _elapsed = now.inMicroseconds / 1e6;
     bool alive;
     try {
-      alive = controller.tick(dt.clamp(0, 0.1));
+      // The whole gap, however long: a plane keeps flying while the app is in
+      // the background, and a live round must not fall behind its server.
+      alive = controller.tick(math.max(0, dt));
     } catch (error, stack) {
       FlutterError.reportError(
         FlutterErrorDetails(exception: error, stack: stack),
@@ -409,8 +414,14 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
     final gap = sceneTarget - _clock.sceneOpacity;
     _clock.sceneOpacity += gap.clamp(-step, step);
     _frame.value++;
-    if (!alive) _stopTicker();
+    if (!alive && !_playingOut) _stopTicker();
   }
+
+  /// Whether the crash or a parachute is still playing after the round ended.
+  /// The longest crash is the tower's: 0.75s, its blocks letting go in turn.
+  bool get _playingOut =>
+      controller.isCrashed &&
+      ((_clock.sinceCrash ?? 0) < 1.25 || (_clock.sinceCashOut ?? 2.2) < 2.2);
 
   void _stopTicker() {
     if (_tickerRunning) {
@@ -420,8 +431,11 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   }
 
   void _startTicker() {
-    if (!_tickerRunning && TickerMode.valuesOf(context).enabled) {
+    // A hidden tab mutes the ticker rather than keeping it from starting: a
+    // crash point can arrive there, and the round must fly once it is shown.
+    if (!_tickerRunning) {
       _last = Duration.zero;
+      _elapsed = 0;
       _tickerRunning = true;
       _ticker.start();
     }
@@ -437,8 +451,10 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
         _lastPhase != BeuiCrashPhase.running) {
       _crashElapsed = null;
       _cashElapsed = null;
-      _startElapsed = null;
+      _pulseElapsed = null;
+      _lastPulse = 0;
       _startTicker();
+      _startElapsed = _elapsed;
     }
     // A cash out plays at once, as the press does, not when the crash lands.
     if (cashed != null && _lastCashed == null) {
@@ -458,9 +474,9 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
     _lastPhase = phase;
     _lastCashed = cashed;
     final all = controller.announcements;
-    if (_announced > all.length) _announced = 0;
-    final fresh = all.sublist(_announced);
-    _announced = all.length;
+    final count = math.min(all.length, controller.announced - _announced);
+    final fresh = all.sublist(all.length - count);
+    _announced = controller.announced;
     setState(() {});
     if (fresh.isNotEmpty) {
       final text = _text;
@@ -470,6 +486,11 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
 
   BeuiTranslator get _text =>
       BeuiTranslator.of(context, 'crash', beuiCrashMessages, widget.labels);
+
+  void _closeResult() {
+    setState(() => _openRound = null);
+    _mainFocus.requestFocus();
+  }
 
   void _handleAct() {
     if (!mounted) return;
@@ -520,12 +541,13 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
       container: true,
       label: widget.semanticLabel,
       child: Focus(
+        // Only listens: the card itself is no Tab stop.
+        canRequestFocus: false,
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape &&
               resultShown) {
-            setState(() => _openRound = null);
-            _mainFocus.requestFocus();
+            _closeResult();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -617,19 +639,22 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
                             // Speaks each round event once, through the shared
                             // live region (empty until the first event).
                             BeuiAnnouncer(_announcement),
-                            if (resultShown)
-                              Positioned.fill(
-                                child: BeuiCrashTicket(
-                                  controller: controller,
-                                  text: text,
-                                  colors: colors,
-                                  brightness: brightness,
-                                  reduce: reduce,
-                                  miniature: design.miniature,
-                                  onDismiss: () =>
-                                      setState(() => _openRound = null),
-                                ),
+                            Positioned.fill(
+                              child: _TicketPresence(
+                                ticket: resultShown
+                                    ? BeuiCrashTicket(
+                                        key: ValueKey<int>(round),
+                                        controller: controller,
+                                        text: text,
+                                        colors: colors,
+                                        brightness: brightness,
+                                        reduce: reduce,
+                                        miniature: design.miniature,
+                                        onDismiss: _closeResult,
+                                      )
+                                    : null,
                               ),
+                            ),
                           ],
                         );
                       },
@@ -728,9 +753,10 @@ class _Readout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lostColor = beuiCasinoJackpotText(brightness);
-    final scaleFactor = scale.clamp(0.8, 1.2);
+    final width = scale * crashStageWidth;
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: 240 * scaleFactor),
+      // The stage less its 16px insets.
+      constraints: BoxConstraints(maxWidth: math.max(0, width - 32)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -753,7 +779,8 @@ class _Readout extends StatelessWidget {
             lostColor: lostColor,
             brightness: brightness,
             reduce: reduce,
-            fontSize: 30 * scaleFactor,
+            // Smaller on narrow stages: text-3xl, and text-4xl from 320px.
+            fontSize: width >= 320 ? 36 : 30,
           ),
           const SizedBox(height: 8),
           SizedBox(
@@ -1239,9 +1266,93 @@ typedef BeuiCrashHistoryStrip = BeuiCasinoHistory;
 /// The sound toggle in the card's header.
 typedef BeuiCrashSoundToggle = BeuiCasinoSoundToggle;
 
+// Rises with a little settle (a rare, end-of-round moment), leaves quickly: the
+// source's `{ type: "spring", duration: 0.4, bounce: 0.15 }` and 150ms.
+final SpringDescription _ticketSpring = beuiCasinoSpringFor(0.4, 0.15);
+const double _ticketExitSeconds = 0.15;
+// The spring and the last chunk (240ms in, 250ms long) have both ended by then.
+const double _ticketEnterSeconds = 0.9;
+
+/// Keeps a ticket on the stage while it leaves, as it was when it was put away.
+/// The next round has begun by then, so the leaving one must not be rebuilt.
+class _TicketPresence extends StatefulWidget {
+  const _TicketPresence({required this.ticket});
+
+  final BeuiCrashTicket? ticket;
+
+  @override
+  State<_TicketPresence> createState() => _TicketPresenceState();
+}
+
+class _TicketPresenceState extends State<_TicketPresence>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _exit;
+  BeuiCrashTicket? _shown;
+
+  @override
+  void initState() {
+    super.initState();
+    _shown = widget.ticket;
+    _exit =
+        AnimationController(
+          vsync: this,
+          duration: Duration(milliseconds: (_ticketExitSeconds * 1000).round()),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed) {
+            setState(() => _shown = null);
+          }
+        });
+  }
+
+  @override
+  void didUpdateWidget(_TicketPresence oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.ticket != null) {
+      _shown = widget.ticket;
+      _exit.reset();
+    } else if (oldWidget.ticket != null) {
+      _exit.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _exit.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = _shown;
+    if (shown == null) return const SizedBox.shrink();
+    final leaving = widget.ticket == null;
+    return IgnorePointer(
+      ignoring: leaving,
+      child: ExcludeFocus(
+        excluding: leaving,
+        child: ExcludeSemantics(
+          excluding: leaving,
+          child: _TicketExit(progress: _exit, child: shown),
+        ),
+      ),
+    );
+  }
+}
+
+/// How far the ticket has left, 0 to 1, for the veil and the card to read.
+class _TicketExit extends InheritedNotifier<Animation<double>> {
+  const _TicketExit({required Animation<double> progress, required super.child})
+    : super(notifier: progress);
+
+  static double of(BuildContext context) => beuiEaseOut.transform(
+    context.dependOnInheritedWidgetOfExactType<_TicketExit>()!.notifier!.value,
+  );
+}
+
 /// The end-of-round receipt over a dimmed stage. It has no buttons; tapping the
-/// stage or pressing Escape puts it away.
-class BeuiCrashTicket extends StatelessWidget {
+/// stage or pressing Escape puts it away. It rises on a spring and its parts
+/// arrive in reading order; reduced motion fades it in.
+class BeuiCrashTicket extends StatefulWidget {
   /// Creates the ticket overlay.
   const BeuiCrashTicket({
     required this.controller,
@@ -1276,18 +1387,111 @@ class BeuiCrashTicket extends StatelessWidget {
   final VoidCallback onDismiss;
 
   @override
+  State<BeuiCrashTicket> createState() => _BeuiCrashTicketState();
+}
+
+class _BeuiCrashTicketState extends State<BeuiCrashTicket>
+    with SingleTickerProviderStateMixin {
+  // Seconds since the ticket opened, as one clock for all of its parts.
+  late final AnimationController _enter;
+  // The round it reports, read once: the controller moves on to the next one.
+  late final double? _cashed;
+  late final double _crash;
+  late final double _flight;
+  late final double? _roundAuto;
+  late final bool _fair;
+  late final Widget? _miniature;
+
+  @override
+  void initState() {
+    super.initState();
+    final controller = widget.controller;
+    _cashed = controller.cashed;
+    _crash = controller.multiplier;
+    _flight = controller.t;
+    _roundAuto = controller.roundAuto;
+    _fair = controller.fair;
+    _miniature = widget.miniature?.call(
+      BeuiCrashMiniature(
+        crash: _crash,
+        cashed: _cashed,
+        cashedT: controller.cashedT,
+        target: _cashed != null ? null : _roundAuto,
+        reduce: widget.reduce,
+      ),
+    );
+    _enter = AnimationController(
+      vsync: this,
+      upperBound: _ticketEnterSeconds,
+      duration: Duration(milliseconds: (_ticketEnterSeconds * 1000).round()),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _enter.dispose();
+    super.dispose();
+  }
+
+  /// A part that rises 6px into place over 250ms, [delay] seconds in.
+  Widget _chunk(double delay, Widget child) => AnimatedBuilder(
+    animation: _enter,
+    child: child,
+    builder: (context, child) {
+      final p = beuiEaseOut.transform(
+        ((_enter.value - (widget.reduce ? 0 : delay)) / 0.25).clamp(0.0, 1.0),
+      );
+      return Opacity(
+        opacity: p,
+        child: Transform.translate(
+          offset: Offset(0, widget.reduce ? 0 : 6 * (1 - p)),
+          child: child,
+        ),
+      );
+    },
+  );
+
+  @override
   Widget build(BuildContext context) {
-    final cashed = controller.cashed;
-    final won = cashed != null;
-    final crash = controller.multiplier;
-    final roundAuto = controller.roundAuto;
+    final exit = _TicketExit.of(context);
+    final reduce = widget.reduce;
+    final veil = _HideResult(
+      label: widget.text('hideResult'),
+      color: widget.colors.background.withValues(alpha: 0.55),
+      onHide: widget.onDismiss,
+    );
+    final ticket = Semantics(
+      label: widget.text('result'),
+      container: true,
+      child: CustomPaint(
+        painter: BeuiCasinoTicketShadow(beuiCasinoTicketTear(context)),
+        child: _TicketBody(
+          won: _cashed != null,
+          cashed: _cashed,
+          crash: _crash,
+          flight: _flight,
+          roundAuto: _roundAuto,
+          fair: _fair,
+          text: widget.text,
+          colors: widget.colors,
+          brightness: widget.brightness,
+          chunk: _chunk,
+          miniature: _miniature,
+        ),
+      ),
+    );
     return Stack(
       children: [
         Positioned.fill(
-          child: _HideResult(
-            label: text('hideResult'),
-            color: colors.background.withValues(alpha: 0.55),
-            onHide: onDismiss,
+          child: AnimatedBuilder(
+            animation: _enter,
+            child: veil,
+            builder: (context, child) => Opacity(
+              opacity:
+                  beuiEaseOut.transform((_enter.value / 0.2).clamp(0.0, 1.0)) *
+                  (1 - exit),
+              child: child,
+            ),
           ),
         ),
         Center(
@@ -1299,35 +1503,31 @@ class BeuiCrashTicket extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: SizedBox(
                 width: 272,
-                child: Semantics(
-                  label: text('result'),
-                  container: true,
-                  child: CustomPaint(
-                    painter: const BeuiCasinoTicketShadow(),
-                    child: _TicketBody(
-                      won: won,
-                      cashed: cashed,
-                      crash: crash,
-                      flight: controller.t,
-                      roundAuto: roundAuto,
-                      fair: controller.fair,
-                      text: text,
-                      colors: colors,
-                      brightness: brightness,
-                      reduce: reduce,
-                      miniature: miniature == null
-                          ? null
-                          : miniature!(
-                              BeuiCrashMiniature(
-                                crash: crash,
-                                cashed: cashed,
-                                cashedT: controller.cashedT,
-                                target: won ? null : roundAuto,
-                                reduce: reduce,
-                              ),
-                            ),
-                    ),
-                  ),
+                child: AnimatedBuilder(
+                  animation: _enter,
+                  child: ticket,
+                  builder: (context, child) {
+                    final now = _enter.value;
+                    if (reduce) {
+                      return Opacity(
+                        opacity: (now / 0.2).clamp(0.0, 1.0) * (1 - exit),
+                        child: child,
+                      );
+                    }
+                    final p = _enter.isCompleted
+                        ? 1.0
+                        : beuiCrashSpringAt(_ticketSpring, 0, 1, now);
+                    return Opacity(
+                      opacity: p.clamp(0.0, 1.0) * (1 - exit),
+                      child: Transform.translate(
+                        offset: Offset(0, 16 * (1 - p) + 8 * exit),
+                        child: Transform.scale(
+                          scale: (0.96 + 0.04 * p) * (1 - 0.02 * exit),
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -1351,7 +1551,7 @@ class _TicketBody extends StatelessWidget {
     required this.text,
     required this.colors,
     required this.brightness,
-    required this.reduce,
+    required this.chunk,
     required this.miniature,
   });
 
@@ -1364,7 +1564,9 @@ class _TicketBody extends StatelessWidget {
   final BeuiTranslator text;
   final BeuiColors colors;
   final Brightness brightness;
-  final bool reduce;
+
+  /// Wraps a part so it arrives after a delay in seconds.
+  final Widget Function(double delay, Widget child) chunk;
   final Widget? miniature;
 
   @override
@@ -1391,7 +1593,7 @@ class _TicketBody extends StatelessWidget {
         ),
     ];
     return ClipPath(
-      clipper: const BeuiCasinoTicketClipper(),
+      clipper: BeuiCasinoTicketClipper(beuiCasinoTicketTear(context)),
       child: ColoredBox(
         color: colors.card,
         child: Column(
@@ -1399,7 +1601,7 @@ class _TicketBody extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              height: 104,
+              height: beuiCasinoTicketTear(context),
               padding: const EdgeInsets.symmetric(horizontal: 20),
               color: won
                   ? colors.primary.withValues(alpha: 0.1)
@@ -1407,33 +1609,56 @@ class _TicketBody extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    (won ? text('stateCashedOut') : text('stateCrashed'))
-                        .toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.6,
-                      color: won
-                          ? colors.primary
-                          : beuiCasinoJackpotText(brightness),
+                  chunk(
+                    0.05,
+                    Text(
+                      (won ? text('stateCashedOut') : text('stateCrashed'))
+                          .toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        // tracking-wide
+                        letterSpacing: 0.3,
+                        color: won
+                            ? beuiCasinoPrimaryText(colors, brightness)
+                            : beuiCasinoJackpotText(brightness),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
+                  chunk(
+                    0.1,
                     won
-                        ? beuiCasinoFormatMultiplier(cashed!)
-                        : beuiCasinoFormatMultiplier(crash),
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w600,
-                      color: won ? colors.foreground : colors.mutedForeground,
-                      decoration: won ? null : TextDecoration.lineThrough,
-                      decorationThickness: 2,
-                      // CSS strikes through in the text's own colour.
-                      decorationColor: colors.mutedForeground,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                        ? BeuiNumberTicker(
+                            value: cashed!,
+                            decimals: 2,
+                            formatNumber: (value) =>
+                                beuiCasinoFormatOdds(value.toDouble()),
+                            suffix: '×',
+                            startOnView: false,
+                            duration: const Duration(milliseconds: 600),
+                            stagger: const Duration(milliseconds: 50),
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w600,
+                              color: colors.foreground,
+                            ),
+                          )
+                        : Text(
+                            beuiCasinoFormatMultiplier(crash),
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w600,
+                              color: colors.mutedForeground,
+                              decoration: TextDecoration.lineThrough,
+                              decorationThickness: 2,
+                              // CSS strikes through in the text's own colour.
+                              decorationColor: colors.mutedForeground,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
                   ),
                 ],
               ),
@@ -1449,20 +1674,18 @@ class _TicketBody extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final row in rows)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: row,
-                          ),
-                      ],
+                    child: chunk(
+                      0.18,
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: rows,
+                      ),
                     ),
                   ),
                   if (miniature != null) ...[
                     const SizedBox(width: 16),
-                    miniature!,
+                    chunk(0.24, miniature!),
                   ],
                 ],
               ),
@@ -1858,7 +2081,9 @@ class _AutoMenu extends StatelessWidget {
 /// A tick step of 1, 2 or 5 times a power of ten, at least [min]. Float noise
 /// is dropped, so steps add up cleanly.
 double beuiCrashNiceAtLeast(double min) {
-  final power = math.pow(10, (math.log(min) / math.ln10).floor()).toDouble();
+  // A double base: with int arguments, pow overflows past 10^18 and the step
+  // comes out as zero, which never ends a loop over the ticks.
+  final power = math.pow(10.0, (math.log(min) / math.ln10).floor()).toDouble();
   for (final unit in const [1, 2, 5, 10]) {
     if (unit * power >= min) {
       return double.parse((unit * power).toStringAsPrecision(12));
@@ -1909,12 +2134,66 @@ class _HideResultState extends State<_HideResult> {
         onTap: widget.onHide,
         child: BeuiFocusRing(
           focused: _focused,
-          child: ColoredBox(
-            color: widget.color,
-            child: const SizedBox.expand(),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(
+              sigmaX: beuiBlurSigma(2),
+              sigmaY: beuiBlurSigma(2),
+            ),
+            child: ColoredBox(
+              color: widget.color,
+              child: const SizedBox.expand(),
+            ),
           ),
         ),
       ),
     ),
   );
+}
+
+/// A spring's position [since] seconds in, on its way [from] to [to]: at [to]
+/// when there is no clock yet. Painters use it for the source's SWAP and PULSE.
+double beuiCrashSpringAt(
+  SpringDescription spring,
+  double from,
+  double to,
+  double? since,
+) {
+  if (since == null) return to;
+  return SpringSimulation(spring, from, to, 0).x(math.max(0, since));
+}
+
+/// Keyframes spread evenly over [0, 1], each segment on the ease-in-out.
+double beuiCrashKeyframes(List<double> values, double p) {
+  final segments = values.length - 1;
+  final scaled = p.clamp(0.0, 1.0) * segments;
+  final index = math.min(scaled.floor(), segments - 1);
+  final local = beuiEaseInOut.transform((scaled - index).clamp(0.0, 1.0));
+  return values[index] + (values[index + 1] - values[index]) * local;
+}
+
+/// The chute's opacity: 0, 1, 1, 0 at 0%, 8%, 70% and 100%.
+double beuiCrashChuteOpacity(double p) {
+  if (p < 0.08) return p / 0.08;
+  if (p < 0.7) return 1;
+  return math.max(0, (1 - p) / 0.3);
+}
+
+/// The parachute that opens at a cash out: a scalloped canopy, three lines and
+/// the player.
+void beuiCrashParachute(Canvas canvas, Color color) {
+  canvas
+    ..drawPath(
+      beuiSvgPath(
+        'M-9,0Q-9,-11 0,-11Q9,-11 9,0Q6,-3 3,0Q0,-3 -3,0Q-6,-3 -9,0Z',
+      ),
+      Paint()..color = color,
+    )
+    ..drawPath(
+      beuiSvgPath('M-9,0L0,10M0,0L0,10M9,0L0,10'),
+      Paint()
+        ..color = color.withValues(alpha: color.a * 0.6)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.75,
+    )
+    ..drawCircle(const Offset(0, 11.5), 2, Paint()..color = color);
 }

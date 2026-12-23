@@ -103,6 +103,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // A finger cannot hover, so its first tap only brings the labels out.
+      await tester.tap(find.byIcon(LucideIcons.send));
+      await tester.pumpAndSettle();
+      expect(tapped, isEmpty);
       await tester.tap(find.byIcon(LucideIcons.send));
       await tester.pumpAndSettle();
       expect(tapped, ['send']);

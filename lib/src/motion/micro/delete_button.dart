@@ -11,6 +11,7 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_svg_path.dart';
 import '_micro_button.dart';
 
 /// English strings for [BeuiDeleteButton]. Override per instance with `labels`, or
@@ -30,6 +31,9 @@ const _deletingMs = 900;
 const _deletedMs = 1500;
 
 const _checkDraw = CurvedMotion(Duration(milliseconds: 300), beuiEaseOut);
+
+/// Lucide `check`, drawn at the source's heavier stroke.
+final Path _tick = beuiSvgPath('M20 6 9 17l-5-5');
 
 enum _DeletePhase { idle, confirm, deleting, deleted }
 
@@ -105,6 +109,8 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
   }
 
   Future<void> _confirm() async {
+    // One delete per question, however fast the tick is pressed.
+    if (_phase != _DeletePhase.confirm || widget.disabled) return;
     // Keep focus in the pill while the spinner and check show.
     if (_pill.hasFocus) _pill.requestFocus();
     setState(() => _phase = _DeletePhase.deleting);
@@ -146,32 +152,42 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
     final disabled = widget.disabled;
     final inherited = DefaultTextStyle.of(context).style;
 
+    // Faces blur 3px in and out, as they scale.
+    Widget blurred(double p, Widget child) => ImageFiltered(
+      imageFilter: microBlur(reduce ? 0 : 3 * (1 - p)),
+      child: child,
+    );
+
     Widget binFace(double progress) {
       final p = progress.clamp(0.0, 1.0);
       return Opacity(
         opacity: p,
         child: Transform.scale(
           scale: reduce ? 1 : 0.8 + 0.2 * p,
-          child: SizedBox.square(
-            dimension: 36,
-            child: MicroPressable(
-              label: t('delete'),
-              enabled: !disabled,
-              focusNode: _bin,
-              pressScale: 0.9,
-              borderRadius: BorderRadius.circular(999),
-              onHoverChanged: (value) => setState(() => _binHover = value),
-              onActivate: () {
-                beuiPlaySound(context, BeuiSounds.tap, enabled: widget.sound);
-                _go(_DeletePhase.confirm);
-              },
-              child: Center(
-                child: Icon(
-                  LucideIcons.trash,
-                  size: 16,
-                  color: _binHover
-                      ? colors.destructive
-                      : colors.mutedForeground,
+          child: blurred(
+            p,
+            SizedBox.square(
+              dimension: 36,
+              child: MicroPressable(
+                label: t('delete'),
+                enabled: !disabled,
+                dim: false,
+                focusNode: _bin,
+                pressScale: 0.9,
+                borderRadius: BorderRadius.circular(999),
+                onHoverChanged: (value) => setState(() => _binHover = value),
+                onActivate: () {
+                  beuiPlaySound(context, BeuiSounds.tap, enabled: widget.sound);
+                  _go(_DeletePhase.confirm);
+                },
+                child: Center(
+                  child: Icon(
+                    LucideIcons.trash,
+                    size: 16,
+                    color: _binHover
+                        ? colors.destructive
+                        : colors.mutedForeground,
+                  ),
                 ),
               ),
             ),
@@ -206,6 +222,7 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 4,
             children: [
               roundButton(
                 progress: progress,
@@ -247,6 +264,8 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
                   dimension: 28,
                   child: MicroPressable(
                     label: t('confirm'),
+                    enabled: !disabled,
+                    dim: false,
                     pressScale: 1,
                     borderRadius: BorderRadius.circular(999),
                     onActivate: () => _confirm(),
@@ -255,11 +274,11 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
                         shape: BoxShape.circle,
                         color: colors.destructive,
                       ),
-                      child: const Center(
-                        child: Icon(
-                          LucideIcons.check,
-                          size: 16,
-                          color: Color(0xFFFFFFFF),
+                      child: Center(
+                        child: MicroGlyph(
+                          paths: [_tick],
+                          strokeColor: const Color(0xFFFFFFFF),
+                          strokeWidth: 2.5,
                         ),
                       ),
                     ),
@@ -278,16 +297,19 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
         opacity: p,
         child: Transform.scale(
           scale: reduce ? 1 : 0.8 + 0.2 * p,
-          child: Semantics(
-            label: t('deleting'),
-            liveRegion: true,
-            child: SizedBox.square(
-              dimension: 36,
-              child: Center(
-                child: MicroSpinner(
-                  color: colors.destructive,
-                  size: 16,
-                  spin: !reduce,
+          child: blurred(
+            p,
+            Semantics(
+              label: t('deleting'),
+              liveRegion: true,
+              child: SizedBox.square(
+                dimension: 36,
+                child: Center(
+                  child: MicroSpinner(
+                    color: colors.destructive,
+                    size: 16,
+                    spin: !reduce,
+                  ),
                 ),
               ),
             ),
@@ -302,42 +324,45 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
         opacity: p,
         child: Transform.scale(
           scale: reduce ? 1 : 0.8 + 0.2 * p,
-          child: Semantics(
-            label: t('deleted'),
-            liveRegion: true,
-            child: SizedBox(
-              height: 36,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    MicroTween(
-                      from: 0,
-                      target: 1,
-                      animateOnMount: true,
-                      delay: const Duration(milliseconds: 80),
-                      motion: _checkDraw,
-                      reduce: reduce,
-                      builder: (context, draw) => MicroGlyph(
-                        paths: [microCheck],
-                        strokeColor: colors.foreground,
-                        strokeWidth: 2.5,
-                        progress: [draw],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    ExcludeSemantics(
-                      child: Text(
-                        t('deleted'),
-                        style: inherited.copyWith(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: colors.mutedForeground,
+          child: blurred(
+            p,
+            Semantics(
+              label: t('deleted'),
+              liveRegion: true,
+              child: SizedBox(
+                height: 36,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MicroTween(
+                        from: 0,
+                        target: 1,
+                        animateOnMount: true,
+                        delay: const Duration(milliseconds: 80),
+                        motion: _checkDraw,
+                        reduce: reduce,
+                        builder: (context, draw) => MicroGlyph(
+                          paths: [microCheck],
+                          strokeColor: colors.foreground,
+                          strokeWidth: 2.5,
+                          progress: [draw],
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      ExcludeSemantics(
+                        child: Text(
+                          t('deleted'),
+                          style: inherited.copyWith(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: colors.mutedForeground,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -356,39 +381,45 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
       },
     );
 
-    return Focus(
-      focusNode: _pill,
-      includeSemantics: false,
-      canRequestFocus: true,
-      skipTraversal: true,
-      onFocusChange: (hasFocus) {
-        // Moving focus out of the pill while it asks cancels the delete.
-        if (!hasFocus && _phase == _DeletePhase.confirm && mounted) {
-          _go(_DeletePhase.idle);
-        }
+    // A press anywhere else cancels, as the blur it causes does on the web.
+    return TapRegion(
+      onTapOutside: (_) {
+        if (_phase == _DeletePhase.confirm) _go(_DeletePhase.idle);
       },
-      onKeyEvent: (node, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape &&
-            _phase == _DeletePhase.confirm) {
-          _cancelConfirm();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Opacity(
-        opacity: disabled ? 0.5 : 1,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.background,
-            border: Border.all(color: colors.border),
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: SizedBox(
-              height: 36,
-              child: MicroMorphWidth(reduce: reduce, child: face),
+      child: Focus(
+        focusNode: _pill,
+        includeSemantics: false,
+        canRequestFocus: true,
+        skipTraversal: true,
+        onFocusChange: (hasFocus) {
+          // Moving focus out of the pill while it asks cancels the delete.
+          if (!hasFocus && _phase == _DeletePhase.confirm && mounted) {
+            _go(_DeletePhase.idle);
+          }
+        },
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
+              _phase == _DeletePhase.confirm) {
+            _cancelConfirm();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Opacity(
+          opacity: disabled ? 0.5 : 1,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.background,
+              border: Border.all(color: colors.border),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: SizedBox(
+                height: 36,
+                child: MicroMorphWidth(reduce: reduce, child: face),
+              ),
             ),
           ),
         ),

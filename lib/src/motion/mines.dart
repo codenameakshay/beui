@@ -320,16 +320,6 @@ class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
       _focusVisibleTile = null;
       _resultOpen = false;
       _roundSerial++;
-    } else if (oldWidget.mines != widget.mines && _over) {
-      _cancelTimers();
-      _round = MinesRound(size: _size, mineCount: _chosenMines);
-      _resultOpen = false;
-      _closingReveals.clear();
-      _celebrating.clear();
-      _startWaveTiles.clear();
-      _cursor = 0;
-      _focusVisibleTile = null;
-      _roundSerial++;
     } else if (oldWidget.showResult && !widget.showResult) {
       _cancelResultTimer();
       _resultOpen = false;
@@ -574,14 +564,18 @@ class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
   }
 
   KeyEventResult _onTileKey(int tile, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // A held arrow keeps moving. Left alone, its repeats would reach the app's
+    // own focus shortcuts and carry the player off the board.
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final row = tile ~/ _size;
     final column = tile % _size;
+    final after = row * _size + math.min(_size - 1, column + 1).toInt();
+    final before = row * _size + math.max(0, column - 1).toInt();
+    // Right-to-left mirrors the board, so the arrows follow what is seen.
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     final next = switch (event.logicalKey) {
-      LogicalKeyboardKey.arrowRight =>
-        row * _size + math.min(_size - 1, column + 1).toInt(),
-      LogicalKeyboardKey.arrowLeft =>
-        row * _size + math.max(0, column - 1).toInt(),
+      LogicalKeyboardKey.arrowRight => rtl ? before : after,
+      LogicalKeyboardKey.arrowLeft => rtl ? after : before,
       LogicalKeyboardKey.arrowDown =>
         math.min(_size - 1, row + 1).toInt() * _size + column,
       LogicalKeyboardKey.arrowUp =>
@@ -597,7 +591,7 @@ class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
     }
     if (event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.space) {
-      _pick(tile);
+      if (event is KeyDownEvent) _pick(tile);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -775,24 +769,29 @@ class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
                                         : _start)
                                   : null,
                               child: ExcludeSemantics(
-                                child: BeuiButton(
-                                  focusNode: _mainButtonFocus,
-                                  pressScale: 0.96,
-                                  onPressed:
+                                child: Opacity(
+                                  // Still focusable: Start turns into this
+                                  // button, and it must keep the focus.
+                                  opacity: actionEnabled ? 1 : 0.5,
+                                  child: BeuiButton(
+                                    focusNode: _mainButtonFocus,
+                                    pressScale: 0.96,
+                                    onPressed:
+                                        _round.phase == BeuiMinesPhase.playing
+                                        ? _cashOut
+                                        : _start,
+                                    child: Text(
                                       _round.phase == BeuiMinesPhase.playing
-                                      ? _cashOut
-                                      : _start,
-                                  child: Text(
-                                    _round.phase == BeuiMinesPhase.playing
-                                        ? t('cashOut', {
-                                            'multiplier':
-                                                beuiFormatMinesMultiplier(
-                                                  multiplier,
-                                                ),
-                                          })
-                                        : _over
-                                        ? t('playAgain')
-                                        : t('start'),
+                                          ? t('cashOut', {
+                                              'multiplier':
+                                                  beuiFormatMinesMultiplier(
+                                                    multiplier,
+                                                  ),
+                                            })
+                                          : _over
+                                          ? t('playAgain')
+                                          : t('start'),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1169,25 +1168,30 @@ class _MinesResultLayerState extends State<_MinesResultLayer> {
         builder: (context, constraints) {
           final ticketWidth = math.min(272.0, constraints.maxWidth).toDouble();
           return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 272),
-              child: _MinesResultPresence(
-                visible: widget.visible,
-                reduce: data.reduce,
-                child: _MinesResultCard(
-                  key: const ValueKey('mines-result-card'),
-                  phase: data.phase,
-                  multiplier: data.multiplier,
-                  gems: data.gems,
-                  safeTiles: data.safeTiles,
-                  mines: data.mines,
-                  size: data.size,
-                  picked: data.picked,
-                  mineTiles: data.mineTiles,
+            // Large text makes the ticket taller than a small board: it scales
+            // down to fit rather than spilling over.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: ticketWidth,
+                child: _MinesResultPresence(
+                  visible: widget.visible,
                   reduce: data.reduce,
-                  colors: data.colors,
-                  t: data.t,
-                  showMap: ticketWidth > 240,
+                  child: _MinesResultCard(
+                    key: const ValueKey('mines-result-card'),
+                    phase: data.phase,
+                    multiplier: data.multiplier,
+                    gems: data.gems,
+                    safeTiles: data.safeTiles,
+                    mines: data.mines,
+                    size: data.size,
+                    picked: data.picked,
+                    mineTiles: data.mineTiles,
+                    reduce: data.reduce,
+                    colors: data.colors,
+                    t: data.t,
+                    showMap: ticketWidth > 240,
+                  ),
                 ),
               ),
             ),
@@ -1454,16 +1458,19 @@ class _MinesTileInteractionState extends State<_MinesTileInteraction> {
 
   @override
   Widget build(BuildContext context) => MouseRegion(
-    onEnter: widget.enabled ? (_) => setState(() => _hovered = true) : null,
-    onExit: widget.enabled ? (_) => setState(() => _hovered = false) : null,
+    // Tracked while disabled too: a picked tile is still under the pointer, and
+    // one that missed the exit would sit lifted in the next round.
+    onEnter: (_) => setState(() => _hovered = true),
+    onExit: (_) => setState(() => _hovered = false),
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
+      // The tile's own node has the name and the action. A second one here
+      // would be read as a nameless button inside it.
+      excludeFromSemantics: true,
       onTap: widget.enabled ? widget.onActivate : null,
       onTapDown: widget.enabled ? (_) => setState(() => _pressed = true) : null,
-      onTapUp: widget.enabled ? (_) => setState(() => _pressed = false) : null,
-      onTapCancel: widget.enabled
-          ? () => setState(() => _pressed = false)
-          : null,
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
       child: TweenAnimationBuilder<Offset>(
         tween: Tween<Offset>(
           end: widget.enabled && !widget.reduce && _hovered
@@ -1920,9 +1927,9 @@ class _MinesResultCard extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 272),
         child: CustomPaint(
-          painter: const BeuiCasinoTicketShadow(),
+          painter: BeuiCasinoTicketShadow(beuiCasinoTicketTear(context)),
           child: ClipPath(
-            clipper: const BeuiCasinoTicketClipper(),
+            clipper: BeuiCasinoTicketClipper(beuiCasinoTicketTear(context)),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: colors.card,
@@ -1932,7 +1939,7 @@ class _MinesResultCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox(
-                    height: 104,
+                    height: beuiCasinoTicketTear(context),
                     width: double.infinity,
                     child: ColoredBox(
                       color: (cashed ? colors.primary : mineColor).withValues(

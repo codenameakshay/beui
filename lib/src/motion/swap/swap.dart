@@ -40,8 +40,15 @@ String _sanitizeAmount(String v) {
 /// `String(token.balance)`.
 String _rawAmount(double n) {
   if (!n.isFinite) return '0';
-  if (n == n.roundToDouble()) return n.toInt().toString();
-  return n.toString();
+  if (n == n.roundToDouble() && n.abs() < 1e18) return n.toInt().toString();
+  final text = n.toString();
+  // A very small or large balance prints as 1e-7. The field takes digits and a
+  // point only, so that would be read as 17.
+  if (!text.contains('e')) return text;
+  return n
+      .toStringAsFixed(18)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
 }
 
 String formatAmount(double n, [int max = 6]) {
@@ -170,8 +177,12 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
 
   /// 450ms shimmer while the demo "quote" refreshes (source effect).
   void _requote() {
-    if (_numericAmount == 0) return;
     _quoteTimer?.cancel();
+    if (_numericAmount == 0) {
+      // Nothing to quote: an earlier shimmer must not run on over the zero.
+      if (_quoting) setState(() => _quoting = false);
+      return;
+    }
     setState(() => _quoting = true);
     _quoteTimer = Timer(const Duration(milliseconds: 450), () {
       if (mounted) setState(() => _quoting = false);
@@ -291,6 +302,7 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
                         token: from,
                         chain: _chain(from.chainId),
                         amountController: _amount,
+                        value: _numericAmount,
                         quoting: false,
                         reduce: reduce,
                         colors: colors,
@@ -307,6 +319,7 @@ class _BeuiMultiChainSwapState extends State<BeuiMultiChainSwap> {
                         token: to,
                         chain: _chain(to.chainId),
                         amountText: toAmount > 0 ? formatAmount(toAmount) : '',
+                        value: toAmount,
                         quoting: _quoting,
                         reduce: reduce,
                         colors: colors,
@@ -421,6 +434,7 @@ class _Field extends StatelessWidget {
     required this.colors,
     required this.onOpenPicker,
     required this.pickerFocus,
+    required this.value,
     this.amountController,
     this.amountText,
     this.onAmountChanged,
@@ -431,6 +445,9 @@ class _Field extends StatelessWidget {
   final BeuiChain chain;
   final TextEditingController? amountController;
   final String? amountText;
+
+  /// The amount as a number. The text is grouped, and "3,120" does not parse.
+  final double value;
   final bool quoting;
   final bool reduce;
   final BeuiColors colors;
@@ -443,7 +460,7 @@ class _Field extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final amount = _editable ? amountController!.text : (amountText ?? '');
-    final usdValue = (double.tryParse(amount) ?? 0) * (token.usd ?? 0);
+    final usdValue = value * (token.usd ?? 0);
     final t = BeuiSwapText.of(context);
     final name = t(side == BeuiTokenSide.from ? 'youPay' : 'youGet');
     final amountStyle = TextStyle(

@@ -198,6 +198,10 @@ class _BeuiTaskCheckState extends State<BeuiTaskCheck>
     super.dispose();
   }
 
+  void _release() {
+    if (_pressing) setState(() => _pressing = false);
+  }
+
   bool _reduce() => MediaQuery.disableAnimationsOf(context);
 
   /// The text gives a small nudge as the strike passes through it, once the
@@ -325,18 +329,17 @@ class _BeuiTaskCheckState extends State<BeuiTaskCheck>
             onShowFocusHighlight: (value) {
               if (mounted) setState(() => _focused = value);
             },
-            child: Listener(
+            // A real tap, not a raw pointer up: scrolling a list by one of its
+            // rows must not check the task.
+            child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPointerDown: enabled && !reduce
+              excludeFromSemantics: true,
+              onTapDown: enabled && !reduce
                   ? (_) => setState(() => _pressing = true)
                   : null,
-              onPointerUp: (_) {
-                if (_pressing) setState(() => _pressing = false);
-                if (enabled) _toggle();
-              },
-              onPointerCancel: (_) {
-                if (_pressing) setState(() => _pressing = false);
-              },
+              onTapUp: (_) => _release(),
+              onTapCancel: _release,
+              onTap: enabled ? _toggle : null,
               child: body,
             ),
           ),
@@ -513,38 +516,44 @@ class _StrikeText extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         text,
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 7.5,
-          height: 6,
-          child: IgnorePointer(
-            child: MicroTween(
-              target: checked ? 1 : 0,
-              motion: checked ? _strikeIn : _strikeOut,
-              delay: checked ? _dimDelay : Duration.zero,
-              reduce: reduce,
-              builder: (context, wipe) => MicroTween(
-                target: checked ? 1 : 0,
-                motion: checked ? _strikeOpacityIn : _strikeOpacityOut,
-                delay: checked ? _dimDelay : const Duration(milliseconds: 120),
-                reduce: reduce,
-                builder: (context, opacity) => Opacity(
-                  opacity: opacity.clamp(0.0, 1.0),
-                  child: MicroTween(
-                    target: reduce || checked ? 1 : 0,
-                    motion: checked && !reduce
-                        ? _straighten
-                        : const CurvedMotion(Duration.zero, beuiEaseOut),
-                    delay: checked && !reduce
-                        ? const Duration(milliseconds: 420)
-                        : const Duration(milliseconds: 200),
+        // Half a pixel below the middle of the line, whatever the text size.
+        Positioned.fill(
+          top: 1,
+          child: Center(
+            child: SizedBox(
+              height: 6,
+              width: double.infinity,
+              child: IgnorePointer(
+                child: MicroTween(
+                  target: checked ? 1 : 0,
+                  motion: checked ? _strikeIn : _strikeOut,
+                  delay: checked ? _dimDelay : Duration.zero,
+                  reduce: reduce,
+                  builder: (context, wipe) => MicroTween(
+                    target: checked ? 1 : 0,
+                    motion: checked ? _strikeOpacityIn : _strikeOpacityOut,
+                    delay: checked
+                        ? _dimDelay
+                        : const Duration(milliseconds: 120),
                     reduce: reduce,
-                    builder: (context, morph) => CustomPaint(
-                      painter: _StrikePainter(
-                        morph: morph,
-                        color: color,
-                        wipe: wipe.clamp(0.0, 1.0),
+                    builder: (context, opacity) => Opacity(
+                      opacity: opacity.clamp(0.0, 1.0),
+                      child: MicroTween(
+                        target: reduce || checked ? 1 : 0,
+                        motion: checked && !reduce
+                            ? _straighten
+                            : const CurvedMotion(Duration.zero, beuiEaseOut),
+                        delay: checked && !reduce
+                            ? const Duration(milliseconds: 420)
+                            : const Duration(milliseconds: 200),
+                        reduce: reduce,
+                        builder: (context, morph) => CustomPaint(
+                          painter: _StrikePainter(
+                            morph: morph,
+                            color: color,
+                            wipe: wipe.clamp(0.0, 1.0),
+                          ),
+                        ),
                       ),
                     ),
                   ),

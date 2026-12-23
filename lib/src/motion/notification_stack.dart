@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
@@ -193,8 +194,10 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   // Card-height measurement — the source relies on CSS grid auto-sizing; here we
   // measure each card at full width once so the fan-out can position variable
   // -height cards. Same technique as the dynamic-island's ResizeObserver port.
-  List<GlobalKey> _measureKeys = const [];
-  List<double>? _heights;
+  final Map<String, GlobalKey> _measureKeys = {};
+  // By item id, so a card that changes or moves keeps a height to stand on until
+  // the next measure, and the deck is never torn down.
+  final Map<String, double> _heights = {};
   int? _measuredSig;
   int? _pendingSig;
 
@@ -203,6 +206,20 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
     super.initState();
     BeuiInputModality.attach();
     BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
+  void didUpdateWidget(BeuiNotificationStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The empty state takes the button away without a blur or a pointer exit.
+    // Forget both, or the next notification arrives fanned out for good.
+    if (widget.items.isEmpty && oldWidget.items.isNotEmpty) {
+      _hasFocus = false;
+      _focusVisible = false;
+      _tapExpanded = false;
+      _tapSnapshot = null;
+      _internalExpanded = false;
+    }
   }
 
   bool get _isControlled => widget.expanded != null;
@@ -335,27 +352,29 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
     );
   }
 
-  void _ensureMeasured(int sig) {
+  void _ensureMeasured(int sig, List<BeuiNotificationStackItem> visible) {
     if (sig == _measuredSig || sig == _pendingSig) return;
     _pendingSig = sig;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _pendingSig != sig) return;
-      final heights = <double>[];
-      for (final key in _measureKeys) {
-        final box = key.currentContext?.findRenderObject();
+      final heights = <String, double>{};
+      for (final item in visible) {
+        final box = _measureKeys[item.id]?.currentContext?.findRenderObject();
         if (box is! RenderBox || !box.hasSize) {
           // Not laid out yet — drop the pending flag so the next build retries.
           _pendingSig = null;
           if (mounted) setState(() {});
           return;
         }
-        heights.add(box.size.height);
+        heights[item.id] = box.size.height;
       }
-      if (!mounted) return;
+      _measuredSig = sig;
+      _pendingSig = null;
+      if (mapEquals(heights, _heights)) return;
       setState(() {
-        _heights = heights;
-        _measuredSig = sig;
-        _pendingSig = null;
+        _heights
+          ..clear()
+          ..addAll(heights);
       });
     });
   }
@@ -380,11 +399,8 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
         .take(math.max(1, widget.maxVisible))
         .toList(growable: false);
 
-    if (_measureKeys.length != visible.length) {
-      _measureKeys = List.generate(visible.length, (_) => GlobalKey());
-      _heights = null;
-      _measuredSig = null;
-    }
+    final ids = {for (final item in visible) item.id};
+    _measureKeys.removeWhere((id, _) => !ids.contains(id));
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: widget.maxWidth),
@@ -396,13 +412,14 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
           final contentWidth = math.max(0.0, width - _surfacePadding * 2);
 
           final sig = _signature(width, visible);
-          _ensureMeasured(sig);
+          _ensureMeasured(sig, visible);
 
-          final heights = _heights;
-          final measured =
-              heights != null &&
-              heights.length == visible.length &&
-              _measuredSig == sig;
+          final measured = _heights.isNotEmpty;
+          // A new card borrows a neighbour's height for its first frame.
+          final heights = [
+            for (final item in visible)
+              _heights[item.id] ?? _heights.values.firstOrNull ?? 0.0,
+          ];
           final overflowExtent = measured
               ? heights
                     .skip(1)
@@ -415,15 +432,6 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
           Widget surface;
           if (!measured) {
             surface = _fallback(width, visible, colors);
-          } else if (reduce) {
-            surface = _surface(
-              width,
-              contentWidth,
-              visible,
-              heights,
-              _expanded,
-              colors,
-            );
           } else {
             surface = _surface(
               width,
@@ -457,7 +465,10 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
                         children: [
                           for (var i = 0; i < visible.length; i++)
                             KeyedSubtree(
-                              key: _measureKeys[i],
+                              key: _measureKeys.putIfAbsent(
+                                visible[i].id,
+                                GlobalKey.new,
+                              ),
                               child: _card(
                                 visible[i],
                                 colors,
@@ -531,7 +542,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
               animation: animation,
               builder: (context, _) {
                 final hitHeight =
-                    _collapsedSurfaceHeight(heights!) +
+                    _collapsedSurfaceHeight(heights) +
                     overflowExtent * animation.value;
                 return CompositedTransformFollower(
                   link: link,
@@ -682,6 +693,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
     for (var i = n - 1; i >= 0; i--) {
       children.add(
         AnimatedPositioned(
+          key: ValueKey<String>(visible[i].id),
           duration: cardDuration,
           curve: beuiEaseOut,
           top: expanded ? expandedTops[i] : collapsedTops[i],
@@ -821,7 +833,9 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
                   ),
                   if (item.trailing != null)
                     Padding(
-                      padding: const EdgeInsets.only(left: 12), // gap-3
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 12, // gap-3
+                      ),
                       child: DefaultTextStyle.merge(
                         style: TextStyle(
                           fontSize: 12, // text-xs
@@ -856,7 +870,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   Widget _footer(BeuiColors colors, int count) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -889,7 +903,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
 
   Widget _arrow(BeuiColors colors, bool reduce) {
     final icon = Padding(
-      padding: const EdgeInsets.only(left: 4), // gap-1
+      padding: const EdgeInsetsDirectional.only(start: 4), // gap-1
       child: Icon(
         LucideIcons.arrow_up_right,
         size: 16,
@@ -902,7 +916,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
     return AnimatedSize(
       duration: _arrowDuration,
       curve: beuiEaseOut,
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: AnimatedSwitcher(
         duration: _arrowDuration,
         switchInCurve: Curves.linear,

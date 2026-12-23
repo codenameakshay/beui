@@ -271,6 +271,8 @@ class _BeuiSplitFlapState extends State<BeuiSplitFlap>
     if (!tickerOn) _finishAll();
     if (!_started) {
       _started = true;
+      // From here on only a new text settles the board again.
+      _laidOut = _targets;
       _retarget();
     }
   }

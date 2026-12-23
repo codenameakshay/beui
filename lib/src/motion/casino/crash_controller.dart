@@ -207,14 +207,15 @@ class BeuiCrashController {
        _auto = _normaliseAuto(autoCashOut);
 
   /// Live rounds: the crash point is revealed through [reveal] while flying.
-  final bool live;
+  /// Fixed for a round when it starts; clearing it mid-round ends that round.
+  bool live;
 
   /// Reduced motion: the flight jumps to its end when skipped. A widget sets
   /// it from the platform's setting, which can change while a game is open.
   bool reduce;
 
   /// Decides each round's crash point, once per round. Null uses [crashPoint].
-  final FutureOr<double> Function()? getCrashPoint;
+  FutureOr<double> Function()? getCrashPoint;
 
   /// Called when the player starts a round, with the round's number. If it
   /// throws, the round never begins and the error propagates to the caller.
@@ -238,7 +239,7 @@ class BeuiCrashController {
   final void Function(Object error, StackTrace stack)? onError;
 
   /// House edge for the built-in fair crash point, 0 to 1.
-  final double houseEdge;
+  double houseEdge;
 
   final math.Random _random;
   final double Function() _clock;
@@ -251,6 +252,7 @@ class BeuiCrashController {
   double? _crashedAt;
   final List<({int id, double value})> _history = [];
   final List<BeuiCrashAnnouncement> _announcements = [];
+  int _announced = 0;
   int _pulse = 0;
   double? _roundAuto;
   double? _auto;
@@ -348,10 +350,19 @@ class BeuiCrashController {
       (isFlying && _cashed != null && !crashKnown) ||
       (overtaken && _cashed == null);
 
-  /// The announcements from the last change, in order. A widget reads them
-  /// once per change, so each is spoken once.
+  /// The announcements of the current stretch of the round, in order. A widget
+  /// speaks the last few, as many as [announced] grew by since it last looked.
   List<BeuiCrashAnnouncement> get announcements =>
       List.unmodifiable(_announcements);
+
+  /// How many announcements have ever been made. The list alone can't tell a
+  /// new event from an old one: a start and a loss both leave it one long.
+  int get announced => _announced;
+
+  void _announce(BeuiCrashAnnouncement announcement) {
+    _announcements.add(announcement);
+    _announced++;
+  }
 
   /// Subscribes to state changes. Returns a function that unsubscribes.
   void Function() addListener(void Function() listener) {
@@ -389,8 +400,7 @@ class BeuiCrashController {
 
   /// Starts a round: asks for its crash point, then takes off.
   ///
-  /// Does nothing while a round is in progress or in the press guard that
-  /// follows a round boundary.
+  /// Does nothing while a round is in progress. [act] adds the press guard.
   void start() {
     if (_busy) return;
     _busy = true;
@@ -430,9 +440,10 @@ class BeuiCrashController {
     }
     if (point is Future<double>) {
       _phase = BeuiCrashPhase.starting;
-      _announcements
-        ..clear()
-        ..add(const BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.starting));
+      _announcements.clear();
+      _announce(
+        const BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.starting),
+      );
       _notify();
       point.then(
         (value) {
@@ -451,9 +462,10 @@ class BeuiCrashController {
   void _failStart() {
     _busy = false;
     _phase = BeuiCrashPhase.idle;
-    _announcements
-      ..clear()
-      ..add(const BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.startFailed));
+    _announcements.clear();
+    _announce(
+      const BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.startFailed),
+    );
     _notify();
   }
 
@@ -470,16 +482,15 @@ class BeuiCrashController {
     // The guard's clock is kept from start(): an async crash point can take a
     // while, and the first tap after it lands is a real cash out.
     _phase = BeuiCrashPhase.running;
-    _announcements
-      ..clear()
-      ..add(
-        _roundAuto == null
-            ? const BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.started)
-            : BeuiCrashAnnouncement(
-                BeuiCrashAnnouncementKind.startedAuto,
-                _roundAuto,
-              ),
-      );
+    _announcements.clear();
+    _announce(
+      _roundAuto == null
+          ? const BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.started)
+          : BeuiCrashAnnouncement(
+              BeuiCrashAnnouncementKind.startedAuto,
+              _roundAuto,
+            ),
+    );
     _notify();
   }
 
@@ -502,20 +513,12 @@ class BeuiCrashController {
     }
   }
 
-  /// Cashes out at the current multiplier. Does nothing unless a round is
-  /// flying and the player is still in.
-  void cashOut() {
-    if (!isFlying || _cashedRef != null) return;
-    _flight.pressTime = _clock();
-    _cashOut(beuiCrashFloor2(beuiCrashGrowthAt(_flight.t)), _flight.t);
-  }
-
   void _cashOut(double value, double time) {
     if (!_busy || _cashedRef != null) return;
     _cashedRef = value;
     _cashed = value;
     _cashedT = time;
-    _announcements.add(
+    _announce(
       BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.cashedOut, value),
     );
     _notify();
@@ -542,8 +545,9 @@ class BeuiCrashController {
   /// flies, false once the round is over, which is the signal to stop the
   /// Ticker.
   bool tick(double dt) {
-    // The round already ended: a frame arriving after the crash.
-    if (!_busy) return false;
+    // The round already ended, or the next is still waiting on its crash point:
+    // a frame arriving after the crash.
+    if (!_busy || !isFlying) return false;
     final f = _flight;
     final wasIn = _cashedRef == null;
     // A live round's crash point lands whenever the server reveals it; one
@@ -603,7 +607,7 @@ class BeuiCrashController {
         }
         f.milestone++;
         _pulse++;
-        _announcements.add(
+        _announce(
           BeuiCrashAnnouncement(
             BeuiCrashAnnouncementKind.milestone,
             beuiCrashMilestone(f.milestone - 1),
@@ -627,6 +631,9 @@ class BeuiCrashController {
   void _crash(bool wasIn) {
     final f = _flight;
     _busy = false;
+    // A press aimed at the cash out that lands just after the crash must not
+    // start the next round.
+    f.pressTime = _clock();
     _crashedAt = f.crash;
     _phase = BeuiCrashPhase.crashed;
     _history.insert(0, (id: f.round, value: f.crash));
@@ -636,18 +643,16 @@ class BeuiCrashController {
     final cashedNow = _cashedRef;
     _announcements.clear();
     if (cashedNow == null) {
-      _announcements.add(
-        BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.lost, f.crash),
-      );
+      _announce(BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.lost, f.crash));
     } else {
       // A cash out on this same frame (a target at the crash point, a long
       // frame) would otherwise never be heard.
       if (wasIn) {
-        _announcements.add(
+        _announce(
           BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.cashedOut, cashedNow),
         );
       }
-      _announcements.add(
+      _announce(
         BeuiCrashAnnouncement(BeuiCrashAnnouncementKind.crashed, f.crash),
       );
     }

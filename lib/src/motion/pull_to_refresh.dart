@@ -240,6 +240,9 @@ class _BeuiPullToRefreshState extends State<BeuiPullToRefresh> {
     _gestureActive = false;
     _pointerId = null;
 
+    // The owner started a refresh while the finger was down: leave it showing.
+    if (_isRefreshing) return;
+
     if (shouldRefresh) {
       unawaited(_runRefresh());
       return;

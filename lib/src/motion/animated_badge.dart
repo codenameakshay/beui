@@ -417,12 +417,19 @@ Widget _popLayout(Widget? current, List<Widget> previous) => Stack(
   children: [
     for (final p in previous)
       Positioned(
+        key: p.key,
         left: 0,
         top: 0,
         bottom: 0,
-        child: Center(child: p), // vertically centred, natural width
+        child: Center(widthFactor: 1, child: p), // centred, natural width
       ),
-    ?current,
+    // The same wrappers as above, so a spinner on its way out does not start
+    // over.
+    if (current != null)
+      Positioned(
+        key: current.key,
+        child: Center(widthFactor: 1, heightFactor: 1, child: current),
+      ),
   ],
 );
 

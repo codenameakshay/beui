@@ -96,10 +96,15 @@ double beuiSlideResult(math.Random random, {double houseEdge = 0.01}) =>
 /// The bet a text field holds, read the way parseFloat reads it: the leading
 /// number, ignoring trailing text. Zero when there is no positive number.
 double beuiSlideParseBet(String text) {
-  final match = RegExp(r'^\s*[+-]?(\d+\.?\d*|\.\d+)').firstMatch(text);
+  final match = RegExp(
+    r'^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?',
+  ).firstMatch(text);
   if (match == null) return 0;
-  var digits = match.group(0)!.trim();
-  if (digits.endsWith('.')) digits = digits.substring(0, digits.length - 1);
+  // A bare point ("1." or "1.e3") is fine there, not in Dart.
+  final digits = match
+      .group(0)!
+      .trim()
+      .replaceFirst(RegExp(r'\.(?=[eE]|$)'), '');
   final value = double.tryParse(digits) ?? 0;
   return value.isFinite && value > 0 ? value : 0;
 }

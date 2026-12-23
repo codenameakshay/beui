@@ -196,10 +196,9 @@ enum _Status { idle, open, sending, sent, error }
 /// shows a sending state until it resolves; a thrown error routes to the retry
 /// view (the typed message is preserved so a rejected submit can be retried).
 ///
-/// Dismisses on Escape or an outside tap while open (never mid-send) — and the
-/// typed draft survives every one of those, so a stray tap outside no longer
-/// destroys a half-written report. The text is cleared only by a submit that
-/// actually succeeded.
+/// Dismisses on Escape or an outside tap while open (never mid-send). Closing
+/// discards the draft, as the source does; a submit that failed keeps it, so it
+/// can be retried.
 ///
 /// Every control is keyboard-reachable (trigger, close, sentiment chips) and
 /// carries a 44px hit area over its painted size. Anchor it inside a bounded
@@ -453,8 +452,9 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
         // The trigger↔panel swap. popLayout-style: the two views cross-fade with
         // opposite x-slides so the surface reads as one continuous morph.
         final content = AnimatedSwitcher(
-          duration: _morphOpenDuration,
-          reverseDuration: _morphCloseDuration,
+          // Reduced motion swaps at once (source `duration: 0`).
+          duration: reduce ? Duration.zero : _morphOpenDuration,
+          reverseDuration: reduce ? Duration.zero : _morphCloseDuration,
           switchInCurve: Curves.linear,
           switchOutCurve: Curves.linear,
           layoutBuilder: (currentChild, previousChildren) => Stack(
@@ -530,20 +530,22 @@ class _BeuiFeedbackWidgetState extends State<BeuiFeedbackWidget> {
           );
         }
 
-        // Escape + outside-tap dismissal, only while open and not mid-send.
-        if (_open) {
-          shell = TapRegion(
-            onTapOutside: _busy ? null : (_) => _close(returnFocus: false),
-            child: CallbackShortcuts(
-              bindings: {
+        // Escape + outside-tap dismissal, only while open and not mid-send. The
+        // wrappers stay in the tree when closed: one that came and went would
+        // remount the shell on every toggle, and it would jump, not morph.
+        final dismissible = _open && !_busy;
+        shell = TapRegion(
+          onTapOutside: dismissible ? (_) => _close(returnFocus: false) : null,
+          child: CallbackShortcuts(
+            bindings: {
+              if (_open)
                 const SingleActivator(LogicalKeyboardKey.escape): () {
                   if (!_busy) _close();
                 },
-              },
-              child: Focus(child: shell),
-            ),
-          );
-        }
+            },
+            child: shell,
+          ),
+        );
 
         return Align(
           alignment: left ? Alignment.bottomLeft : Alignment.bottomRight,
@@ -814,17 +816,17 @@ class _MorphSlot extends StatelessWidget {
         final blur = (1 - opacity) * beuiBlurSigma(_morphBlurPx);
         final rotation = isPanel ? 0.0 : (1 - move) * (math.pi / 4);
 
-        Widget result = child!;
-        if (blur > 0.01) {
-          result = ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: blur,
-              sigmaY: blur,
-              tileMode: TileMode.decal,
-            ),
-            child: result,
-          );
-        }
+        // Always here, only switched off: taking the filter away would start the
+        // form over and drop its focus.
+        final result = ImageFiltered(
+          enabled: blur > 0.01,
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur,
+            sigmaY: blur,
+            tileMode: TileMode.decal,
+          ),
+          child: child,
+        );
         return Opacity(
           opacity: opacity,
           child: Transform.translate(
@@ -863,17 +865,17 @@ class _ViewSlot extends StatelessWidget {
         if (reduce) return Opacity(opacity: t, child: child);
         final dy = (1 - t) * 8;
         final blur = (1 - t) * beuiBlurSigma(4);
-        Widget result = child!;
-        if (blur > 0.01) {
-          result = ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: blur,
-              sigmaY: blur,
-              tileMode: TileMode.decal,
-            ),
-            child: result,
-          );
-        }
+        // Always here, only switched off: taking the filter away would start the
+        // form over and drop its focus.
+        final result = ImageFiltered(
+          enabled: blur > 0.01,
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur,
+            sigmaY: blur,
+            tileMode: TileMode.decal,
+          ),
+          child: child,
+        );
         return Opacity(
           opacity: t,
           child: Transform.translate(offset: Offset(0, dy), child: result),

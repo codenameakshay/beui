@@ -576,6 +576,9 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   final Stopwatch _clock = Stopwatch()..start();
   int _lastMicros = 0;
   double _dragVelocity = 0;
+  // Whether the finger has gone anywhere. A tap reports a drag too when nothing
+  // else wants it, and must not swipe a card that is still on its way back.
+  bool _moved = false;
   Timer? _hold;
   int _exitToken = 0;
 
@@ -624,6 +627,12 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(covariant _DeckCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A card held when another lands on top of it gets no release: send it home.
+    if (widget.exit == null && widget.depth > 0 && oldWidget.depth == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.exit == null && widget.depth > 0) _goHome(0);
+      });
+    }
     if (identical(widget.exit, oldWidget.exit)) return;
     // Starting an animation notifies listeners, which may be mid-build here,
     // so the change plays after this frame, as the source's effect does.
@@ -729,6 +738,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     _skew.value = _skew.value;
     _lastMicros = _clock.elapsedMicroseconds;
     _dragVelocity = 0;
+    _moved = false;
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
@@ -736,6 +746,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
     final seconds = math.max((now - _lastMicros) / 1e6, 1 / 120);
     _lastMicros = now;
     final delta = details.primaryDelta ?? 0;
+    if (delta != 0) _moved = true;
     _dragVelocity = delta / seconds;
     _x.value = _x.value + delta;
     // Once a sideways drag is under way the card follows the finger freely.
@@ -746,9 +757,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   }
 
   void _onDragEnd(DragEndDetails details) =>
-      _release(details.primaryVelocity ?? 0);
-
-  void _onDragCancel() => _release(0);
+      _moved ? _release(details.primaryVelocity ?? 0) : _goHome(0);
 
   void _release(double velocity) {
     final dx = _x.value;
@@ -764,6 +773,10 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
       widget.onRelease(direction, velocity);
       return;
     }
+    _goHome(velocity);
+  }
+
+  void _goHome(double velocity) {
     if (widget.reduce) {
       _x.value = 0;
       _y.value = 0;
@@ -799,7 +812,6 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
             onHorizontalDragStart: active ? _onDragStart : null,
             onHorizontalDragUpdate: active ? _onDragUpdate : null,
             onHorizontalDragEnd: active ? _onDragEnd : null,
-            onHorizontalDragCancel: active ? _onDragCancel : null,
             child: Container(
               decoration: BoxDecoration(
                 color: colors.card,

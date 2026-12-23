@@ -226,6 +226,23 @@ class _LoaderViewState extends State<_LoaderView>
   }
 
   @override
+  void didUpdateWidget(_LoaderView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final period = _period();
+    if (period == _controller.duration && widget.reduce == oldWidget.reduce) {
+      return;
+    }
+    // A loop under way keeps the period it started with, so start it again
+    // from where it is.
+    _controller.duration = period;
+    if (_isStaticUnderReduce) {
+      _controller.stop();
+    } else {
+      _controller.repeat();
+    }
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();

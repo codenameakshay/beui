@@ -792,7 +792,13 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
     // makes layers (a tooltip's anchor) sits in [targets], over the drawing.
     Widget rowOf(_CabinRow row, List<Widget> cells) => Padding(
       padding: EdgeInsets.only(top: _rowTop(row)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: spaced(cells)),
+      child: Row(
+        // Seat A is on the left of the plane in every language, and the arrow
+        // keys and the carpet count on it.
+        textDirection: TextDirection.ltr,
+        mainAxisSize: MainAxisSize.min,
+        children: spaced(cells),
+      ),
     );
 
     final headerStyle = micro.copyWith(
@@ -804,6 +810,7 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
       SizedBox(
         height: _headerH,
         child: Row(
+          textDirection: TextDirection.ltr,
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: spaced([
@@ -821,6 +828,7 @@ class _BeuiFlightSeatMapState extends State<BeuiFlightSeatMap> {
       SizedBox(
         height: _headerH,
         child: Row(
+          textDirection: TextDirection.ltr,
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: spaced([

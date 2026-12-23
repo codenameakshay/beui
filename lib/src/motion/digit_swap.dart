@@ -87,6 +87,8 @@ class BeuiDigitSwap extends StatelessWidget {
         style: base,
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          // A number reads left to right in every language.
+          textDirection: TextDirection.ltr,
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [

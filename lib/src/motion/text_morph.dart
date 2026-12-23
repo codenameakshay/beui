@@ -118,18 +118,41 @@ class _BeuiTextMorphState extends State<BeuiTextMorph> {
       advances.add(painter.width);
       _height = math.max(_height, painter.height);
     }
-    painter.dispose();
     _width = advances.fold(0, (sum, advance) => sum + advance);
-    var cursor = 0.0;
     _layout = {};
-    for (final (index, glyph) in _glyphs.indexed) {
-      glyph.x = _direction == TextDirection.ltr
-          ? cursor
-          : _width - cursor - advances[index];
-      cursor += advances[index];
-      _layout[glyph.id] = glyph.x;
+    final text = _glyphs.map((glyph) => glyph.char).join();
+    if (_direction == TextDirection.rtl || _rightToLeft.hasMatch(text)) {
+      // Words and numbers keep their own direction inside a line that runs the
+      // other way, so ask the whole line where each letter goes.
+      painter
+        ..text = TextSpan(text: text, style: _style)
+        ..layout();
+      _width = painter.width;
+      var offset = 0;
+      for (final glyph in _glyphs) {
+        final end = offset + glyph.char.length;
+        final boxes = painter.getBoxesForSelection(
+          TextSelection(baseOffset: offset, extentOffset: end),
+        );
+        glyph.x = boxes.isEmpty ? 0 : boxes.first.left;
+        _layout[glyph.id] = glyph.x;
+        offset = end;
+      }
+    } else {
+      var cursor = 0.0;
+      for (final (index, glyph) in _glyphs.indexed) {
+        glyph.x = cursor;
+        cursor += advances[index];
+        _layout[glyph.id] = glyph.x;
+      }
     }
+    painter.dispose();
   }
+
+  /// Hebrew, Arabic and their neighbours.
+  static final _rightToLeft = RegExp(
+    '[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]',
+  );
 
   void _morph() {
     final reduce = MediaQuery.disableAnimationsOf(context);

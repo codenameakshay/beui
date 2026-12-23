@@ -7,6 +7,7 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_svg_path.dart';
 import '../text_morph.dart';
+import '../_engine.dart';
 import '_feedback_button.dart';
 
 /// English strings for [BeuiMessageStatus]. Override per instance with `labels`, or
@@ -31,7 +32,8 @@ const _tintMs = 300;
 // For Read the colour lands on the back badge first, then the front.
 const _readStaggerMs = 100;
 const _popMs = 340;
-const _slideMs = 260;
+const _fadeMs = 160;
+const _quickOut = CurvedMotion(Duration(milliseconds: 120), beuiEaseIn);
 
 // Badge geometry, in px: two 20px badges overlap by half when delivered.
 const _badge = 20.0;
@@ -281,9 +283,10 @@ class _DoubleBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FeedbackAnimatedValue(
+    // The badges slide apart on the swap spring; the back one leaves quickly.
+    return FeedbackSpring(
       value: shown ? 1 : 0,
-      duration: const Duration(milliseconds: _slideMs),
+      motion: shown || front ? beuiSpringSwap : _quickOut,
       builder: (context, slide) {
         final double x;
         final double scale;
@@ -291,7 +294,7 @@ class _DoubleBadge extends StatelessWidget {
           x = _center + (_front - _center) * slide;
           scale = 1;
         } else {
-          x = _center * (1 - slide);
+          x = reduce ? 0 : _center * (1 - slide);
           scale = reduce ? 1 : 0.6 + 0.4 * slide;
         }
         final badge = _Badge(
@@ -309,9 +312,14 @@ class _DoubleBadge extends StatelessWidget {
           offset: Offset(x, 0),
           child: front
               ? badge
-              : Opacity(
-                  opacity: slide.clamp(0.0, 1.0),
-                  child: Transform.scale(scale: scale, child: badge),
+              : FeedbackAnimatedValue(
+                  value: shown ? 1 : 0,
+                  duration: Duration(milliseconds: shown ? _fadeMs : 120),
+                  curve: shown ? beuiEaseOut : beuiEaseIn,
+                  builder: (context, fade) => Opacity(
+                    opacity: fade.clamp(0.0, 1.0),
+                    child: Transform.scale(scale: scale, child: badge),
+                  ),
                 ),
         );
       },
@@ -394,51 +402,62 @@ class _BadgeState extends State<_Badge> with SingleTickerProviderStateMixin {
         delay: filled
             ? const Duration(milliseconds: _fillDelayMs)
             : Duration.zero,
-        builder: (context, disc) => FeedbackAnimatedValue(
+        builder: (context, disc) => FeedbackDelayedValue<double>(
           value: filled ? 1 : 0,
-          duration: Duration(milliseconds: filled ? _drawMs : 120),
-          delay: filled
-              ? const Duration(milliseconds: _drawDelayMs)
+          delay: filled && !reduce
+              ? const Duration(milliseconds: _fillDelayMs)
               : Duration.zero,
-          builder: (context, check) => FeedbackAnimatedValue(
-            // The track fades in and out over 160ms, as its FADE does.
-            value: widget.ring && !filled ? 0.25 : 0,
-            duration: const Duration(milliseconds: _fillMs),
-            builder: (context, track) => AnimatedBuilder(
-              animation: _pop,
-              builder: (context, _) {
-                final popScale = widget.read && !reduce
-                    ? feedbackKeyframe(
-                        _pop.value,
-                        const [1, 1.16, 1],
-                        curves: const <Curve>[beuiEaseOut],
-                      )
-                    : 1.0;
-                final tinted = Color.lerp(
-                  widget.restColor,
-                  widget.primary,
-                  tint.clamp(0.0, 1.0),
-                )!;
-                return Transform.scale(
-                  scale: popScale,
-                  child: CustomPaint(
-                    size: const Size.square(_badge),
-                    painter: _BadgePainter(
-                      color: tinted,
-                      background: widget.background,
-                      ring: widget.ring,
-                      ringLength: widget.ringLength,
-                      trackOpacity: track.clamp(0.0, 1.0),
-                      discOpacity: reduce
-                          ? (filled ? 1 : 0)
-                          : disc.clamp(0.0, 1.0),
-                      checkLength: reduce
-                          ? (filled ? 1 : 0)
-                          : check.clamp(0.0, 1.0),
-                    ),
-                  ),
-                );
-              },
+          builder: (context, grown) => FeedbackSpring(
+            value: grown,
+            motion: filled ? beuiSpringPress : _quickOut,
+            builder: (context, swell) => FeedbackAnimatedValue(
+              value: filled ? 1 : 0,
+              duration: Duration(milliseconds: filled ? _drawMs : 120),
+              delay: filled
+                  ? const Duration(milliseconds: _drawDelayMs)
+                  : Duration.zero,
+              builder: (context, check) => FeedbackAnimatedValue(
+                // The track fades in and out over 160ms, as its FADE does.
+                value: widget.ring && !filled ? 0.25 : 0,
+                duration: const Duration(milliseconds: _fillMs),
+                builder: (context, track) => AnimatedBuilder(
+                  animation: _pop,
+                  builder: (context, _) {
+                    final popScale = widget.read && !reduce
+                        ? feedbackKeyframe(
+                            _pop.value,
+                            const [1, 1.16, 1],
+                            curves: const <Curve>[beuiEaseOut],
+                          )
+                        : 1.0;
+                    final tinted = Color.lerp(
+                      widget.restColor,
+                      widget.primary,
+                      tint.clamp(0.0, 1.0),
+                    )!;
+                    return Transform.scale(
+                      scale: popScale,
+                      child: CustomPaint(
+                        size: const Size.square(_badge),
+                        painter: _BadgePainter(
+                          color: tinted,
+                          background: widget.background,
+                          ring: widget.ring,
+                          ringLength: widget.ringLength,
+                          trackOpacity: track.clamp(0.0, 1.0),
+                          discScale: reduce ? 1 : swell,
+                          discOpacity: reduce
+                              ? (filled ? 1 : 0)
+                              : disc.clamp(0.0, 1.0),
+                          checkLength: reduce
+                              ? (filled ? 1 : 0)
+                              : check.clamp(0.0, 1.0),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ),
@@ -456,6 +475,7 @@ class _BadgePainter extends CustomPainter {
     required this.ring,
     required this.ringLength,
     required this.trackOpacity,
+    required this.discScale,
     required this.discOpacity,
     required this.checkLength,
   });
@@ -465,6 +485,7 @@ class _BadgePainter extends CustomPainter {
   final bool ring;
   final double ringLength;
   final double trackOpacity;
+  final double discScale;
   final double discOpacity;
   final double checkLength;
 
@@ -503,7 +524,12 @@ class _BadgePainter extends CustomPainter {
       );
     }
 
-    if (discOpacity <= 0) return;
+    if (discOpacity <= 0 || discScale <= 0) return;
+    // The disc and its check swell from the centre.
+    canvas
+      ..translate(centre.dx, centre.dy)
+      ..scale(discScale)
+      ..translate(-centre.dx, -centre.dy);
     canvas.drawCircle(
       centre,
       11.5,
@@ -538,6 +564,7 @@ class _BadgePainter extends CustomPainter {
       old.ring != ring ||
       old.ringLength != ringLength ||
       old.trackOpacity != trackOpacity ||
+      old.discScale != discScale ||
       old.discOpacity != discOpacity ||
       old.checkLength != checkLength;
 }
