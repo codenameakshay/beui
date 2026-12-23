@@ -423,9 +423,20 @@ class BeuiBreadcrumbItem extends StatelessWidget {
 }
 
 class _BreadcrumbInteraction extends InheritedWidget {
-  const _BreadcrumbInteraction({required this.isEnabled, required super.child});
+  const _BreadcrumbInteraction({
+    required this.isEnabled,
+    required super.child,
+    this.panel = false,
+  });
+
+  /// Whether this is the overflow panel.
+  final bool panel;
 
   final bool Function() isEnabled;
+
+  static bool inPanel(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_BreadcrumbInteraction>()?.panel ??
+      false;
 
   static bool enabledOf(BuildContext context) =>
       context
@@ -571,6 +582,8 @@ class BeuiBreadcrumbSeparator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The overflow panel lists paths one under another, with no dividers.
+    if (_BreadcrumbInteraction.inPanel(context)) return const SizedBox.shrink();
     final colors = BeuiColors.resolve(context);
     return ExcludeSemantics(
       child: Padding(
@@ -777,22 +790,36 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
                               builder: (context, p, child) => Opacity(
                                 opacity: p.clamp(0, 1),
                                 child: MediaQuery.disableAnimationsOf(context)
-                                    ? child
+                                    ? CustomPaint(
+                                        painter: _BreadcrumbShadow(
+                                          _BreadcrumbMorphClip(1, _above),
+                                        ),
+                                        child: child,
+                                      )
                                     : Transform.scale(
                                         scale: .96 + .04 * p,
                                         alignment: _above
                                             ? Alignment.bottomLeft
                                             : Alignment.topLeft,
-                                        child: ClipPath(
-                                          clipper: _BreadcrumbMorphClip(
-                                            p.clamp(0, 1),
-                                            _above,
+                                        child: CustomPaint(
+                                          painter: _BreadcrumbShadow(
+                                            _BreadcrumbMorphClip(
+                                              p.clamp(0, 1),
+                                              _above,
+                                            ),
                                           ),
-                                          child: child,
+                                          child: ClipPath(
+                                            clipper: _BreadcrumbMorphClip(
+                                              p.clamp(0, 1),
+                                              _above,
+                                            ),
+                                            child: child,
+                                          ),
                                         ),
                                       ),
                               ),
                               child: _BreadcrumbInteraction(
+                                panel: true,
                                 isEnabled: () =>
                                     mounted &&
                                     _open &&
@@ -804,7 +831,6 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
                                   child: Material(
                                     key: _panelKey,
                                     color: colors.background,
-                                    elevation: 8,
                                     shape: RoundedRectangleBorder(
                                       side: BorderSide(color: colors.border),
                                       borderRadius: BorderRadius.circular(16),
@@ -884,8 +910,7 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
                 onPressed: () {
                   if (_open) {
                     _close();
-                  } else if (FocusManager.instance.highlightMode ==
-                      FocusHighlightMode.traditional) {
+                  } else if (BeuiInputModality.keyboard.value) {
                     _openAndFocus();
                   } else {
                     setState(() => _open = true);
@@ -924,6 +949,24 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
       ),
     );
   }
+}
+
+/// The popover's `drop-shadow(0 10px 18px rgb(0 0 0 / 0.14))`, under whatever
+/// part of the panel the morph shows.
+class _BreadcrumbShadow extends CustomPainter {
+  const _BreadcrumbShadow(this.shape);
+  final _BreadcrumbMorphClip shape;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawPath(
+    shape.getClip(size).shift(const Offset(0, 10)),
+    Paint()
+      ..color = const Color(0x24000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
+  );
+
+  @override
+  bool shouldRepaint(_BreadcrumbShadow old) => old.shape.shouldReclip(shape);
 }
 
 class _BreadcrumbMorphClip extends CustomClipper<Path> {

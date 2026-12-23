@@ -151,4 +151,37 @@ void main() {
     );
     expect(turns.quarterTurns, 2);
   });
+
+  testWidgets('the overflow panel shows no dividers', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiBreadcrumb(
+          child: BeuiBreadcrumbList(
+            maxItems: 3,
+            children: [
+              for (final name in ['A', 'B', 'C', 'D', 'E'])
+                BeuiBreadcrumbItem(
+                  key: ValueKey(name),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const BeuiBreadcrumbSeparator(),
+                      BeuiBreadcrumbLink(onPressed: () {}, child: Text(name)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final before = find.byIcon(LucideIcons.chevron_right).evaluate().length;
+    // Between A and the button, the button and E, plus A's own.
+    expect(before, 3);
+    await tester.tap(find.byIcon(LucideIcons.ellipsis));
+    await tester.pumpAndSettle();
+    expect(find.text('C'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.chevron_right).evaluate().length, before);
+  });
 }

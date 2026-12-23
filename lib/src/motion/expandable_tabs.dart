@@ -9,6 +9,7 @@ import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_press_target.dart';
 
 /// English strings for [BeuiExpandableTabs]. Override per instance with
 /// `labels`, or app-wide with `BeuiLocaleProvider`.
@@ -377,6 +378,7 @@ class _BeuiExpandableTabsState extends State<BeuiExpandableTabs> {
                         bottom: 0,
                         child: Semantics(
                           container: true,
+                          explicitChildNodes: true,
                           label: t('label'),
                           child: barFor(s.width - _rootBorder),
                         ),
@@ -419,95 +421,94 @@ class _Tab extends StatelessWidget {
       _tabW,
       _activeLeftPad + _iconW + _labelGap + labelWidth + _activeRightPad,
     );
-    final color = isActive ? colors.foreground : colors.mutedForeground;
-
-    final icon = SizedBox(
-      width: _iconW,
-      height: _iconW,
-      child: item.customIcon ?? Icon(item.icon, size: _iconW, color: color),
-    );
-
-    return Semantics(
-      button: true,
-      selected: isActive,
+    return BeuiPressTarget(
       label: item.label,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: SingleMotionBuilder(
-            value: expanded ? activeWidth : _tabW,
-            motion: _tabSpring,
-            active: !reduce,
-            builder: (context, width, child) => Container(
-              width: width.clamp(_tabW * 0.8, activeWidth * 1.2),
-              height: _tabH,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: isActive
-                    ? colors.foreground.withValues(alpha: 0.1) // bg-fg/10 pill
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: child,
+      selected: isActive,
+      ringRadius: 18,
+      onActivate: (_) => onTap(),
+      builder: (context, state) {
+        final color = isActive || state.hovered
+            ? colors.foreground
+            : colors.mutedForeground;
+        final icon = SizedBox(
+          width: _iconW,
+          height: _iconW,
+          child: IconTheme.merge(
+            data: IconThemeData(size: _iconW, color: color),
+            child: item.customIcon ?? Icon(item.icon),
+          ),
+        );
+        return SingleMotionBuilder(
+          value: expanded ? activeWidth : _tabW,
+          motion: _tabSpring,
+          active: !reduce,
+          builder: (context, width, child) => Container(
+            width: width.clamp(_tabW * 0.8, activeWidth * 1.2),
+            height: _tabH,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: isActive
+                  ? colors.foreground.withValues(alpha: 0.1) // bg-fg/10 pill
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
             ),
-            child: Align(
-              alignment: expanded ? Alignment.centerLeft : Alignment.center,
-              child: Padding(
-                padding: EdgeInsets.only(left: expanded ? _activeLeftPad : 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    icon,
-                    // Label unfurl: width 0→measured, 3px blur out (source
-                    // label animate; open spring / 160ms EASE_OUT close).
-                    SingleMotionBuilder(
-                      value: expanded ? 1.0 : 0.0,
-                      motion: expanded ? _labelOpenSpring : _labelClose,
-                      active: !reduce,
-                      builder: (context, raw, child) {
-                        final t = raw.clamp(0.0, 1.0);
-                        if (raw <= 0.001) return const SizedBox.shrink();
-                        Widget body = Opacity(opacity: t, child: child);
-                        if (!reduce) {
-                          final sigma = (1 - t) * 1.5; // blur(3px) ≈ σ1.5
-                          if (sigma > 0.05) {
-                            body = ImageFiltered(
-                              imageFilter: ImageFilter.blur(
-                                sigmaX: sigma,
-                                sigmaY: sigma,
-                                tileMode: TileMode.decal,
-                              ),
-                              child: body,
-                            );
-                          }
-                        }
-                        return ClipRect(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: math.max(0.0, raw),
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: _labelGap),
-                              child: body,
+            child: child,
+          ),
+          child: Align(
+            alignment: expanded ? Alignment.centerLeft : Alignment.center,
+            child: Padding(
+              padding: EdgeInsets.only(left: expanded ? _activeLeftPad : 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  icon,
+                  // Label unfurl: width 0→measured, 3px blur out (source
+                  // label animate; open spring / 160ms EASE_OUT close).
+                  SingleMotionBuilder(
+                    value: expanded ? 1.0 : 0.0,
+                    motion: expanded ? _labelOpenSpring : _labelClose,
+                    active: !reduce,
+                    builder: (context, raw, child) {
+                      final t = raw.clamp(0.0, 1.0);
+                      if (raw <= 0.001) return const SizedBox.shrink();
+                      Widget body = Opacity(opacity: t, child: child);
+                      if (!reduce) {
+                        final sigma = (1 - t) * 1.5; // blur(3px) ≈ σ1.5
+                        if (sigma > 0.05) {
+                          body = ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: sigma,
+                              sigmaY: sigma,
+                              tileMode: TileMode.decal,
                             ),
+                            child: body,
+                          );
+                        }
+                      }
+                      return ClipRect(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: math.max(0.0, raw),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: _labelGap),
+                            child: body,
                           ),
-                        );
-                      },
-                      child: Text(
-                        item.label,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: _labelStyle(context).copyWith(color: color),
-                      ),
+                        ),
+                      );
+                    },
+                    child: Text(
+                      item.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: _labelStyle(context).copyWith(color: color),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

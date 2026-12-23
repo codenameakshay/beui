@@ -88,7 +88,10 @@ class _Checker extends CustomPainter {
   const _Checker();
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xfffafafa));
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0xfffafafa),
+    );
     final gray = Paint()..color = const Color(0xffd4d4d8);
     const cell = 4.0;
     for (var y = 0; y * cell < size.height; y++) {

@@ -467,7 +467,7 @@ class BeuiCrashShellState extends State<BeuiCrashShell>
   }
 
   BeuiTranslator get _text =>
-      BeuiTranslator.of(context, 'Crash', crashMessages, widget.labels);
+      BeuiTranslator.of(context, 'crash', crashMessages, widget.labels);
 
   void _handleAct() {
     if (!mounted) return;

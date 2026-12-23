@@ -67,4 +67,13 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('slides keep their own names inside the region', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_carousel());
+    await tester.pumpAndSettle();
+    expect(find.semantics.byLabel('carousel'), findsOne);
+    expect(find.semantics.byLabel('ball 0'), findsOne);
+    handle.dispose();
+  });
 }

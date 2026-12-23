@@ -150,4 +150,51 @@ void main() {
     );
     handle.dispose();
   });
+
+  testWidgets('nothing overflows on a narrow screen with large text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(800, 600),
+          textScaler: TextScaler.linear(2),
+        ),
+        child: Builder(
+          builder: (context) => MaterialApp(
+            theme: ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: const Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 328,
+                  child: BeuiCardFolder(
+                    title: 'Visa Gold Business',
+                    cardNumber: '4242 4242 4242 4242',
+                    expiry: '08/29',
+                    cvv: '123',
+                    card: ColoredBox(color: Colors.indigo),
+                    defaultDetailsVisible: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final folder = tester.getRect(find.byType(BeuiCardFolder));
+    for (final text in ['Expiry'.toUpperCase(), '08/29']) {
+      final box = tester.getRect(find.text(text));
+      expect(folder.contains(box.topLeft), isTrue);
+      expect(folder.contains(box.bottomRight), isTrue);
+    }
+  });
 }

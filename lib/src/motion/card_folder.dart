@@ -314,7 +314,9 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                                         opacity: widget.disabled ? 0.5 : 1,
                                         child: CustomPaint(
                                           foregroundPainter: _focusVisible
-                                              ? _FolderFocusPainter(colors.ring)
+                                              ? _FolderFocusPainter(
+                                                  colors.focusRing,
+                                                )
                                               : null,
                                           child: child,
                                         ),
@@ -662,7 +664,7 @@ class _FolderControlState extends State<_FolderControl> {
                       ? Border.all(
                           color: widget.action
                               ? Colors.white
-                              : widget.colors.ring,
+                              : widget.colors.focusRing,
                           width: 2,
                         )
                       : null,
@@ -798,6 +800,9 @@ class _PocketDetails extends StatelessWidget {
   final BeuiColors colors;
   final BeuiTranslator t;
 
+  // The pocket is a drawing of a fixed shape, so at large text sizes the
+  // fields and the number fill the room they have and stop there, instead of
+  // running over its edge.
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => Padding(
@@ -805,12 +810,55 @@ class _PocketDetails extends StatelessWidget {
         horizontal: constraints.maxWidth * 0.05,
         vertical: 12, // py-3
       ),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _FolderControl(
+      child: LayoutBuilder(
+        builder: (context, inner) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(child: _nameAndNumber(inner.maxWidth)),
+            ),
+            Positioned(
+              top: 4, // pt-1
+              right: 8, // pr-2
+              child: IgnorePointer(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: math.max(0, inner.maxWidth - 52),
+                    maxHeight: inner.maxHeight * 0.5,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        _MiniField(
+                          label: t('expiry'),
+                          value: expiry,
+                          colors: colors,
+                        ),
+                        const SizedBox(width: 14),
+                        _MiniField(
+                          label: t('cvv'),
+                          value: cvv,
+                          colors: colors,
+                          animate: true,
+                          revealed: detailsVisible,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              top: 0,
+              child: _FolderControl(
                 colors: colors,
                 label: detailsVisible ? t('hideDetails') : t('showDetails'),
                 toggled: detailsVisible,
@@ -819,81 +867,60 @@ class _PocketDetails extends StatelessWidget {
                 dimension: 36, // size-9
                 child: _PrivacyIcon(visible: detailsVisible),
               ),
-              const Spacer(),
-              IgnorePointer(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 4, right: 8), // pt-1 pr-2
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      _MiniField(
-                        label: t('expiry'),
-                        value: expiry,
-                        colors: colors,
-                      ),
-                      const SizedBox(width: 14),
-                      _MiniField(
-                        label: t('cvv'),
-                        value: cvv,
-                        colors: colors,
-                        animate: true,
-                        revealed: detailsVisible,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Spacer(),
-          IgnorePointer(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 18,
-                      height: 1.25,
-                      fontWeight: FontWeight.w500,
-                      color: colors.foreground,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                BeuiDigitSwap(
-                  value: cardNumber,
-                  animationKey: detailsVisible ? 'revealed' : 'masked',
-                  direction: detailsVisible
-                      ? BeuiDigitSwapDirection.up
-                      : BeuiDigitSwapDirection.down,
-                  suffixLength: 4,
-                  glyphStyle: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    letterSpacing: 0.96,
-                    color: detailsVisible
-                        ? colors.foreground
-                        : colors.mutedForeground,
-                  ),
-                  suffixStyle: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    letterSpacing: 0.96,
-                    color: colors.foreground,
-                  ),
-                ),
-              ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
+
+  Widget _nameAndNumber(double width) {
+    TextStyle digits(Color color) => TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 12,
+      letterSpacing: 0.96,
+      color: color,
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 18,
+              height: 1.25,
+              fontWeight: FontWeight.w500,
+              color: colors.foreground,
+            ),
+          ),
+        ),
+        const SizedBox(width: 16),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width * 0.6),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: BeuiDigitSwap(
+              value: cardNumber,
+              animationKey: detailsVisible ? 'revealed' : 'masked',
+              direction: detailsVisible
+                  ? BeuiDigitSwapDirection.up
+                  : BeuiDigitSwapDirection.down,
+              suffixLength: 4,
+              glyphStyle: digits(
+                detailsVisible ? colors.foreground : colors.mutedForeground,
+              ),
+              suffixStyle: digits(colors.foreground),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _MiniField extends StatelessWidget {
@@ -919,7 +946,6 @@ class _MiniField extends StatelessWidget {
           height: 1, // leading-none
           fontWeight: FontWeight.w500,
           letterSpacing: 1.32, // tracking-[0.12em] at 11px
-
           color: colors.mutedForeground.withValues(alpha: 0.65),
         ),
       ),

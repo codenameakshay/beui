@@ -443,6 +443,8 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
         // the node's label.
         return Semantics(
           container: true,
+          // The slides keep their own names.
+          explicitChildNodes: true,
           focusable: true,
           label: t('roleDescription'),
           child: Focus(
@@ -487,7 +489,10 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
                               arc: arc,
                               halfWidth: halfWidth,
                               itemSize: size,
-                              child: widget.children[i],
+                              child: Semantics(
+                                container: true,
+                                child: widget.children[i],
+                              ),
                             ),
                         ],
                       ),

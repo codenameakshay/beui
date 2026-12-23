@@ -103,4 +103,37 @@ void main() {
 
     expect(find.text('\$ '), findsOneWidget);
   });
+
+  testWidgets('a provider keeps the decimals the ticker asked for', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    // German grouping, which drops trailing zeros as Intl does by default.
+    String german(num n) {
+      final parts = '$n'.split('.');
+      final whole = parts.first.replaceAllMapped(
+        RegExp(r'(\d)(?=(\d{3})+$)'),
+        (m) => '${m[1]}.',
+      );
+      return parts.length == 1 ? whole : '$whole,${parts[1]}';
+    }
+
+    for (final (value, text) in [
+      (1234.5, '1.234,50'),
+      (-1234.0, '-1.234,00'),
+      (0.05, '0,05'),
+    ]) {
+      await tester.pumpWidget(
+        beuiTestApp(
+          BeuiLocaleProvider(
+            formatNumber: german,
+            child: BeuiNumberTicker(value: value, decimals: 2, locale: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(text), findsOneWidget);
+    }
+    handle.dispose();
+  });
 }

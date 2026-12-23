@@ -25,7 +25,7 @@ void main() {
         of: find.text('Breadcrumb'),
         matching: find.byType(InkWell),
       );
-      expect(tester.getSize(workspace).width, closeTo(109.40625, .05));
+      expect(tester.getSize(workspace).width, closeTo(117.40625, .05));
       expect(tester.getSize(find.byType(IconButton)), const Size(32, 32));
       expect(tester.getSize(next), const Size(480, 46));
     },

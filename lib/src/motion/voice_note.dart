@@ -563,7 +563,7 @@ class _BeuiVoiceNoteState extends State<BeuiVoiceNote>
     final colors = BeuiColors.resolve(context);
     final t = BeuiTranslator.of(
       context,
-      'VoiceNote',
+      'voiceNote',
       beuiVoiceNoteMessages,
       widget.labels,
     );

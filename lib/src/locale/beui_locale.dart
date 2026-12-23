@@ -56,7 +56,7 @@ final RegExp _placeholder = RegExp(r'\{(\w+)\}');
 /// A component's resolved strings. Look one up by calling it:
 ///
 /// ```dart
-/// final t = BeuiTranslator.of(context, 'Crash', _defaults, widget.labels);
+/// final t = BeuiTranslator.of(context, 'crash', _defaults, widget.labels);
 /// Text(t('cashOut', {'multiplier': '2.00x'}));
 /// ```
 @immutable

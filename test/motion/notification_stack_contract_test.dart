@@ -1,6 +1,8 @@
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/notification_stack.dart'
     show beuiNotificationStackMessages;
+import 'package:beui/src/motion/_focus_ring.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
@@ -125,6 +127,24 @@ void main() {
 
     expect(find.text('three'), findsOneWidget);
     expect(find.text('3'), findsNothing);
+  });
+
+  testWidgets('a wide parent does not widen the stack or its empty state', (
+    tester,
+  ) async {
+    for (final items in [_items, const <BeuiNotificationStackItem>[]]) {
+      await tester.pumpWidget(
+        beuiTestApp(BeuiNotificationStack(items: items), width: 600),
+      );
+      await tester.pumpAndSettle();
+      final box = items.isEmpty
+          ? find.ancestor(
+              of: find.text('All caught up'),
+              matching: find.byType(DecoratedBox),
+            )
+          : find.byType(BeuiFocusRing);
+      expect(tester.getSize(box.first).width, 352);
+    }
   });
 }
 

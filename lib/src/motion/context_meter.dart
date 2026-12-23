@@ -284,7 +284,7 @@ class _BeuiContextMeterState extends State<BeuiContextMeter>
 
   BeuiTranslator get _translator => BeuiTranslator.of(
     context,
-    'ContextMeter',
+    'contextMeter',
     beuiContextMeterMessages,
     widget.labels,
   );

@@ -2,6 +2,7 @@ import 'package:beui/beui.dart';
 import 'package:beui/src/motion/expandable_tabs.dart'
     show beuiExpandableTabsMessages;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
@@ -78,5 +79,33 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Home panel'), findsNothing);
+  });
+
+  testWidgets('tabs open and close by keyboard, and keep their own names', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final changes = <String?>[];
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiExpandableTabs(
+          items: [_tab('Home', Icons.home), _tab('Mail', Icons.mail)],
+          onValueChange: changes.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.semantics.byLabel('Navigation tabs'), findsOne);
+    expect(find.semantics.byLabel('Mail'), findsOne);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(changes, ['Mail']);
+    expect(find.text('Mail panel').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(changes, ['Mail', null]);
+    handle.dispose();
   });
 }

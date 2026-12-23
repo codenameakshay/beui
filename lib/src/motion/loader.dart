@@ -264,7 +264,9 @@ class _LoaderViewState extends State<_LoaderView>
       case BeuiLoaderVariant.scramble:
         // 11 ticks × (speed/7 × 0.55)s per tick — the source interval.
         return _seconds(
-          _scrambleTotal * (s / widget.scrambleTarget.length) * 0.55,
+          _scrambleTotal *
+              (s / math.max(1, widget.scrambleTarget.length)) *
+              0.55,
         );
       default:
         return _seconds(s); // source: speed

@@ -13,6 +13,7 @@ import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_input_modality.dart';
 import 'action_swap.dart';
 
 /// One notification in a [BeuiNotificationStack] — the Flutter port of the
@@ -200,7 +201,8 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   @override
   void initState() {
     super.initState();
-    FocusManager.instance.addHighlightModeListener(_onHighlightModeChange);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
   }
 
   bool get _isControlled => widget.expanded != null;
@@ -208,13 +210,14 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
 
   @override
   void dispose() {
-    FocusManager.instance.removeHighlightModeListener(_onHighlightModeChange);
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _focusNode.dispose();
     super.dispose();
   }
 
-  void _onHighlightModeChange(FocusHighlightMode mode) {
-    final visible = _hasFocus && mode == FocusHighlightMode.traditional;
+  void _onModality() {
+    final visible = _hasFocus && BeuiInputModality.keyboard.value;
     if (visible != _focusVisible && mounted) {
       setState(() => _focusVisible = visible);
     }
@@ -235,9 +238,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   void _onFocusChange(bool focused) {
     setState(() {
       _hasFocus = focused;
-      _focusVisible =
-          focused &&
-          FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+      _focusVisible = focused && BeuiInputModality.keyboard.value;
     });
     // Losing focus collapses, and the tap that opened it no longer counts.
     if (!focused) _tapExpanded = false;
@@ -359,8 +360,17 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
     });
   }
 
+  // A parent that forces a width, such as a stretching column, must not widen
+  // the stack past its own maximum: its ring and empty state would grow.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.topStart,
+    widthFactor: 1,
+    heightFactor: 1,
+    child: _content(context),
+  );
+
+  Widget _content(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
@@ -948,7 +958,6 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
           borderRadius: BorderRadius.circular(_surfaceRadius),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(widget.emptyIcon, size: 16, color: colors.mutedForeground),
