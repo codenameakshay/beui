@@ -249,4 +249,23 @@ void main() {
 
     expect(landingCount, 0);
   });
+
+  testWidgets('reduced motion still fades the slot pulse out', (tester) async {
+    await tester.pumpWidget(
+      _app(const BeuiPlinko(rows: 8), reducedMotion: true),
+    );
+    await tester.tap(find.text('Drop ball'));
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    // One rounded rectangle per slot: a pulse would draw one more.
+    final board = find.byWidgetPredicate(
+      (widget) =>
+          widget is CustomPaint &&
+          widget.painter.runtimeType.toString() == '_PlinkoPainter',
+    );
+    expect(tester.renderObject(board), paintsExactlyCountTimes(#drawRRect, 9));
+  });
 }

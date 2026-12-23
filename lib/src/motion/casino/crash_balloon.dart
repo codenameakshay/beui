@@ -7,7 +7,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 
 import '../../locale/beui_locale.dart';
 import '../../theme/beui_colors.dart';
@@ -16,6 +15,7 @@ import '../_svg_path.dart';
 import '_crash_game.dart';
 import '_crash_parts.dart';
 import '_game_parts.dart';
+import '_game_widgets.dart';
 import 'crash_controller.dart';
 
 // Stage geometry in viewBox units; the stage scales to its width.
@@ -150,18 +150,6 @@ double _easeInOut(double t) => beuiEaseInOut.transform(t.clamp(0.0, 1.0));
 double _easeOut(double t) => beuiEaseOut.transform(t.clamp(0.0, 1.0));
 double _easeIn(double t) => beuiEaseIn.transform(t.clamp(0.0, 1.0));
 
-/// A spring's position over time, from [from] to [to], for [spring] (the
-/// same physics as the source's `spring({ duration, bounce })` token).
-double _spring(
-  SpringDescription spring,
-  double from,
-  double to,
-  double? since,
-) {
-  if (since == null) return to;
-  return SpringSimulation(spring, from, to, 0).x(math.max(0, since));
-}
-
 /// Runs [draw] inside a layer at [opacity], so overlapping shapes fade as one.
 void _layer(Canvas canvas, double opacity, VoidCallback draw) {
   if (opacity <= 0) return;
@@ -279,7 +267,7 @@ class _BalloonPainter extends CustomPainter {
     final ghost = c.ghost;
     final target = c.target;
     if (ghost != null) {
-      final fade = _spring(
+      final fade = beuiCrashSpringAt(
         casinoSwapSpring,
         0,
         1,
@@ -337,7 +325,12 @@ class _BalloonPainter extends CustomPainter {
             : null);
     if (shownTarget != null) {
       final fade = target != null
-          ? _spring(casinoSwapSpring, 0, 1, clock.sinceStart).clamp(0.0, 1.0)
+          ? beuiCrashSpringAt(
+              casinoSwapSpring,
+              0,
+              1,
+              clock.sinceStart,
+            ).clamp(0.0, 1.0)
           : 1 -
                 (clock.sinceCashOut ?? 0) /
                     (casinoExitDuration.inMilliseconds / 1000);
@@ -374,7 +367,7 @@ class _BalloonPainter extends CustomPainter {
               : look.text('targetMark'),
           const Offset(-12, 0),
           10 / scale,
-          ink,
+          beuiCasinoPrimaryText(colors, look.brightness),
           TextAlign.right,
           look.fontFamily,
           bold: true,
@@ -388,7 +381,7 @@ class _BalloonPainter extends CustomPainter {
       final flagY = at(cashed);
       final s = reduce
           ? 1.0
-          : _spring(casinoSwapSpring, 0.25, 1, clock.sinceCashOut);
+          : beuiCrashSpringAt(casinoSwapSpring, 0.25, 1, clock.sinceCashOut);
       canvas
         ..save()
         ..translate(_tapeX, flagY)
@@ -419,7 +412,7 @@ class _BalloonPainter extends CustomPainter {
         ..strokeWidth = 1,
     );
     final pulse = c.pulse > 0 && !reduce
-        ? _spring(casinoPulseSpring, 1.5, 1, clock.sincePulse)
+        ? beuiCrashSpringAt(casinoPulseSpring, 1.5, 1, clock.sincePulse)
         : 1.0;
     canvas
       ..save()
@@ -442,7 +435,7 @@ class _BalloonPainter extends CustomPainter {
       canvas
         ..save()
         ..translate(_bx + 8, by + 48);
-      _chute(canvas, since, colors.primary, colors.primary);
+      _chute(canvas, since, colors.primary);
       canvas.restore();
     }
 
@@ -491,24 +484,24 @@ class _BalloonPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _chute(Canvas canvas, double since, Color paint, Color lines) {
+  void _chute(Canvas canvas, double since, Color paint) {
     const seconds = 2.2;
     final p = math.min(1.0, since / seconds);
     // y: 96 units down, EASE_OUT. Rotate: four eased keyframes. Opacity: 0, 1,
     // 1, 0 at 0, 8%, 70%, 100%.
     final y = 96 * _easeOut(p);
-    final rotation = _keyframes(const [-10, 8, -5, 3, 0], p);
-    final opacity = _keyframeOpacity(p);
+    final rotation = beuiCrashKeyframes(const [-10, 8, -5, 3, 0], p);
+    final opacity = beuiCrashChuteOpacity(p);
     canvas
       ..save()
       ..translate(0, y)
       ..rotate(rotation * math.pi / 180);
-    final scale = _spring(casinoSwapSpring, 0.5, 1, since);
+    final scale = beuiCrashSpringAt(casinoSwapSpring, 0.5, 1, since);
     _layer(canvas, opacity, () {
       canvas
         ..save()
         ..scale(scale);
-      _parachute(canvas, paint, lines);
+      beuiCrashParachute(canvas, paint);
       canvas.restore();
     });
     canvas.restore();
@@ -748,40 +741,6 @@ class _BalloonPainter extends CustomPainter {
   bool shouldRepaint(covariant _BalloonPainter oldDelegate) => false;
 }
 
-// Keyframes spread evenly over [0, 1], each segment eased.
-double _keyframes(List<double> values, double p) {
-  final segments = values.length - 1;
-  final scaled = p.clamp(0.0, 1.0) * segments;
-  final index = math.min(scaled.floor(), segments - 1);
-  final local = scaled - index;
-  return values[index] +
-      (values[index + 1] - values[index]) * _easeInOut(local);
-}
-
-// The chute's opacity: 0, 1, 1, 0 at 0%, 8%, 70% and 100%.
-double _keyframeOpacity(double p) {
-  if (p < 0.08) return p / 0.08;
-  if (p < 0.7) return 1;
-  return math.max(0, (1 - p) / 0.3);
-}
-
-// The parachute that opens at a cash out: a scalloped canopy, three lines and
-// the player.
-void _parachute(Canvas canvas, Color paint, Color lines) {
-  canvas.drawPath(
-    beuiSvgPath('M-9,0Q-9,-11 0,-11Q9,-11 9,0Q6,-3 3,0Q0,-3 -3,0Q-6,-3 -9,0Z'),
-    Paint()..color = paint,
-  );
-  canvas.drawPath(
-    beuiSvgPath('M-9,0L0,10M0,0L0,10M9,0L0,10'),
-    Paint()
-      ..color = lines.withValues(alpha: 0.6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.75,
-  );
-  canvas.drawCircle(const Offset(0, 11.5), 2, Paint()..color = paint);
-}
-
 void _dashedLine(
   Canvas canvas,
   Offset from,
@@ -834,7 +793,7 @@ void _label(
 
 double _nextStep(double step) {
   final unit =
-      (step / math.pow(10, (math.log(step) / math.ln10 + 1e-9).floor()))
+      (step / math.pow(10.0, (math.log(step) / math.ln10 + 1e-9).floor()))
           .round();
   return double.parse((step * (unit == 2 ? 2.5 : 2)).toStringAsPrecision(12));
 }
@@ -980,7 +939,12 @@ class _MiniPainter extends CustomPainter {
         miniature.reduce ? 1 : ((seconds - delay) / duration).clamp(0.0, 1.0);
     double pop(double delay) => miniature.reduce
         ? 1
-        : _spring(casinoSwapSpring, 0.25, 1, seconds - delay).clamp(0.0, 1.0);
+        : beuiCrashSpringAt(
+            casinoSwapSpring,
+            0.25,
+            1,
+            seconds - delay,
+          ).clamp(0.0, 1.0);
     final rose = _rose;
     final line = Paint()
       ..color = colors.border
@@ -1045,7 +1009,7 @@ class _MiniPainter extends CustomPainter {
         ..save()
         ..translate(40, cashY - 5)
         ..scale(s);
-      _parachute(canvas, colors.primary, colors.primary);
+      beuiCrashParachute(canvas, colors.primary);
       canvas.restore();
     }
     final crashY = y(miniature.crash);

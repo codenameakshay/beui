@@ -346,6 +346,8 @@ class _BeuiPlinkoState extends State<BeuiPlinko>
     );
     if (_reducedMotion(context)) {
       _land(trajectory.slot);
+      // The slot's pulse is a fade, so it still plays, and needs frames to end.
+      _startTicker();
       return;
     }
     setState(() => _flights.add(_BallFlight(trajectory)));
