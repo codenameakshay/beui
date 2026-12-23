@@ -54,6 +54,27 @@ jobs:
           BEUI_SKIP_GOLDENS: "1"
         run: flutter test
 
+  min-flutter:
+    name: Oldest Flutter (analyze lib)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # The minimum in pubspec.yaml. The other jobs only test the latest.
+          flutter-version: 3.44.2
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze lib
+
   example:
     name: Example (analyze + test)
     runs-on: ubuntu-latest
