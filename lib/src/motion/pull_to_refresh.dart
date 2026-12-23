@@ -4,9 +4,23 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
+
+/// English strings for [BeuiPullToRefresh]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `pullToRefresh`, the same keys as the source's
+/// `pullToRefreshMessages`. `label` names the refreshable region.
+const Map<String, String> beuiPullToRefreshMessages = {
+  'pulling': 'Pull to refresh',
+  'release': 'Release to refresh',
+  'refreshing': 'Refreshing',
+  'label': 'Refreshable content',
+};
 
 /// Pull-gesture lifecycle for [BeuiPullToRefresh] (source `PullToRefreshStatus`).
 enum BeuiPullToRefreshStatus {
@@ -49,7 +63,8 @@ class BeuiPullToRefresh extends StatefulWidget {
     this.pullingLabel,
     this.releaseLabel,
     this.refreshingLabel,
-    this.semanticLabel = 'Refreshable content',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -74,17 +89,26 @@ class BeuiPullToRefresh extends StatefulWidget {
   /// Content offset in logical pixels while refreshing.
   final double holdDistance;
 
-  /// Label shown while pulling below threshold. Defaults to "Pull to refresh".
+  /// Label shown while pulling below threshold. Null uses [labels], then the
+  /// locale provider, then "Pull to refresh". A custom label is spoken with
+  /// the default text, since a widget has no string to read out.
   final Widget? pullingLabel;
 
-  /// Label shown once past threshold. Defaults to "Release to refresh".
+  /// Label shown once past threshold. Null uses [labels], then the locale
+  /// provider, then "Release to refresh".
   final Widget? releaseLabel;
 
-  /// Label shown during refresh. Defaults to "Refreshing".
+  /// Label shown during refresh. Null uses [labels], then the locale provider,
+  /// then "Refreshing".
   final Widget? refreshingLabel;
 
-  /// Accessibility label for the refreshable region (source `ariaLabel`).
-  final String semanticLabel;
+  /// Accessibility label for the refreshable region (source `ariaLabel`). Null
+  /// uses [labels], then the locale provider, then "Refreshable content".
+  final String? semanticLabel;
+
+  /// Overrides any built-in string (see [beuiPullToRefreshMessages]). A direct
+  /// [semanticLabel] or label widget still wins.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiPullToRefresh> createState() => _BeuiPullToRefreshState();
@@ -304,6 +328,12 @@ class _BeuiPullToRefreshState extends State<BeuiPullToRefresh> {
     // stays seeded at the real position — letting the release spring start
     // from where the finger left off instead of from a stale 0.
     final snapY = _dragging || reduce;
+    final t = BeuiTranslator.of(
+      context,
+      'pullToRefresh',
+      beuiPullToRefreshMessages,
+      widget.labels,
+    );
 
     final defaultLabelStyle = TextStyle(
       fontSize: 11,
@@ -319,17 +349,15 @@ class _BeuiPullToRefreshState extends State<BeuiPullToRefresh> {
         _ => widget.pullingLabel,
       };
       if (custom != null) return custom;
-      final text = switch (s) {
-        BeuiPullToRefreshStatus.refreshing => 'Refreshing',
-        BeuiPullToRefreshStatus.ready => 'Release to refresh',
-        _ => 'Pull to refresh',
-      };
-      return Text(text, style: defaultLabelStyle, textAlign: TextAlign.center);
+      return Text(
+        _statusText(t, _status),
+        style: defaultLabelStyle,
+        textAlign: TextAlign.center,
+      );
     }
 
     return Semantics(
-      label: widget.semanticLabel,
-      liveRegion: true,
+      label: widget.semanticLabel ?? t('label'),
       container: true,
       child: Listener(
         behavior: HitTestBehavior.translucent,
@@ -379,6 +407,18 @@ class _BeuiPullToRefreshState extends State<BeuiPullToRefresh> {
                             : const AlwaysScrollableScrollPhysics(),
                         child: widget.child,
                       ),
+                    ),
+                  ),
+
+                  // The source's polite live region: speaks the status when it
+                  // changes, not at mount. Kept outside the indicator's fade,
+                  // which would take its semantics out of the tree at zero.
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    child: _StatusSpeech(
+                      status: _status,
+                      text: _statusText(t, _status),
                     ),
                   ),
 
@@ -441,6 +481,41 @@ class _BeuiPullToRefreshState extends State<BeuiPullToRefresh> {
       ),
     );
   }
+}
+
+/// The default status text, from the translator.
+String _statusText(BeuiTranslator t, BeuiPullToRefreshStatus status) =>
+    switch (status) {
+      BeuiPullToRefreshStatus.refreshing => t('refreshing'),
+      BeuiPullToRefreshStatus.ready => t('release'),
+      _ => t('pulling'),
+    };
+
+/// Speaks a status once, when it changes, the way the source's `aria-live`
+/// indicator does. Silent at mount.
+class _StatusSpeech extends StatefulWidget {
+  const _StatusSpeech({required this.status, required this.text});
+
+  final BeuiPullToRefreshStatus status;
+  final String text;
+
+  @override
+  State<_StatusSpeech> createState() => _StatusSpeechState();
+}
+
+class _StatusSpeechState extends State<_StatusSpeech> {
+  // Held until the status changes again. The indicator rebuilds every frame
+  // while it animates, so this must not reset on those rebuilds.
+  String _spoken = '';
+
+  @override
+  void didUpdateWidget(_StatusSpeech oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.status != oldWidget.status) _spoken = widget.text;
+  }
+
+  @override
+  Widget build(BuildContext context) => BeuiAnnouncer(_spoken);
 }
 
 // ---------------------------------------------------------------------------
