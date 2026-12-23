@@ -506,62 +506,60 @@ void main() {
       expect(errors.single, isA<StateError>());
     });
 
-    testWidgets(
-      'late file preview reads are ignored after disposal',
-      (tester) async {
-        final controller = BeuiAttachmentUploadController();
-        var streamOpens = 0;
-        var streamCancels = 0;
-        final bytes = StreamController<List<int>>(
-          onCancel: () {
-            streamCancels++;
-          },
-        );
-        final bytesDone = bytes.done;
-        final errors = <Object>[];
-        final file = BeuiUploadFile(
+    testWidgets('late file preview reads are ignored after disposal', (
+      tester,
+    ) async {
+      final controller = BeuiAttachmentUploadController();
+      var streamOpens = 0;
+      var streamCancels = 0;
+      final bytes = StreamController<List<int>>(
+        onCancel: () {
+          streamCancels++;
+        },
+      );
+      final bytesDone = bytes.done;
+      final errors = <Object>[];
+      final file = BeuiUploadFile(
+        name: 'flower.png',
+        size: 3,
+        mimeType: 'image/png',
+        readAsBytes: () async => throw StateError('unexpected byte read'),
+        openRead: () {
+          streamOpens++;
+          return bytes.stream;
+        },
+      );
+      await tester.pumpWidget(
+        _app(
+          BeuiAttachmentUpload(
+            controller: controller,
+            onAcquisitionError: (error, _) => errors.add(error),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      controller.add([
+        BeuiAttachmentUploadItem(
+          id: 'flower',
           name: 'flower.png',
+          kind: BeuiAttachmentKind.image,
           size: 3,
-          mimeType: 'image/png',
-          readAsBytes: () async => throw StateError('unexpected byte read'),
-          openRead: () {
-            streamOpens++;
-            return bytes.stream;
-          },
-        );
-        await tester.pumpWidget(
-          _app(
-            BeuiAttachmentUpload(
-              controller: controller,
-              onAcquisitionError: (error, _) => errors.add(error),
-            ),
-          ),
-        );
-        await tester.pump();
+          file: file,
+        ),
+      ]);
+      await tester.pump();
+      expect(streamOpens, 1);
 
-        controller.add([
-          BeuiAttachmentUploadItem(
-            id: 'flower',
-            name: 'flower.png',
-            kind: BeuiAttachmentKind.image,
-            size: 3,
-            file: file,
-          ),
-        ]);
-        await tester.pump();
-        expect(streamOpens, 1);
+      await tester.pumpWidget(_app(const SizedBox.shrink()));
+      expect(streamCancels, 1);
+      await bytes.close();
+      await bytesDone;
+      await tester.pump();
 
-        await tester.pumpWidget(_app(const SizedBox.shrink()));
-        expect(streamCancels, 1);
-        await bytes.close();
-        await bytesDone;
-        await tester.pump();
-
-        expect(errors, isEmpty);
-        expect(tester.takeException(), isNull);
-      },
-      timeout: const Timeout(Duration(seconds: 30)),
-    );
+      expect(errors, isEmpty);
+      expect(tester.takeException(), isNull);
+    }, timeout: const Timeout(Duration(seconds: 30)));
 
     testWidgets('file previews read only when displayed and bound decoding', (
       tester,
