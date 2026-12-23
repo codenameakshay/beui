@@ -1055,8 +1055,8 @@ class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
           child: ImageFiltered(
             key: ValueKey('mines-icon-blur-$tile'),
             imageFilter: ui.ImageFilter.blur(
-              sigmaX: 4 * (1 - progress),
-              sigmaY: 4 * (1 - progress),
+              sigmaX: beuiBlurSigma(4) * (1 - progress),
+              sigmaY: beuiBlurSigma(4) * (1 - progress),
             ),
             child: Transform.scale(
               key: ValueKey('mines-icon-scale-$tile'),
@@ -1221,7 +1221,10 @@ class _MinesResultLayerState extends State<_MinesResultLayer> {
                 builder: (context, opacity, _) => Opacity(
                   opacity: opacity,
                   child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2),
+                    filter: ui.ImageFilter.blur(
+                      sigmaX: beuiBlurSigma(2),
+                      sigmaY: beuiBlurSigma(2),
+                    ),
                     child: Semantics(
                       button: true,
                       label: data.t('hideResult'),

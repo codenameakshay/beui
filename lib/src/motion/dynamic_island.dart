@@ -340,7 +340,7 @@ class _SlotTransitionState extends State<_SlotTransition> {
           motion: _contentSpring,
           builder: (context, t, inner) {
             final clamped = t.clamp(0.0, 1.0);
-            final sigma = 2.5 * (1 - clamped); // blur(5px) ≈ σ2.5
+            final sigma = beuiBlurSigma(5) * (1 - clamped);
             final body = ImageFiltered(
               enabled: sigma > 0.05,
               imageFilter: ImageFilter.blur(

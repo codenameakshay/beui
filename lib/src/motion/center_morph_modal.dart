@@ -117,7 +117,7 @@ class BeuiCenterMorphModal extends StatelessWidget {
       barrier: true,
       // source: bg-background/10 + backdrop-blur-sm
       barrierColor: colors.background.withValues(alpha: 0.10),
-      barrierBlur: beuiBlurSigma(4), // blur-sm (4px) → σ2
+      barrierBlur: beuiBlurSigma(8), // backdrop-blur-sm
       barrierDismissible: dismissible,
       barrierLabel: t('dismiss'),
       barrierEnterDuration: Duration(milliseconds: reduce ? 100 : 280),

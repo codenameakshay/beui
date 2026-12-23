@@ -133,8 +133,8 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
                   child: ClipRect(
                     child: BackdropFilter(
                       filter: ImageFilter.blur(
-                        sigmaX: beuiBlurSigma(4),
-                        sigmaY: beuiBlurSigma(4),
+                        sigmaX: beuiBlurSigma(8),
+                        sigmaY: beuiBlurSigma(8),
                       ),
                       child: ColoredBox(
                         color: colors.background.withValues(alpha: 0.4),

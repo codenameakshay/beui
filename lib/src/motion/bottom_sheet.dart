@@ -152,7 +152,7 @@ class BeuiBottomSheet extends StatelessWidget {
       barrierColor: colors.background.withValues(
         alpha: 0.4,
       ), // bg-background/40
-      barrierBlur: beuiBlurSigma(4), // backdrop-blur-sm
+      barrierBlur: beuiBlurSigma(8), // backdrop-blur-sm
       // The backdrop keeps the source's DRAWER tween in both directions, even
       // under reduced motion, since it is an opacity change.
       barrierEnterDuration: _slideDuration,

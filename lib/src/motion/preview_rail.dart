@@ -180,7 +180,7 @@ class BeuiPreviewRailStyle {
 /// 32 · mass 0.6, [beuiSpringLayout]) — the tick scales spring, and the single
 /// preview card physically glides along the rail from one item's row/column to
 /// the next (the source's `layoutId` shared-layout). Inside the card the content
-/// cross-fades on each change: opacity + a 4px rise + a σ3 → 0 unblur over 180ms
+/// cross-fades on each change: opacity + a 4px rise + a blur(6px) → 0 over 180ms
 /// `EASE_OUT` (exit quicker at 120ms), mirroring the source's `AnimatePresence`.
 ///
 /// ## Touch
@@ -970,7 +970,7 @@ class _RailTickState extends State<_RailTick> {
   }
 }
 
-/// The preview surface whose content cross-fades (opacity + 4px rise + σ3 unblur,
+/// The preview surface whose content cross-fades (opacity + 4px rise + blur(6px),
 /// 180ms `EASE_OUT`; 120ms exit) when the displayed item changes — the source's
 /// keyed `AnimatePresence`. Opacity-only under [reduce].
 class _PreviewCard extends StatelessWidget {
@@ -1025,8 +1025,9 @@ class _PreviewCard extends StatelessWidget {
               animation: animation,
               builder: (context, inner) {
                 final t = animation.value;
-                final blur = beuiBlurSigma(6) * (1 - t);
-                // Enter: y 4 → 0 (source `y: 4 → 0`, blur(6px) → 0 mapped to σ3).
+                final leaving = animation.status == AnimationStatus.reverse;
+                final blur = beuiBlurSigma(leaving ? 4 : 6) * (1 - t);
+                // Comes up from 4px below, leaves 2px up.
                 // The filter is always here, only switched off: taking it away
                 // would start the preview over.
                 return ImageFiltered(
@@ -1037,7 +1038,7 @@ class _PreviewCard extends StatelessWidget {
                     tileMode: TileMode.decal,
                   ),
                   child: Transform.translate(
-                    offset: Offset(0, 4 * (1 - t)),
+                    offset: Offset(0, (leaving ? -2 : 4) * (1 - t)),
                     child: inner,
                   ),
                 );

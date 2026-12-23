@@ -1,4 +1,4 @@
-## Unreleased
+## 4.0.0
 
 This release brings beUI level with the source at commit `2a02046`: more than 40 new widgets, sounds, translations, and an update to almost every existing one.
 
@@ -15,6 +15,7 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * `BeuiTimeline` cards no longer lift on hover, which the source never did.
 * On touch, the first tap on `BeuiExpandableActionBar` now opens its labels and the second one acts, as in the source. Pass `expandOnHover: false` to make every tap act.
 * `BeuiTabs` without a width limit, such as in a `Row`, is as wide as its tabs instead of 448px.
+* Every blur is as strong as on beui.dev, which is about twice what it was. `BeuiOverlay.barrierBlur` is unchanged: it is the sigma. `BeuiScrollReveal.blur`, `BeuiTextReveal.blur` and `BeuiGlass.blur` keep their numbers and now blur by that many pixels, as CSS does.
 * Many radii, weights and paddings changed with the source. Update golden images that contain beUI widgets.
 
 ### Translations

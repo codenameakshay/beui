@@ -394,7 +394,7 @@ class _MorphingPanelState extends State<_MorphingPanel> {
         // Entering views rise from below (y: 8 → 0); exiting views rise up
         // and out (y: 0 → -8) — one continuous upward roll, the source's
         // popLayout cross-fade. Both directions ease EASE_OUT *forward*;
-        // source blur(4px) → σ2.
+        // source blur(4px).
         final exiting =
             animation.status == AnimationStatus.reverse ||
             animation.status == AnimationStatus.dismissed;

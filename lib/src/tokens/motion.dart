@@ -154,21 +154,17 @@ const beuiSpringScroll = SpringMotion(
 // Blur convention
 // ---------------------------------------------------------------------------
 
-/// Converts a source CSS `blur(N px)` radius to the Flutter [ImageFilter]
-/// sigma used **everywhere** in this library: `σ = px / 2`.
+/// The [ImageFilter] sigma for a source CSS `blur(N px)`.
 ///
-/// The CSS spec relates its blur radius to a Gaussian as roughly `σ ≈ px / 2`
-/// (the spec words it as "a standard deviation equal to half the blur
-/// length"), and Flutter's `ImageFilter.blur` takes the standard deviation
-/// directly. Every component that ports a `filter: blur(Npx)` /
-/// `backdrop-filter: blur(Npx)` value MUST route it through this function so
-/// an identical source value renders identically across components — do not
-/// pass raw pixel values as sigma.
+/// The two are the same number: the CSS Filter Effects spec defines the length
+/// of `filter: blur()` and `backdrop-filter: blur()` as the standard deviation
+/// of the Gaussian, which is what `ImageFilter.blur` takes. (A `box-shadow` blur
+/// is different: there the standard deviation is half the length.)
 ///
-/// Intensity budget (mirrors the repo's motion rules): animated/motion blur
-/// stays ≤ σ5 (source values up to `blur(10px)`), and static glass surfaces
-/// (backdrops, frosted panels) may go up to σ10 (`blur(20px)`).
-double beuiBlurSigma(double cssBlurPx) => cssBlurPx / 2;
+/// Every ported blur goes through here, with the length the source writes.
+/// Upstream's Tailwind 4 names are `backdrop-blur-xs` 4, `-sm` 8, `-md` 12,
+/// `-lg` 16, `-xl` 24 and `-2xl` 40.
+double beuiBlurSigma(double cssBlurPx) => cssBlurPx;
 
 // ---------------------------------------------------------------------------
 // Reduced-motion resolver

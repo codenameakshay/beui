@@ -109,7 +109,7 @@ class BeuiInputStyle {
 /// error (matching the source's `transition-colors duration-200`). When an
 /// [error] first appears the field **shakes** on a keyframed
 /// `x: [0, -6, 6, -4, 4, -2, 0]` over 450ms; a string [error] also reveals an
-/// alert message that slides down 4px and unblurs (σ2) over 200ms. Passing
+/// alert message that slides down 4px and unblurs from 4px over 200ms. Passing
 /// [success] swaps the right slot for a green check that **strokes itself on**
 /// (a `CustomPaint` path-draw, 350ms EASE_OUT).
 ///
@@ -658,7 +658,7 @@ class _CheckPainter extends CustomPainter {
       old.progress != progress || old.color != color;
 }
 
-/// The alert message under the field. Animates in (slide-down 4px + unblur σ2,
+/// The alert message under the field. Animates in (slide-down 4px + unblur,
 /// 200ms) when [message] appears and out when it clears — opacity-only under
 /// [reduce]. Uses an [AnimatedSwitcher] so add/remove both animate, mirroring
 /// the source's `AnimatePresence`.
@@ -689,7 +689,7 @@ class _ErrorMessage extends StatelessWidget {
       ),
       transitionBuilder: (child, animation) {
         if (reduce) return FadeTransition(opacity: animation, child: child);
-        // y: -4 → 0, blur(4px) → 0 (σ2 → 0).
+        // y: -4 → 0, blur(4px) → 0.
         return FadeTransition(
           opacity: animation,
           child: AnimatedBuilder(

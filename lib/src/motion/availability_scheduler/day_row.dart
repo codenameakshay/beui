@@ -539,7 +539,7 @@ class _PresenceSlot extends StatelessWidget {
         Widget body = inner!;
         if (!reduce) {
           final y = (exiting ? exitY : enterY) * (1 - t);
-          final sigma = (blurPx / 2) * (1 - opacity); // blur(px) → σ = px/2
+          final sigma = beuiBlurSigma(blurPx) * (1 - opacity);
           if (sigma > 0.05) {
             body = ImageFiltered(
               imageFilter: ImageFilter.blur(

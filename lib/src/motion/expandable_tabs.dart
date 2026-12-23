@@ -480,7 +480,7 @@ class _Tab extends StatelessWidget {
                       if (raw <= 0.001) return const SizedBox.shrink();
                       Widget body = Opacity(opacity: t, child: child);
                       if (!reduce) {
-                        final sigma = (1 - t) * 1.5; // blur(3px) ≈ σ1.5
+                        final sigma = (1 - t) * beuiBlurSigma(3);
                         if (sigma > 0.05) {
                           body = ImageFiltered(
                             imageFilter: ImageFilter.blur(
@@ -542,7 +542,7 @@ class _PanelTransition extends StatelessWidget {
         final exiting = animation.status == AnimationStatus.reverse;
         if (exiting) {
           final t = beuiEaseOut.transform(animation.value);
-          final sigma = (1 - t) * 2; // blur(4px) ≈ σ2
+          final sigma = (1 - t) * beuiBlurSigma(4);
           Widget body = child;
           if (sigma > 0.05) {
             body = ImageFiltered(
@@ -572,7 +572,7 @@ class _PanelTransition extends StatelessWidget {
           motion: _contentSpring,
           builder: (context, t, inner) {
             final clamped = t.clamp(0.0, 1.0);
-            final sigma = (1 - clamped) * 2;
+            final sigma = (1 - clamped) * beuiBlurSigma(4);
             Widget body = inner!;
             if (sigma > 0.05) {
               body = ImageFiltered(

@@ -232,7 +232,7 @@ void main() {
                   .toString(),
             )![1]!,
           );
-          expect(sigma, closeTo(0.898183251760889, 0.002));
+          expect(sigma, closeTo(1.796366503521778, 0.004));
           final scale = tester
               .widget<Transform>(
                 find

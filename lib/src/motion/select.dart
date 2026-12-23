@@ -1996,7 +1996,7 @@ class _OptionColumn extends StatelessWidget {
     const width = _itemDurMs / _windowMs;
     final p = beuiEaseOut.transform(((c - start) / width).clamp(0.0, 1.0));
     Widget child = row;
-    final blur = beuiBlurSigma(3) * (1 - p); // blur(3px) → σ1.5
+    final blur = beuiBlurSigma(3) * (1 - p);
     if (blur > 0.05) {
       child = ImageFiltered(
         imageFilter: ImageFilter.blur(

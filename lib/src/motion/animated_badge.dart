@@ -538,7 +538,7 @@ class _RollTransition extends StatefulWidget {
 }
 
 class _RollTransitionState extends State<_RollTransition> {
-  static const double _blurSigma = 3; // source blur(6px) → sigma 3
+  static final double _blurSigma = beuiBlurSigma(3); // source ROLL_BLUR
   static const double _enterMs = 420; // opacity/blur window (= switch duration)
   static const double _rotateMs = 280; // rotate-in window
   static const double _maxRotate = 8 * math.pi / 180; // 8°

@@ -1916,7 +1916,7 @@ class _MessageRailPreview extends StatelessWidget {
       ),
     );
 
-    // Source preview enter: opacity + 4px rise + σ3 unblur over 180ms EASE_OUT.
+    // Source preview enter: opacity + 4px rise + blur(6px) → 0 over 180ms EASE_OUT.
     return IgnorePointer(
       child: TweenAnimationBuilder<double>(
         key: ValueKey(item.id),

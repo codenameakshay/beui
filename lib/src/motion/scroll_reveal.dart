@@ -117,7 +117,7 @@ class _BeuiScrollRevealState extends State<BeuiScrollReveal>
       builder: (context, t, child) {
         Widget body = child!;
         if (!reduce) {
-          final sigma = (1 - t) * widget.blur / 2; // blur(Npx) ≈ σ N/2
+          final sigma = (1 - t) * beuiBlurSigma(widget.blur);
           // Always here, only switched off: taking the filter away would start
           // the content over.
           body = ImageFiltered(

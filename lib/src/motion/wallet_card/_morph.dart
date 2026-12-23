@@ -380,7 +380,7 @@ class _MorphBox extends StatelessWidget {
     );
     final clipped = ClipRRect(borderRadius: rrect, child: content);
     if (reduce) return clipped;
-    // backdrop-blur-md (12px → σ6, within the σ10 static-glass budget).
+    // backdrop-blur-md (12px).
     return ClipRRect(
       borderRadius: rrect,
       child: BackdropFilter(

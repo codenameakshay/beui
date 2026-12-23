@@ -58,8 +58,8 @@ const Duration _hintLength = Duration(milliseconds: 1600);
 // A gap longer than this between two position changes is a standstill.
 const int _stillMicros = 40000;
 
-// The chip blur: backdrop-blur-sm is blur(4px).
-final double _chipSigma = beuiBlurSigma(4);
+// The chip blur: backdrop-blur-sm.
+final double _chipSigma = beuiBlurSigma(8);
 
 // Lucide's chevron paths, as in lucide-react 1.16.0.
 const String _chevronLeftD = 'm15 18-6-6 6-6';

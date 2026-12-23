@@ -149,7 +149,7 @@ class BeuiStatefulButton extends StatelessWidget {
                   side: _IconSide.leading,
                   reduce: reduce,
                 ),
-                BeuiCascadeText(_textFor(t)),
+                BeuiCascadeText(_textFor(t), blur: 6),
                 _IconSlot(
                   icon: _trailingIcon,
                   spinner: false,
@@ -174,7 +174,7 @@ class BeuiStatefulButton extends StatelessWidget {
 enum _IconSide { leading, trailing }
 
 // Source ICON_VARIANTS tokens (stateful.tsx).
-const double _iconBlurSigma = 3; // ROLL_BLUR blur(6px) → sigma 3
+final double _iconBlurSigma = beuiBlurSigma(6); // ROLL_BLUR blur(6px)
 const int _iconExitMs = 160; // exit `duration: 0.16`
 
 /// A single leading/trailing icon cell — the Flutter port of the source's

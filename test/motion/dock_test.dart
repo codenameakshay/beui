@@ -101,7 +101,7 @@ void main() {
       expect(_pillCount(tester), 1);
     });
 
-    testWidgets('bar is frosted glass: one backdrop blur at sigma 12', (
+    testWidgets('bar is frosted glass: one backdrop blur of 24px', (
       tester,
     ) async {
       await tester.pumpWidget(_app());
@@ -114,10 +114,10 @@ void main() {
       // Exactly one frosted surface (backdrop-blur-xl) behind the bar.
       expect(filters, findsOneWidget);
 
-      // backdrop-blur-xl = 24px CSS blur → sigma 24/2 = 12.
+      // backdrop-blur-xl is 24px, and a CSS blur length is the sigma.
       final filter = tester.widget<BackdropFilter>(filters).filter;
       expect(filter, isA<ImageFilter>());
-      expect(filter.toString(), contains('12.0'));
+      expect(filter.toString(), contains('24.0'));
     });
 
     testWidgets('active pill glides to the newly active item', (tester) async {

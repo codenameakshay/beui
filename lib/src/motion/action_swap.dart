@@ -52,9 +52,8 @@ const _rollExitDuration = Duration(
 ); // ROLL_EXIT_TRANSITION 0.14s
 const _widthDuration = Duration(milliseconds: 220); // inline `width 220ms`
 
-// Blur radii. Framer `blur(Npx)` → sigma N/2 in Flutter's ImageFilter.
-const _swapBlurSigma = 4.0; // SWAP_BLUR blur(8px)
-const _rollBlurSigma = 1.5; // ROLL_BLUR blur(3px)
+final _swapBlurSigma = beuiBlurSigma(2); // SWAP_BLUR blur(2px)
+final _rollBlurSigma = beuiBlurSigma(3); // ROLL_BLUR blur(3px)
 
 /// Framer Motion's built-in `"easeInOut"` is cubic-bezier(0.42, 0, 0.58, 1),
 /// i.e. Flutter's [Curves.easeInOut]. The source's `BLUR_TRANSITION.ease`

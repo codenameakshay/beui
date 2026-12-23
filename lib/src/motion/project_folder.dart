@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
@@ -793,72 +794,87 @@ class _FolderFront extends StatelessWidget {
   final BeuiColors colors;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: colors.background.withValues(alpha: 0.9),
-      border: Border.all(
-        color: colors.border.withValues(alpha: colors.border.a * 0.8),
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(16),
+    // Source `bg-background/60 backdrop-blur-2xl`: the cards show through, soft.
+    child: BackdropFilter(
+      filter: ImageFilter.blur(
+        sigmaX: beuiBlurSigma(40),
+        sigmaY: beuiBlurSigma(40),
       ),
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 64),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            heightFactor: 1,
-            child: Padding(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.background.withValues(alpha: 0.6),
+          border: Border.all(
+            color: colors.border.withValues(alpha: colors.border.a * 0.8),
+          ),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                heightFactor: 1,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.foreground,
+                      fontSize: 20,
+                      height: 1.25, // leading-tight
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Container(
+              constraints: const BoxConstraints(minHeight: 48),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.foreground,
-                  fontSize: 20,
-                  height: 1.25, // leading-tight
-                  fontWeight: FontWeight.w500,
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: colors.border.withValues(
+                      alpha: colors.border.a * 0.65,
+                    ),
+                  ),
                 ),
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    countText,
+                    style: TextStyle(
+                      color: colors.foreground.withValues(alpha: 0.7),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        color: colors.mutedForeground,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
+          ],
         ),
-        Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(
-                color: colors.border.withValues(alpha: colors.border.a * 0.65),
-              ),
-            ),
-          ),
-          child: Row(
-            children: [
-              Text(
-                countText,
-                style: TextStyle(
-                  color: colors.foreground.withValues(alpha: 0.7),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  description,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: TextStyle(color: colors.mutedForeground, fontSize: 14),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+      ),
     ),
   );
 }

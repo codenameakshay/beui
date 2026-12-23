@@ -33,7 +33,7 @@ const int kListStaggerMs = 35;
 /// Per-item entrance — source `ITEM` variants: from `{opacity:0, y:-6,
 /// blur(3px)}` to `{opacity:1, y:0, blur(0)}`.
 const double kItemOffsetY = -6;
-const double kItemBlurPx = 3; // → σ1.5 via beuiBlurSigma
+const double kItemBlurPx = 3;
 
 /// Shared padding for the account trigger + panel header (source `HEAD`:
 /// `flex items-center gap-2 px-2 py-1.5`) so the avatar/name stay put as the box

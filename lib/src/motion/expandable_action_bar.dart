@@ -625,7 +625,7 @@ class _Unfurl extends StatelessWidget {
         if (t <= 0.001) return const SizedBox.shrink();
         Widget body = Opacity(opacity: t, child: inner);
         if (!reduce && slide) {
-          final sigma = (1 - t) * 1.5; // blur(3px) ≈ σ1.5
+          final sigma = (1 - t) * beuiBlurSigma(3);
           if (sigma > 0.05) {
             body = ImageFiltered(
               imageFilter: ImageFilter.blur(

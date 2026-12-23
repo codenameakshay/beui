@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -210,7 +212,25 @@ class _BeuiCheckboxState extends State<BeuiCheckbox> {
           if (reduce) return fade; // opacity only under reduced motion
           return ScaleTransition(
             scale: Tween<double>(begin: 0.5, end: 1).animate(animation),
-            child: fade,
+            child: AnimatedBuilder(
+              animation: animation,
+              child: fade,
+              // Only the mark that leaves blurs, to 4px.
+              builder: (context, child) {
+                final sigma = animation.status == AnimationStatus.reverse
+                    ? beuiBlurSigma(4) * (1 - animation.value)
+                    : 0.0;
+                return ImageFiltered(
+                  enabled: sigma > 0.05,
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: sigma,
+                    sigmaY: sigma,
+                    tileMode: TileMode.decal,
+                  ),
+                  child: child,
+                );
+              },
+            ),
           );
         },
         child: showMark

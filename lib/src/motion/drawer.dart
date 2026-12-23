@@ -123,7 +123,7 @@ class BeuiDrawer extends StatelessWidget {
       barrier: true,
       barrierColor: const Color(0x66000000), // bg-black/40
       // backdrop-blur-sm, through the library's blur helper.
-      barrierBlur: beuiBlurSigma(4),
+      barrierBlur: beuiBlurSigma(8), // backdrop-blur-sm
       barrierDismissible: dismissible,
       barrierEnterDuration: reduce ? _fadeIn : _scrimIn,
       barrierExitDuration: _scrimOut,

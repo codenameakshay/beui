@@ -995,7 +995,9 @@ class _CrashMultiplierState extends State<_CrashMultiplier>
         final t = _settle.value;
         final swell = finalNow || reduce ? 1.0 : _swell.value;
         final finalScale = reduce ? 1.0 : 0.96 + 0.04 * t;
-        final blur = finalNow && !reduce ? 2 * (1 - t).clamp(0.0, 1.0) : 0.0;
+        final blur = finalNow && !reduce
+            ? beuiBlurSigma(4) * (1 - t).clamp(0.0, 1.0)
+            : 0.0;
         Widget out = Transform.scale(
           scale: finalNow ? finalScale : swell,
           child: child,
@@ -1201,7 +1203,7 @@ class _StatusPillState extends State<_StatusPill>
       content = line.badge
           ? Transform.scale(scale: 0.96 + 0.04 * t, child: content)
           : Transform.translate(offset: Offset(0, 4 * (1 - t)), child: content);
-      final sigma = 2 * (1 - p);
+      final sigma = beuiBlurSigma(4) * (1 - p);
       if (sigma > 0.01) {
         content = ImageFiltered(
           imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),

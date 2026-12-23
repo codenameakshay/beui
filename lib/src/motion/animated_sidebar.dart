@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -2327,14 +2328,19 @@ class _Submenu extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final child in children)
-                _SubButton(
-                  key: itemKeys[child.id],
-                  item: child,
-                  isActive: selectedId == child.id,
-                  colors: colors,
+              for (final (index, child) in children.indexed)
+                _SubReveal(
+                  key: ValueKey(child.id),
+                  index: index,
                   reduce: reduce,
-                  onTap: child.disabled ? null : () => onSelect(child.id),
+                  child: _SubButton(
+                    key: itemKeys[child.id],
+                    item: child,
+                    isActive: selectedId == child.id,
+                    colors: colors,
+                    reduce: reduce,
+                    onTap: child.disabled ? null : () => onSelect(child.id),
+                  ),
                 ),
             ],
           ),
@@ -2371,6 +2377,76 @@ class _Submenu extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A submenu row's way in (source `SUBMENU_ITEM_VARIANTS`): it drops 6px and
+/// clears a 3px blur over 180ms, 45ms after the row above it.
+class _SubReveal extends StatefulWidget {
+  const _SubReveal({
+    required this.index,
+    required this.reduce,
+    required this.child,
+    super.key,
+  });
+
+  final int index;
+  final bool reduce;
+  final Widget child;
+
+  @override
+  State<_SubReveal> createState() => _SubRevealState();
+}
+
+class _SubRevealState extends State<_SubReveal>
+    with SingleTickerProviderStateMixin {
+  static const int _moveMs = 180;
+  late final int _delayMs = 35 + 45 * widget.index;
+  late final AnimationController _enter;
+
+  @override
+  void initState() {
+    super.initState();
+    _enter = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: _delayMs + _moveMs),
+      value: widget.reduce ? 1 : 0,
+    );
+    if (!widget.reduce) _enter.forward();
+  }
+
+  @override
+  void dispose() {
+    _enter.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _enter,
+    child: widget.child,
+    builder: (context, child) {
+      final elapsed = _enter.value * (_delayMs + _moveMs) - _delayMs;
+      final p = widget.reduce
+          ? 1.0
+          : beuiEaseOut.transform((elapsed / _moveMs).clamp(0.0, 1.0));
+      final sigma = beuiBlurSigma(3) * (1 - p);
+      return Opacity(
+        opacity: p,
+        child: Transform.translate(
+          offset: Offset(0, -6 * (1 - p)),
+          child: ImageFiltered(
+            enabled: sigma > 0.05,
+            imageFilter: ImageFilter.blur(
+              sigmaX: sigma,
+              sigmaY: sigma,
+              tileMode: TileMode.decal,
+            ),
+            child: child,
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _SubButton extends StatefulWidget {

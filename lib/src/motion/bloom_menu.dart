@@ -1069,7 +1069,7 @@ class _CellState extends State<_Cell> with BeuiInputModalityAware {
             motion: _itemSpring,
             builder: (context, t, inner) {
               final clamped = t.clamp(0.0, 1.0);
-              final sigma = 3.0 * (1 - clamped); // blur(6px) ≈ σ3
+              final sigma = beuiBlurSigma(6) * (1 - clamped);
               Widget body = inner!;
               if (sigma > 0.05) {
                 body = ImageFiltered(

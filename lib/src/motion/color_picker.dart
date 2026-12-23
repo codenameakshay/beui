@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
@@ -1729,7 +1730,7 @@ class _TriggerHexState extends State<_TriggerHex> {
                           opacity: p,
                           child: Transform.translate(
                             offset: Offset(reduce ? 0 : -4 * (1 - p), 0),
-                            child: child,
+                            child: _blurred(reduce ? 0 : 3 * (1 - p), child!),
                           ),
                         ),
                 ),
@@ -1776,6 +1777,20 @@ class BeuiColorPickerContent extends StatelessWidget {
             ),
     );
   }
+}
+
+/// [child] under a CSS `blur([px])`.
+Widget _blurred(double px, Widget child) {
+  final sigma = beuiBlurSigma(math.max(0, px));
+  return ImageFiltered(
+    enabled: sigma > 0.05,
+    imageFilter: ImageFilter.blur(
+      sigmaX: sigma,
+      sigmaY: sigma,
+      tileMode: TileMode.decal,
+    ),
+    child: child,
+  );
 }
 
 class _PickerReveal extends StatefulWidget {
@@ -1841,7 +1856,11 @@ class _PickerRevealState extends State<_PickerReveal> {
     builder: (context, p, child) => Opacity(
       opacity: (widget.invert ? 1 - p : p).clamp(0, 1),
       child: widget.movement && !MediaQuery.disableAnimationsOf(context)
-          ? Transform.translate(offset: Offset(0, -6 * (1 - p)), child: child)
+          ? Transform.translate(
+              offset: Offset(0, -6 * (1 - p)),
+              // Clears as it arrives; it only fades on the way out.
+              child: _blurred(widget.open ? 4 * (1 - p) : 0, child!),
+            )
           : child,
     ),
   );

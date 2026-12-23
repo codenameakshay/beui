@@ -19,13 +19,16 @@ import '_engine.dart';
 /// plain crisp text.
 class BeuiCascadeText extends StatefulWidget {
   /// Creates a cascade text.
-  const BeuiCascadeText(this.text, {this.style, super.key});
+  const BeuiCascadeText(this.text, {this.style, this.blur = 3, super.key});
 
   /// The text to show.
   final String text;
 
   /// Text style; null uses the ambient [DefaultTextStyle].
   final TextStyle? style;
+
+  /// How far each letter blurs as it rolls, in the source's CSS pixels.
+  final double blur;
 
   @override
   State<BeuiCascadeText> createState() => _BeuiCascadeTextState();
@@ -36,7 +39,7 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
   static const int _staggerMs = 25; // source CASCADE_STAGGER 0.025s
   static const int _enterMs = 360; // covers the SPRING_SWAP settle
   static const int _exitMs = 160; // source exit 0.16s
-  static const double _blur = 3; // source ROLL_BLUR blur(6px) → sigma 3
+  double get _blur => beuiBlurSigma(widget.blur);
 
   late final AnimationController _controller;
   late String _current = widget.text;

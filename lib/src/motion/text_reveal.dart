@@ -66,9 +66,7 @@ class BeuiTextReveal extends StatefulWidget {
   /// Delay before the first unit starts (source `delay`).
   final Duration delay;
 
-  /// Initial blur in CSS pixels (source `blur`, default 12). Applied as a
-  /// Gaussian sigma of `blur / 2` (CSS `blur(Npx)` ≈ sigma N/2), capped at
-  /// sigma 5 per the library's motion-blur budget.
+  /// Initial blur in CSS pixels (source `blur`, default 12).
   final double blur;
 
   /// Initial vertical offset as a fraction of the unit's line height (source
@@ -358,8 +356,7 @@ class _Unit extends StatelessWidget {
         final bp = beuiEaseOut.transform(
           ((elapsedMs - startMs) / _blurMs).clamp(0.0, 1.0),
         );
-        // CSS blur(Npx) → sigma N/2, capped at the sigma-5 motion-blur budget.
-        final sigma = ((1 - bp) * blur / 2).clamp(0.0, 5.0);
+        final sigma = (1 - bp) * beuiBlurSigma(blur);
 
         Widget glyph = Text(text, style: style);
         if (sigma > 0.05) {

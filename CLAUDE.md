@@ -43,7 +43,7 @@ Intended layout for the package:
 - **`motor` stays an implementation detail.** The shared token constants live in `lib/src/tokens/motion.dart`, but `motor`'s builder/controller types are the animation core of nearly every component (plus the component-local bespoke springs in the spec's Motion tokens table). To keep "swap motor → rewrite a few files" true, route builder/controller construction through a thin `lib/src/motion/_engine.dart` facade — otherwise the coupling is real and per-component. Pin `motor` tighter than `^1.1.0`.
 - **Gate transform motion on reduced motion:** `MediaQuery.disableAnimationsOf(context)` → swap to `motor.NoMotion` (movement-free). `motor` does not do this for you. Reduced motion keeps opacity/color transitions and drops *movement* — it is not a blanket duration-zeroing. Centralize the check in one resolver rather than per widget.
 - **Build decorative hover effects (magnetic, tilt) on `MouseRegion`**, never `GestureDetector` — this naturally excludes touch devices, matching the source's `useHoverCapable()` gate.
-- Animate transform/opacity only; blur ≤ 10px; exits faster than entrances; UI motion < ~300ms, press feedback ~100–160ms.
+- Animate transform/opacity only; blur ≤ 10px, always through `beuiBlurSigma(cssPx)`; exits faster than entrances; UI motion < ~300ms, press feedback ~100–160ms.
 
 ### Naming
 

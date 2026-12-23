@@ -20,7 +20,7 @@ Spring-physics UI primitives, composed blocks, AI-agent surfaces and animated ch
 
 ## What this is
 
-beUI is a Flutter widget library that ports the [beUI](https://beui.dev) React motion library. Version **3.1.0** covers four families — expressive **[Components](https://beui.dev/components/motion)** (motion primitives with composable APIs), product-ready **[Blocks](https://beui.dev/components/blocks)**, **[AI Agents](https://beui.dev/components/agents)** (conversational and agent-reasoning surfaces), and **[Charts](https://beui.dev/charts)** (animated data visualizations).
+beUI is a Flutter widget library that ports the [beUI](https://beui.dev) React motion library. Version **4.0.0** covers four families — expressive **[Components](https://beui.dev/components/motion)** (motion primitives with composable APIs), product-ready **[Blocks](https://beui.dev/components/blocks)**, **[AI Agents](https://beui.dev/components/agents)** (conversational and agent-reasoning surfaces), and **[Charts](https://beui.dev/charts)** (animated data visualizations).
 
 The port's defining goal is **motion fidelity**. Framer Motion springs are parameterized by `stiffness`, `damping`, and `mass` — the exact same physical parameters as Flutter's `SpringDescription` — so the source's spring tokens carry over unchanged (trajectories validated within tolerance, not pixel-matched to Framer). Components don't approximate the feel with `Curves.elasticOut`; they use the real physics through [`motor`](https://pub.dev/packages/motor).
 
@@ -30,14 +30,18 @@ The port's defining goal is **motion fidelity**. Framer Motion springs are param
 - 🧩 **Native APIs** — controlled/uncontrolled `value` + `onChanged` pairs, framework-native `IconData`/`Widget` icon props, variants as Dart enums.
 - 🪟 **One overlay foundation** — every floating surface (tooltip, drawer, sheet, modal, command palette) builds on a shared `BeuiOverlay`.
 
-> **Status:** 3.1.0. This release adds Avatar Group, Pagination, three game and card blocks, and Line, Bar and Sparkline charts. It requires Flutter 3.44.2 or later. See the [changelog](CHANGELOG.md) for changed defaults and the new platform dependencies.
+> **Status:** 4.0.0. This release brings beUI level with beui.dev: more than 40 new widgets, translations and optional sounds. It requires Flutter 3.44.2 or later. Some defaults changed, so read the [changelog](CHANGELOG.md) before you upgrade.
 
-## What's new in 3.1.0
+## What's new in 4.0.0
 
-- **Components:** Avatar Group and Pagination. Adaptive Stepper accepts custom value content, Number Ticker supports `decimals` and `formatNumber`, and Select, Sidebar, Tooltip and focus handling are repaired.
-- **Blocks:** Card Dealer, Mines and Plinko. File Upload and Attachment Upload use the platform file picker and drag and drop.
-- **Agents:** `BeuiMessage.animateIn` and `BeuiMessageBubble.animateIn` now default to `false`; uncontrolled Tool Approval starts closed. Pass `animateIn: true` or `defaultOpen: true` to opt in. Citations take item icons and accessible marker labels, and Thinking Shimmer can shimmer rich content.
-- **Charts:** Line Chart, Bar Chart and Sparkline. Donut, Price Target Fan and Returns Calendar match the source.
+- **Components:** Dropdown Menu, Text Morph, Before After Slider, QR Code, Split Flap, Wave Reveal and 27 micro interactions, from a like button to confetti.
+- **Blocks:** Bookshelf, Swipe Deck, Liquid Action Menu, Flight Seat Map, Crash in three designs, and Slide.
+- **Agents:** Voice Note and Context Meter.
+- **Translations:** give `BeuiLocaleProvider` your strings once, or pass `labels` to one widget. The English defaults are public maps, such as `beuiPaginationMessages`.
+- **Sounds:** optional and off by default. Pass `sound: true` to a widget that has them, and mute them app-wide with `BeuiSoundProvider`.
+- **Accessibility:** more controls work from the keyboard, focus rings show for the keyboard only, and screen readers get a name for every control.
+
+## Added in 3.1.0
 
 <table>
   <tr>
@@ -144,7 +148,7 @@ The [`example/`](example) app is a beui.dev-style component explorer — sidebar
 
 ```yaml
 dependencies:
-  beui: ^3.1.0
+  beui: ^4.0.0
 ```
 
 Or from Git:
@@ -280,7 +284,7 @@ SizedBox(
 
 ## Component catalog
 
-Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in 3.1.0.
+Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in 4.0.0.
 
 ### Components — motion primitives
 
@@ -297,8 +301,8 @@ Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in
 | Card | `BeuiCard` | Outlined or muted composable card with optional press |
 | Color Picker | `BeuiColorPicker` | Saturation area, hue, alpha, hex, channels and presets |
 | Animated Color Selector | `BeuiColorSelector` | Swatches with a spring-gliding selection ring |
-| Pagination ✨ | `BeuiPagination` | Spring-animated pagination with page ranges and jump controls |
-| Avatar Group ✨ | `BeuiAvatarGroup`, `BeuiAvatar` | Overlapping member avatars with an expandable overflow group |
+| Pagination | `BeuiPagination` | Spring-animated pagination with page ranges and jump controls |
+| Avatar Group | `BeuiAvatarGroup`, `BeuiAvatar` | Overlapping member avatars with an expandable overflow group |
 | Animated Breadcrumb | `BeuiBreadcrumb` | Path trail with overflow ellipsis and custom separators |
 | Tilt Card | `BeuiTiltCard` | 3D perspective tilt on hover with a cursor-tracked glare |
 | Button | `BeuiButton`, `BeuiStatefulButton`, `BeuiMagneticButton`, `BeuiMetallicButton` | Spring-pressed Button plus Stateful, Magnetic and Metallic variants |
@@ -342,13 +346,13 @@ Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in
 | Shader Background | `BeuiShaderBackground` | 21 GPU shader backgrounds (mesh, grain, warp, waves, voronoi…) |
 | Cylinder Carousel | `BeuiCylinderCarousel` | Items line the inside of a cylinder; drag or scroll with springy snap |
 | Loader | `BeuiLoader` | Loading indicator with seventeen variants from one size prop |
-| Dropdown Menu | `BeuiDropdownMenu` | Menu button with items, checkbox and radio rows, and submenus |
-| Text Morph | `BeuiTextMorph` | Text whose shared letters glide to their new places |
-| Before After Slider | `BeuiBeforeAfterSlider` | Two layers compared across a divider that bends as you drag |
-| QR Code | `BeuiQrCode` | QR code that draws itself in, in four styles |
-| Split Flap | `BeuiSplitFlap` | Departures-board text that flips from letter to letter |
-| Wave Reveal | `BeuiWaveReveal` | A wave that carries the next screen in from the button you pressed |
-| Micro Interactions | `BeuiLikeButton`, `BeuiCopyButton`, `BeuiStarRating`, `BeuiReactionPicker`, … | 27 small animated controls: like, bookmark, follow, upvote, copy, send, share, notification bell, poll and more |
+| Dropdown Menu ✨ | `BeuiDropdownMenu` | Menu button with items, checkbox and radio rows, and submenus |
+| Text Morph ✨ | `BeuiTextMorph` | Text whose shared letters glide to their new places |
+| Before After Slider ✨ | `BeuiBeforeAfterSlider` | Two layers compared across a divider that bends as you drag |
+| QR Code ✨ | `BeuiQrCode` | QR code that draws itself in, in four styles |
+| Split Flap ✨ | `BeuiSplitFlap` | Departures-board text that flips from letter to letter |
+| Wave Reveal ✨ | `BeuiWaveReveal` | A wave that carries the next screen in from the button you pressed |
+| Micro Interactions ✨ | `BeuiLikeButton`, `BeuiCopyButton`, `BeuiStarRating`, `BeuiReactionPicker`, … | 27 small animated controls: like, bookmark, follow, upvote, copy, send, share, notification bell, poll and more |
 
 
 ### Blocks — composed patterns
@@ -372,21 +376,21 @@ Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in
 | Swipeable List | `BeuiSwipeableList` | List rows with spring-backed swipe-to-reveal actions |
 | File Upload | `BeuiAttachmentUpload`, `BeuiFileUpload` | Attachment workspace plus a progress queue with retry and removal |
 | Prediction Market | `BeuiPredictionMarketCard`, `BeuiPredictionMarket` | Listing cards with percent-to-Yes/No odds pills and bookmarks, plus a trade ticket |
-| Plinko ✨ | `BeuiPlinko` | Plinko board with animated balls, peg flashes and payouts |
-| Card Dealer ✨ | `BeuiCardDealer` | Card table with a deck, a fanned hand and a discard pile |
+| Plinko | `BeuiPlinko` | Plinko board with animated balls, peg flashes and payouts |
+| Card Dealer | `BeuiCardDealer` | Card table with a deck, a fanned hand and a discard pile |
 | Wallet Card | `BeuiWalletCard` | Wallet card with an account switcher and morphing search |
 | OTP Input | `BeuiOtpInput` | One-time-code field with per-cell focus and a success check |
 | Sign Up Form | `BeuiSignUpForm` | Registration form with punish-late errors, strength meter, and stateful submit |
 | Bloom Menu | `BeuiBloomMenu` | Radial action menu that blooms open from a floating trigger |
 | Feedback Widget | `BeuiFeedbackWidget` | Feedback popover that retains rejected submissions, clears drafts on close and morphs to a success state |
-| Mines ✨ | `BeuiMines` | Mines board with payout readouts and a cash-out flow |
+| Mines | `BeuiMines` | Mines board with payout readouts and a cash-out flow |
 | 404 / Not Found | `BeuiNotFoundGlitch`, `…Magnetic`, `…Spotlight`, `…Stacked`, `…Terminal` | Five expressive 404 treatments |
-| Bookshelf | `BeuiBookshelf` | Shelf of books: tap one to pull it out and turn its cover to face you |
-| Swipe Deck | `BeuiSwipeDeck` | Card deck you swipe left or right to decide |
-| Liquid Action Menu | `BeuiLiquidActionMenu` | Actions that drip out of a round trigger |
-| Flight Seat Map | `BeuiFlightSeatMap` | Cabin map for choosing seats |
-| Crash | `BeuiCrash`, `BeuiCrashBalloon`, `BeuiCrashTower` | Rising-multiplier game with a cash-out, in three designs |
-| Slide | `BeuiSlideGame` | Multiplier reel with bets, auto play and a history |
+| Bookshelf ✨ | `BeuiBookshelf` | Shelf of books: tap one to pull it out and turn its cover to face you |
+| Swipe Deck ✨ | `BeuiSwipeDeck` | Card deck you swipe left or right to decide |
+| Liquid Action Menu ✨ | `BeuiLiquidActionMenu` | Actions that drip out of a round trigger |
+| Flight Seat Map ✨ | `BeuiFlightSeatMap` | Cabin map for choosing seats |
+| Crash ✨ | `BeuiCrash`, `BeuiCrashBalloon`, `BeuiCrashTower` | Rising-multiplier game with a cash-out, in three designs |
+| Slide ✨ | `BeuiSlideGame` | Multiplier reel with bets, auto play and a history |
 
 ### AI Agents — conversational and agent-reasoning interfaces
 
@@ -410,19 +414,19 @@ Mirrors the [beui.dev](https://beui.dev) sidebar order. ✨ marks entries new in
 | AI Sidebar | `BeuiAiSidebar` | Workspace sidebar for folders, projects, files and bookmarks with inline rename |
 | Chat App | `BeuiChatApp` | A complete conversation workspace composing the widgets above, with a responsive sidebar |
 | Voice Orb | `BeuiVoiceOrb` | Breathing liquid voice visualization with custom pigments, a voice-reactive silhouette, and a `size` override |
-| Voice Note | `BeuiVoiceNote` | Mic button that opens into a recording bar with a live waveform |
-| Context Meter | `BeuiContextMeter` | How full the model's context is, by segment |
+| Voice Note ✨ | `BeuiVoiceNote` | Mic button that opens into a recording bar with a live waveform |
+| Context Meter ✨ | `BeuiContextMeter` | How full the model's context is, by segment |
 | Agent Theme | — | Gallery route that installs a custom `BeuiAgentTheme` on the real widgets |
 
 ### Charts — animated data visualizations
 
-The family arrived in 3.0.0. ✨ marks charts added in 3.1.0.
+The family arrived in 3.0.0.
 
 | Chart | Widget(s) | What it does |
 | --- | --- | --- |
-| Line Chart ✨ | `BeuiLineChart`, `BeuiLineChartPlot`, `BeuiLineChartTooltip` | Multi-series line or area chart with a crosshair inspector |
-| Bar Chart ✨ | `BeuiBarChart`, `BeuiBarChartPlot`, `BeuiBarChartLegend` | Grouped or stacked bars, vertical or horizontal, with sorting |
-| Sparkline ✨ | `BeuiSparkline` | Compact trend line with a live value, optional delta and sample inspection |
+| Line Chart | `BeuiLineChart`, `BeuiLineChartPlot`, `BeuiLineChartTooltip` | Multi-series line or area chart with a crosshair inspector |
+| Bar Chart | `BeuiBarChart`, `BeuiBarChartPlot`, `BeuiBarChartLegend` | Grouped or stacked bars, vertical or horizontal, with sorting |
+| Sparkline | `BeuiSparkline` | Compact trend line with a live value, optional delta and sample inspection |
 | Sankey Chart | `BeuiSankeyChart`, `BeuiSankeyData`, `BeuiSankeyNode`, `BeuiSankeyLink` | Weighted flows between stages that draw in and morph with the data |
 | Treemap | `BeuiTreemap`, `BeuiTreemapPlot`, `BeuiTreemapTooltip`, `BeuiTreemapLegend` | Proportional tiles that morph with the data, with value and share tooltips |
 | Candlestick Chart | `BeuiCandlestickChart`, `BeuiCandlestickPlot`, `BeuiCandlestickLegend` | OHLC candles with a live last price and volume |

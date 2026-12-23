@@ -389,7 +389,14 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
                                       if (reduce) return fade;
                                       final sigma = animation.isCompleted
                                           ? 0.0
-                                          : 3 * (1 - animation.value);
+                                          : beuiBlurSigma(
+                                                  animation.status ==
+                                                          AnimationStatus
+                                                              .reverse
+                                                      ? 5
+                                                      : 6,
+                                                ) *
+                                                (1 - animation.value);
                                       return ImageFiltered(
                                         imageFilter: ImageFilter.blur(
                                           sigmaX: sigma,
