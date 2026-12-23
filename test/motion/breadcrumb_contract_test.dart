@@ -1,6 +1,5 @@
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/_focus_ring.dart';
-import 'package:beui/src/motion/breadcrumb.dart' show beuiBreadcrumbMessages;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

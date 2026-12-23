@@ -1,6 +1,4 @@
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/expandable_tabs.dart'
-    show beuiExpandableTabsMessages;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

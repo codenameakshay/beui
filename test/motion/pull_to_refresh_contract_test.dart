@@ -1,6 +1,4 @@
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/pull_to_refresh.dart'
-    show beuiPullToRefreshMessages;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

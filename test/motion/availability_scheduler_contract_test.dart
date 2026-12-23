@@ -1,6 +1,4 @@
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/availability_scheduler/availability_scheduler.dart'
-    show beuiAvailabilitySchedulerMessages;
 import 'package:beui/src/motion/availability_scheduler/types.dart'
     show buildOptions, clampRange, endOptions, startOptions;
 import 'package:flutter/gestures.dart';

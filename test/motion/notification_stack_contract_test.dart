@@ -1,6 +1,4 @@
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/notification_stack.dart'
-    show beuiNotificationStackMessages;
 import 'package:beui/src/motion/_focus_ring.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

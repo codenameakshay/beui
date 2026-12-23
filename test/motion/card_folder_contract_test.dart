@@ -1,5 +1,4 @@
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/card_folder.dart' show beuiCardFolderMessages;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
