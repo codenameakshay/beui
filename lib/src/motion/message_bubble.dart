@@ -880,15 +880,17 @@ class _BeuiMessageBubbleCollapsibleState
         // Reduced motion: no wipe at all, as the source's `reduce` start of
         // 100%.
         final progress = reduce ? (open ? 1.0 : 0.0) : p.clamp(0.0, 1.0);
-        return _CollapseBox(
-          collapsedHeight: collapsedH,
-          t: open ? 1.0 : 0.0,
-          child: _clampMask(
-            child!,
-            open: open,
-            progress: progress,
+        // The mask goes around the clamped box, so its fade ends at the last
+        // line shown and not at the end of the hidden text.
+        return _clampMask(
+          _CollapseBox(
             collapsedHeight: collapsedH,
+            t: open ? 1.0 : 0.0,
+            child: child!,
           ),
+          open: open,
+          progress: progress,
+          collapsedHeight: collapsedH,
         );
       },
       child: SizedBox(

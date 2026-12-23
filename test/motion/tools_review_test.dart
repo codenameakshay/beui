@@ -4,7 +4,6 @@
 import 'dart:ui' show Tristate;
 
 import 'package:beui/beui.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -367,6 +366,20 @@ void main() {
       );
     });
 
+    testWidgets('a card with no body leaves no gap for one', (tester) async {
+      Future<double> height(Widget? body) async {
+        await tester.pumpWidget(
+          _app(BeuiApprovalCard(key: UniqueKey(), child: body)),
+        );
+        await tester.pumpAndSettle();
+        return tester.getSize(find.byType(BeuiApprovalCard)).height;
+      }
+
+      // Source: `mt-3` comes with the body.
+      final empty = await height(null);
+      expect(await height(const SizedBox(height: 10)), empty + 22);
+    });
+
     testWidgets('dismiss shows focus and takes a near miss', (tester) async {
       var dismissed = 0;
       await tester.pumpWidget(
@@ -566,6 +579,24 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('the activity summary is one focusable button', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _app(
+        const BeuiAgentActivity(
+          status: BeuiAgentActivityStatus.complete,
+          items: [BeuiAgentActivityText(id: 'a', content: 'x')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final data = _nodes((d) => d.flagsCollection.isButton).single;
+    expect(data.label, 'Thought for 0s');
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    expect(data.flagsCollection.isFocused, isNot(Tristate.none));
+    handle.dispose();
   });
 
   testWidgets('headers grow with large text', (tester) async {

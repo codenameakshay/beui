@@ -1127,65 +1127,66 @@ class _ResponseActionState extends State<_ResponseAction> {
     // all of which size to the painted 28px — would swallow the overhang
     // first. Nested, the primitive is dead weight.
     return BeuiMinHitTarget(
-      // The tooltip merges what is inside it into one node, so the name goes
-      // inside. Around it, the name and the tap would be two stops.
-      child: BeuiTooltip(
-        content: ExcludeSemantics(child: Text(widget.label)),
-        semanticLabel: widget.label,
-        child: Semantics(
-          button: true,
-          label: widget.label,
-          liveRegion: widget.announce,
-          toggled: widget.toggleable ? widget.active : null,
-          child: BeuiFocusableDetector(
-            mouseCursor: SystemMouseCursors.click,
-            onShowFocusHighlight: (v) => setState(() => _focused = v),
-            onShowHoverHighlight: (v) => setState(() => _hovered = v),
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-            },
-            actions: <Type, Action<Intent>>{
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  widget.onTap();
-                  return null;
-                },
-              ),
-            },
-            child: MouseRegion(
-              onExit: (_) => setState(() => _pressed = false),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => setState(() => _pressed = true),
-                onTapUp: (_) => setState(() => _pressed = false),
-                onTapCancel: () => setState(() => _pressed = false),
-                onTap: widget.onTap,
-                child: BeuiFocusRing(
-                  focused: _focused,
-                  borderRadius: BorderRadius.circular(6),
-                  child: SingleMotionBuilder(
-                    value: pressTarget,
-                    motion: motionFor(
-                      context,
-                      beuiSpringPress,
-                      isMovement: true,
-                    ),
-                    builder: (context, scale, child) =>
-                        Transform.scale(scale: scale, child: child),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      width: 28, // size-7
-                      height: 28,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: bg,
-                        // rounded-full: a round chip, not a rounded square.
-                        borderRadius: BorderRadius.circular(999),
+      // One node: name, role, action, and the long press the tooltip adds.
+      child: MergeSemantics(
+        child: BeuiTooltip(
+          content: ExcludeSemantics(child: Text(widget.label)),
+          semanticLabel: widget.label,
+          child: Semantics(
+            button: true,
+            label: widget.label,
+            liveRegion: widget.announce,
+            toggled: widget.toggleable ? widget.active : null,
+            child: BeuiFocusableDetector(
+              mouseCursor: SystemMouseCursors.click,
+              onShowFocusHighlight: (v) => setState(() => _focused = v),
+              onShowHoverHighlight: (v) => setState(() => _hovered = v),
+              shortcuts: const <ShortcutActivator, Intent>{
+                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+              },
+              actions: <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    widget.onTap();
+                    return null;
+                  },
+                ),
+              },
+              child: MouseRegion(
+                onExit: (_) => setState(() => _pressed = false),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => setState(() => _pressed = true),
+                  onTapUp: (_) => setState(() => _pressed = false),
+                  onTapCancel: () => setState(() => _pressed = false),
+                  onTap: widget.onTap,
+                  child: BeuiFocusRing(
+                    focused: _focused,
+                    borderRadius: BorderRadius.circular(6),
+                    child: SingleMotionBuilder(
+                      value: pressTarget,
+                      motion: motionFor(
+                        context,
+                        beuiSpringPress,
+                        isMovement: true,
                       ),
-                      child: BeuiIconSwap(
-                        id: widget.swapId,
-                        child: widget.glyph(iconColor),
+                      builder: (context, scale, child) =>
+                          Transform.scale(scale: scale, child: child),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        width: 28, // size-7
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: bg,
+                          // rounded-full: a round chip, not a rounded square.
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: BeuiIconSwap(
+                          id: widget.swapId,
+                          child: widget.glyph(iconColor),
+                        ),
                       ),
                     ),
                   ),

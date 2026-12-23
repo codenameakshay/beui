@@ -821,72 +821,78 @@ class _DiffCopyControlState extends State<_DiffCopyControl> {
     final colors = widget.colors;
     final label = widget.copied ? widget.copiedLabel : widget.copyLabel;
     final visible = widget.copied || widget.revealed || _hovered || _focused;
-    return BeuiTooltip(
-      content: Text(label),
-      child: BeuiMinHitTarget(
-        child: Semantics(
-          container: true,
-          button: true,
-          // Live only while the confirmation is up: the swap to "Copied" is
-          // spoken once.
-          liveRegion: widget.copied,
-          label: label,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() {
-              _hovered = false;
-              _pressed = false;
-            }),
-            child: BeuiFocusableDetector(
-              mouseCursor: SystemMouseCursors.click,
-              onShowFocusHighlight: (v) {
-                if (mounted) setState(() => _focused = v);
-              },
-              actions: <Type, Action<Intent>>{
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) {
-                    widget.onPressed();
-                    return null;
-                  },
-                ),
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => setState(() => _pressed = true),
-                onTapUp: (_) => setState(() => _pressed = false),
-                onTapCancel: () => setState(() => _pressed = false),
-                onTap: widget.onPressed,
-                child: SingleMotionBuilder(
-                  value: (_pressed && !reduce) ? 0.95 : 1.0,
-                  motion: motionFor(context, beuiSpringPress, isMovement: true),
-                  builder: (context, scale, child) =>
-                      Transform.scale(scale: scale, child: child),
-                  child: BeuiFocusRing(
-                    focused: _focused,
-                    borderRadius: BorderRadius.circular(999),
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 150),
-                      opacity: visible ? 1 : 0,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colors.background,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: colors.border),
-                        ),
-                        child: SizedBox.square(
-                          dimension: 28,
-                          child: Center(
-                            child: BeuiIconSwap(
-                              id: widget.copied,
-                              child: Icon(
-                                widget.copied
-                                    ? widget.copiedIcon
-                                    : widget.copyIcon,
-                                size: 14,
-                                color: _hovered
-                                    ? colors.foreground
-                                    : colors.mutedForeground,
+    return MergeSemantics(
+      child: BeuiTooltip(
+        content: Text(label),
+        child: BeuiMinHitTarget(
+          child: Semantics(
+            container: true,
+            button: true,
+            // Live only while the confirmation is up: the swap to "Copied" is
+            // spoken once.
+            liveRegion: widget.copied,
+            label: label,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() {
+                _hovered = false;
+                _pressed = false;
+              }),
+              child: BeuiFocusableDetector(
+                mouseCursor: SystemMouseCursors.click,
+                onShowFocusHighlight: (v) {
+                  if (mounted) setState(() => _focused = v);
+                },
+                actions: <Type, Action<Intent>>{
+                  ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (_) {
+                      widget.onPressed();
+                      return null;
+                    },
+                  ),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => setState(() => _pressed = true),
+                  onTapUp: (_) => setState(() => _pressed = false),
+                  onTapCancel: () => setState(() => _pressed = false),
+                  onTap: widget.onPressed,
+                  child: SingleMotionBuilder(
+                    value: (_pressed && !reduce) ? 0.95 : 1.0,
+                    motion: motionFor(
+                      context,
+                      beuiSpringPress,
+                      isMovement: true,
+                    ),
+                    builder: (context, scale, child) =>
+                        Transform.scale(scale: scale, child: child),
+                    child: BeuiFocusRing(
+                      focused: _focused,
+                      borderRadius: BorderRadius.circular(999),
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 150),
+                        opacity: visible ? 1 : 0,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: colors.background,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: colors.border),
+                          ),
+                          child: SizedBox.square(
+                            dimension: 28,
+                            child: Center(
+                              child: BeuiIconSwap(
+                                id: widget.copied,
+                                child: Icon(
+                                  widget.copied
+                                      ? widget.copiedIcon
+                                      : widget.copyIcon,
+                                  size: 14,
+                                  color: _hovered
+                                      ? colors.foreground
+                                      : colors.mutedForeground,
+                                ),
                               ),
                             ),
                           ),

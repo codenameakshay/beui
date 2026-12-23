@@ -67,6 +67,8 @@ void main() {
       expect(large.height - normal.height, greaterThanOrEqualTo(96));
       // The h-7 trigger under an 8px gap.
       expect(normal.height, 96 + 8 + 28);
+      // The fade covers the lines shown, not the whole hidden text.
+      expect(height(), 192);
     });
 
     testWidgets('a named interactive bubble says only its name', (

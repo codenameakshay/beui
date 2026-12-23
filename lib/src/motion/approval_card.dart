@@ -675,7 +675,7 @@ class _BeuiApprovalCardState extends State<BeuiApprovalCard>
     final iconColor = _resolveIconColor(colors, statusColors);
     final statusIcon = _buildStatusIcon(iconColor, reduce, agent);
 
-    Widget simpleBodyChild = widget.child ?? const SizedBox.shrink();
+    Widget? simpleBodyChild = widget.child;
     if (_expandable) {
       simpleBodyChild = _ExpandableBody(
         expanded: _expanded,
@@ -999,13 +999,15 @@ class _HeaderRow extends StatelessWidget {
         if (onDismiss != null) ...[
           SizedBox(width: agent.layout.rowGap + 4),
           BeuiMinHitTarget(
-            child: BeuiTooltip(
-              content: ExcludeSemantics(child: Text(dismissLabel)),
-              semanticLabel: dismissLabel,
-              child: _DismissButton(
-                onDismiss: onDismiss!,
-                colors: colors,
-                label: dismissLabel,
+            child: MergeSemantics(
+              child: BeuiTooltip(
+                content: ExcludeSemantics(child: Text(dismissLabel)),
+                semanticLabel: dismissLabel,
+                child: _DismissButton(
+                  onDismiss: onDismiss!,
+                  colors: colors,
+                  label: dismissLabel,
+                ),
               ),
             ),
           ),
@@ -1768,19 +1770,21 @@ class _QuestionNav extends StatelessWidget {
 
     // The icon-only buttons take their accessible name here. A button with its
     // own text (Submit) is not wrapped, so its name is announced once.
-    final previous = BeuiTooltip(
-      content: ExcludeSemantics(child: Text(previousLabel)),
-      semanticLabel: previousLabel,
-      child: Semantics(
-        label: previousLabel,
-        child: BeuiButton(
-          variant: BeuiButtonVariant.ghost,
-          size: BeuiButtonSize.icon,
-          // Source: `className="rounded-full"` on the nav buttons, overriding
-          // the icon size's default `rounded-lg`.
-          borderRadius: BeuiAgentTheme.of(context).shapes.pill,
-          onPressed: busy || currentStep == 0 ? null : onPrev,
-          child: const Icon(LucideIcons.arrow_left, size: 16),
+    final previous = MergeSemantics(
+      child: BeuiTooltip(
+        content: ExcludeSemantics(child: Text(previousLabel)),
+        semanticLabel: previousLabel,
+        child: Semantics(
+          label: previousLabel,
+          child: BeuiButton(
+            variant: BeuiButtonVariant.ghost,
+            size: BeuiButtonSize.icon,
+            // Source: `className="rounded-full"` on the nav buttons, overriding
+            // the icon size's default `rounded-lg`.
+            borderRadius: BeuiAgentTheme.of(context).shapes.pill,
+            onPressed: busy || currentStep == 0 ? null : onPrev,
+            child: const Icon(LucideIcons.arrow_left, size: 16),
+          ),
         ),
       ),
     );
@@ -1832,10 +1836,12 @@ class _QuestionNav extends StatelessWidget {
                   child: continueButton,
                 ),
               )
-            : BeuiTooltip(
-                content: ExcludeSemantics(child: Text(nextLabel)),
-                semanticLabel: nextLabel,
-                child: Semantics(label: nextLabel, child: continueButton),
+            : MergeSemantics(
+                child: BeuiTooltip(
+                  content: ExcludeSemantics(child: Text(nextLabel)),
+                  semanticLabel: nextLabel,
+                  child: Semantics(label: nextLabel, child: continueButton),
+                ),
               ),
       ],
     );

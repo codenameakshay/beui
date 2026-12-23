@@ -584,67 +584,73 @@ class _CopyControlState extends State<_CopyControl> {
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final label = widget.copied ? widget.copiedLabel : widget.copyLabel;
-    return BeuiTooltip(
-      content: Text(label),
-      child: BeuiMinHitTarget(
-        child: Semantics(
-          container: true,
-          button: true,
-          // Live only while the confirmation is up, so the swap to "Copied" is
-          // announced rather than just relabelling a silent node.
-          liveRegion: widget.copied,
-          label: label,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() {
-              _hovered = false;
-              _pressed = false;
-            }),
-            child: BeuiFocusableDetector(
-              mouseCursor: SystemMouseCursors.click,
-              onShowFocusHighlight: (v) {
-                if (mounted) setState(() => _focused = v);
-              },
-              actions: <Type, Action<Intent>>{
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) {
-                    widget.onPressed();
-                    return null;
-                  },
-                ),
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => setState(() => _pressed = true),
-                onTapUp: (_) => setState(() => _pressed = false),
-                onTapCancel: () => setState(() => _pressed = false),
-                onTap: widget.onPressed,
-                child: SingleMotionBuilder(
-                  value: (_pressed && !reduce) ? 0.95 : 1.0,
-                  motion: motionFor(context, beuiSpringPress, isMovement: true),
-                  builder: (context, scale, child) =>
-                      Transform.scale(scale: scale, child: child),
-                  child: BeuiFocusRing(
-                    focused: _focused,
-                    borderRadius: BorderRadius.circular(999),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      width: 28,
-                      height: 28,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _hovered
-                            ? widget.background.withValues(alpha: 0.7)
-                            : Colors.transparent,
-                        shape: BoxShape.circle,
-                      ),
-                      child: BeuiIconSwap(
-                        id: widget.copied,
-                        child: Icon(
-                          widget.copied ? widget.copiedIcon : widget.copyIcon,
-                          size: 14,
-                          color: _hovered ? widget.foreground : widget.muted,
+    return MergeSemantics(
+      child: BeuiTooltip(
+        content: Text(label),
+        child: BeuiMinHitTarget(
+          child: Semantics(
+            container: true,
+            button: true,
+            // Live only while the confirmation is up, so the swap to "Copied" is
+            // announced rather than just relabelling a silent node.
+            liveRegion: widget.copied,
+            label: label,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() {
+                _hovered = false;
+                _pressed = false;
+              }),
+              child: BeuiFocusableDetector(
+                mouseCursor: SystemMouseCursors.click,
+                onShowFocusHighlight: (v) {
+                  if (mounted) setState(() => _focused = v);
+                },
+                actions: <Type, Action<Intent>>{
+                  ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (_) {
+                      widget.onPressed();
+                      return null;
+                    },
+                  ),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => setState(() => _pressed = true),
+                  onTapUp: (_) => setState(() => _pressed = false),
+                  onTapCancel: () => setState(() => _pressed = false),
+                  onTap: widget.onPressed,
+                  child: SingleMotionBuilder(
+                    value: (_pressed && !reduce) ? 0.95 : 1.0,
+                    motion: motionFor(
+                      context,
+                      beuiSpringPress,
+                      isMovement: true,
+                    ),
+                    builder: (context, scale, child) =>
+                        Transform.scale(scale: scale, child: child),
+                    child: BeuiFocusRing(
+                      focused: _focused,
+                      borderRadius: BorderRadius.circular(999),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: _hovered
+                              ? widget.background.withValues(alpha: 0.7)
+                              : Colors.transparent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: BeuiIconSwap(
+                          id: widget.copied,
+                          child: Icon(
+                            widget.copied ? widget.copiedIcon : widget.copyIcon,
+                            size: 14,
+                            color: _hovered ? widget.foreground : widget.muted,
+                          ),
                         ),
                       ),
                     ),

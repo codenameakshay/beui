@@ -1053,13 +1053,6 @@ class _SummaryTriggerState extends State<_SummaryTrigger> {
         button: true,
         expanded: widget.expanded,
         label: widget.summary == null ? widget.summaryText : null,
-        // Load-bearing: `excludeSemantics` below drops the gesture detector's
-        // own tap action, so without this the node would advertise `button`
-        // with no way for a screen reader to press it.
-        onTap: _activate,
-        // Only swallow the child's own semantics when this node names itself;
-        // a caller-supplied summary widget keeps its own tree.
-        excludeSemantics: widget.summary == null,
         child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowFocusHighlight: (v) {
@@ -1085,7 +1078,12 @@ class _SummaryTriggerState extends State<_SummaryTrigger> {
             onTap: _activate,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: row,
+              // The summary names the button above. A caller's own summary
+              // widget speaks for itself.
+              child: ExcludeSemantics(
+                excluding: widget.summary == null,
+                child: row,
+              ),
             ),
           ),
         ),
