@@ -595,7 +595,8 @@ export 'src/motion/color_picker.dart'
         BeuiColorPickerTrigger,
         BeuiHsva,
         beuiColorFromHex,
-        beuiColorToHex;
+        beuiColorToHex,
+        beuiColorPickerMessages;
 export 'src/motion/color_selector.dart'
     show
         BeuiColorSelector,
@@ -637,7 +638,9 @@ export 'src/motion/date_range_picker.dart'
         BeuiDateRangePickerSide,
         BeuiDateRangePickerSummary,
         BeuiDateRangePickerTrigger,
-        BeuiDateRangePreset;
+        BeuiDateRangePreset,
+        BeuiDateRangePickerMode,
+        beuiDateRangePickerMessages;
 export 'src/motion/digit_swap.dart' show BeuiDigitSwap, BeuiDigitSwapDirection;
 export 'src/motion/expandable_control.dart'
     show BeuiExpandableButton, BeuiExpandableChip;

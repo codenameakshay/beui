@@ -74,7 +74,7 @@ void main() {
       },
     );
   }
-  testWidgets('default trigger preserves the source lowercase hex text', (
+  testWidgets('the default trigger shows the hex in capitals, as the source', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -85,7 +85,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('#3478f6'), findsOneWidget);
+    expect(find.text('#3478F6'), findsOneWidget);
   });
   testWidgets(
     'hex previews full entries and restores rejected drafts on blur',

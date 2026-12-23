@@ -34,6 +34,8 @@ class BeuiCornerMorph extends StatelessWidget {
     required this.child,
     this.corner = Alignment.topRight,
     this.radius = 16,
+    this.shadow = true,
+    this.clip = true,
     super.key,
   });
 
@@ -48,6 +50,12 @@ class BeuiCornerMorph extends StatelessWidget {
 
   /// Corner radius in logical pixels.
   final double radius;
+
+  /// Whether the panel casts a shadow.
+  final bool shadow;
+
+  /// Whether the panel grows from its corner. Without it the panel only fades.
+  final bool clip;
 
   static double _progress(Animation<double> animation) {
     final v = animation.value.clamp(0.0, 1.0);
@@ -68,12 +76,12 @@ class BeuiCornerMorph extends StatelessWidget {
       child: child,
       builder: (context, child) {
         final p = _progress(animation);
-        final clip = _CornerClip(reduce ? 1 : p, corner, radius);
+        final clip = _CornerClip(reduce || !this.clip ? 1 : p, corner, radius);
         final fade = reduce
             ? animation.value.clamp(0.0, 1.0)
             : (p / _solidAt).clamp(0.0, 1.0);
         final panel = CustomPaint(
-          painter: _CornerShadow(clip),
+          painter: shadow ? _CornerShadow(clip) : null,
           child: ClipRRect(
             clipper: clip,
             child: DecoratedBox(
