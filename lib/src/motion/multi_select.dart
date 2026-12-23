@@ -924,31 +924,31 @@ class _RenderChipLine extends RenderBox
     }
   }
 
-  /// Lays the children out with [lay] and returns the size they need. With
-  /// [place] it also positions them.
+  /// Lays the children out with [lay] and returns the size they need. [place]
+  /// is told where each one goes, and the constraints it was laid out with.
   Size _run(
     BoxConstraints constraints,
     ChildLayouter lay, {
-    bool place = false,
+    void Function(RenderBox child, BoxConstraints constraints, Offset offset)?
+    place,
   }) {
     final max = constraints.maxWidth;
-    final lines = <List<(RenderBox, Size)>>[[]];
+    final lines = <List<(RenderBox, BoxConstraints, Size)>>[[]];
+    // Where the line has got to, with the gap before the next child.
     var x = 0.0;
     for (var child = firstChild; child != null; child = childAfter(child)) {
-      final Size size;
+      var box = BoxConstraints(maxWidth: max);
       if (_grow && child == lastChild && max.isFinite) {
-        final rest = x == 0 ? max : max - x - _gap;
-        final width = rest >= _minField ? rest : max;
-        size = lay(child, BoxConstraints.tightFor(width: width));
-      } else {
-        size = lay(child, BoxConstraints(maxWidth: max));
+        final rest = max - x;
+        box = BoxConstraints.tightFor(width: rest >= _minField ? rest : max);
       }
-      if (x > 0 && x + _gap + size.width > max + precisionErrorTolerance) {
+      final size = lay(child, box);
+      if (x > 0 && x + size.width > max + precisionErrorTolerance) {
         lines.add([]);
         x = 0;
       }
-      x += (x > 0 ? _gap : 0) + size.width;
-      lines.last.add((child, size));
+      x += size.width + _gap;
+      lines.last.add((child, box, size));
     }
     var width = 0.0;
     var height = 0.0;
@@ -958,7 +958,7 @@ class _RenderChipLine extends RenderBox
       if (spans.isNotEmpty) height += _gap;
       var tallest = 0.0;
       var wide = _gap * (line.length - 1);
-      for (final (_, size) in line) {
+      for (final (_, _, size) in line) {
         tallest = math.max(tallest, size.height);
         wide += size.width;
       }
@@ -967,15 +967,19 @@ class _RenderChipLine extends RenderBox
       width = math.max(width, wide);
     }
     final total = constraints.constrain(Size(width, height));
-    if (place) {
+    if (place != null) {
       for (final (i, (top, tallest)) in spans.indexed) {
         var start = 0.0;
-        for (final (child, size) in lines[i]) {
-          (child.parentData! as _ChipLineParentData).offset = Offset(
-            _textDirection == TextDirection.ltr
-                ? start
-                : total.width - start - size.width,
-            top + (tallest - size.height) / 2,
+        for (final (child, box, size) in lines[i]) {
+          place(
+            child,
+            box,
+            Offset(
+              _textDirection == TextDirection.ltr
+                  ? start
+                  : total.width - start - size.width,
+              top + (tallest - size.height) / 2,
+            ),
           );
           start += size.width + _gap;
         }
@@ -985,19 +989,42 @@ class _RenderChipLine extends RenderBox
   }
 
   @override
-  void performLayout() =>
-      size = _run(constraints, ChildLayoutHelper.layoutChild, place: true);
+  void performLayout() => size = _run(
+    constraints,
+    ChildLayoutHelper.layoutChild,
+    place: (child, _, offset) =>
+        (child.parentData! as _ChipLineParentData).offset = offset,
+  );
 
   @override
   Size computeDryLayout(BoxConstraints constraints) =>
       _run(constraints, ChildLayoutHelper.dryLayoutChild);
 
+  @override
+  double? computeDryBaseline(
+    BoxConstraints constraints,
+    TextBaseline baseline,
+  ) {
+    double? highest;
+    _run(
+      constraints,
+      ChildLayoutHelper.dryLayoutChild,
+      place: (child, box, offset) {
+        final own = child.getDryBaseline(box, baseline);
+        if (own == null) return;
+        highest = math.min(highest ?? double.infinity, own + offset.dy);
+      },
+    );
+    return highest;
+  }
+
   double _widths(double Function(RenderBox child) of, {required bool sum}) {
     var total = 0.0;
     for (var child = firstChild; child != null; child = childAfter(child)) {
-      final width = of(child);
+      final field = _grow && child == lastChild;
+      final width = math.max(of(child), field ? _minField : 0.0);
       total = sum
-          ? total + (total > 0 ? _gap : 0) + width
+          ? total + (child == firstChild ? 0 : _gap) + width
           : math.max(total, width);
     }
     return total;
