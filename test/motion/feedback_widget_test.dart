@@ -307,6 +307,8 @@ void main() {
         matchesSemantics(
           isButton: true,
           hasTapAction: true,
+          hasFocusAction: true,
+          isFocusable: true,
           // Reports its enabled state, as every press-target button does.
           hasEnabledState: true,
           isEnabled: true,
@@ -322,6 +324,8 @@ void main() {
         matchesSemantics(
           isButton: true,
           hasTapAction: true,
+          hasFocusAction: true,
+          isFocusable: true,
           hasEnabledState: true,
           isEnabled: true,
           label: 'Close',

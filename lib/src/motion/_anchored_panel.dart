@@ -60,7 +60,11 @@ class _BeuiAnchoredPanelState extends State<BeuiAnchoredPanel> {
       rootOverlay: true,
     )?.context.findRenderObject();
     if (trigger == null || !trigger.attached || !trigger.hasSize) return null;
-    return trigger.localToGlobal(Offset.zero, ancestor: overlay) & trigger.size;
+    // The painted box, so a scaled trigger keeps its panel at its edge.
+    return MatrixUtils.transformRect(
+      trigger.getTransformTo(overlay),
+      Offset.zero & trigger.size,
+    );
   }
 
   @override

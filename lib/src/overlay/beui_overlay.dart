@@ -117,6 +117,10 @@ class _BeuiOverlayState extends State<BeuiOverlay>
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
 
+  /// Keeps an open portal alive when [BeuiOverlay.child] comes or goes, which
+  /// moves it to another depth in the tree.
+  final GlobalKey _portalKey = GlobalKey();
+
   /// The node wrapping the overlay content, so we can ask whether focus is
   /// currently *inside* this overlay. See [_handleGlobalEscape].
   final FocusNode _overlayFocus = FocusNode(
@@ -192,13 +196,16 @@ class _BeuiOverlayState extends State<BeuiOverlay>
   }
 
   /// Hands focus back to what opened the overlay, unless it has already moved
-  /// somewhere else.
+  /// somewhere else. Without an opener that can take it, focus still leaves: a
+  /// second Enter must not press a button in a dialog that is fading out.
   void _returnFocus() {
     final opener = _opener;
     _opener = null;
-    if (!_overlayFocus.hasFocus || opener == null) return;
-    if (opener.context != null && opener.canRequestFocus) {
+    if (!widget.trapFocus || !_overlayFocus.hasFocus) return;
+    if (opener?.context != null && opener!.canRequestFocus) {
       opener.requestFocus();
+    } else {
+      _trap.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     }
   }
 
@@ -260,6 +267,7 @@ class _BeuiOverlayState extends State<BeuiOverlay>
   /// Esc arriving through the focus tree. An overlay opened on top of this one
   /// owns the key, even though focus may still sit in here.
   void _dismissFromFocus() {
+    if (!widget.open) return;
     if (_escapeStack.isNotEmpty && _escapeStack.last != this) return;
     _dismiss();
   }
@@ -442,6 +450,7 @@ class _BeuiOverlayState extends State<BeuiOverlay>
   Widget build(BuildContext context) {
     final detached = _detached;
     Widget portal = OverlayPortal(
+      key: _portalKey,
       controller: _portal,
       overlayLocation: OverlayChildLocation.rootOverlay,
       overlayChildBuilder: _buildOverlay,

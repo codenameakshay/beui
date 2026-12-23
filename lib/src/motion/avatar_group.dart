@@ -8,6 +8,7 @@ import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'tooltip.dart';
 
 /// English defaults for [BeuiAvatarGroup]. Override one string per instance
@@ -242,7 +243,6 @@ class _BeuiAvatarGroupState extends State<BeuiAvatarGroup> {
   final FocusNode _overflowFocusNode = FocusNode();
   int? _hoveredIndex;
   bool _overflowHasFocus = false;
-  bool _keyboardInput = false;
   bool _overflowFocused = false;
   bool _overflowPressed = false;
 
@@ -255,6 +255,8 @@ class _BeuiAvatarGroupState extends State<BeuiAvatarGroup> {
   @override
   void initState() {
     super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_updateOverflowFocusVisibility);
     _syncEntries(initial: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -270,23 +272,9 @@ class _BeuiAvatarGroupState extends State<BeuiAvatarGroup> {
   }
 
   void _updateOverflowFocusVisibility() {
-    final visible = _overflowHasFocus && _keyboardInput;
+    final visible = _overflowHasFocus && BeuiInputModality.keyboard.value;
     if (_overflowFocused == visible) return;
     setState(() => _overflowFocused = visible);
-  }
-
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (!_keyboardInput) {
-      _keyboardInput = true;
-      _updateOverflowFocusVisibility();
-    }
-    return KeyEventResult.ignored;
-  }
-
-  void _handlePointerDown() {
-    if (!_keyboardInput) return;
-    _keyboardInput = false;
-    _updateOverflowFocusVisibility();
   }
 
   @override
@@ -365,6 +353,8 @@ class _BeuiAvatarGroupState extends State<BeuiAvatarGroup> {
       timer.cancel();
     }
     _exitTimers.clear();
+    BeuiInputModality.keyboard.removeListener(_updateOverflowFocusVisibility);
+    BeuiInputModality.detach();
     _overflowFocusNode.dispose();
     super.dispose();
   }
@@ -410,82 +400,75 @@ class _BeuiAvatarGroupState extends State<BeuiAvatarGroup> {
 
     return BeuiTooltipProvider(
       skipDelay: const Duration(milliseconds: 400),
-      child: Focus(
-        canRequestFocus: false,
-        onKeyEvent: _handleKeyEvent,
-        child: Listener(
-          onPointerDown: (_) => _handlePointerDown(),
-          child: MouseRegion(
-            onExit: (event) {
-              widget.onPointerLeave?.call(event);
-              _setHovered(null);
-            },
-            child: Semantics(
-              container: true,
-              explicitChildNodes: true,
-              label: widget.label ?? t('label'),
-              child: SizedBox(
-                width: width,
-                height: height,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    for (final entry
-                        in (_entries.values.toList()..sort((a, b) {
-                          final aHovered =
-                              canHover && _hoveredIndex == a.targetIndex;
-                          final bHovered =
-                              canHover && _hoveredIndex == b.targetIndex;
-                          if (aHovered == bHovered) {
-                            return a.targetIndex.compareTo(b.targetIndex);
-                          }
-                          return aHovered ? 1 : -1;
-                        })))
-                      _AvatarGroupItem(
-                        key: ValueKey<String>(entry.member.id),
-                        entry: entry,
-                        member: entry.member,
-                        visualIndex: targetById[entry.member.id] == null
-                            ? entry.targetIndex
-                            : targetById[entry.member.id]!,
-                        size: widget.size,
-                        overlap: overlap,
-                        push: push,
-                        hoveredIndex: _hoveredIndex,
-                        canHover: canHover,
-                        reduce: reduce,
-                        colors: colors,
-                        onMouseEnter: _setHovered,
-                      ),
-                    if (hasOverflow)
-                      _OverflowAvatar(
-                        left: visible.length * (px - overlap),
-                        size: widget.size,
-                        label: _expanded
-                            ? t('showFewer')
-                            : t('showMore', {'count': overflow}),
-                        valueText: _expanded
-                            ? '−'
-                            : '+${t.formatNumber?.call(overflow) ?? overflow}',
-                        expanded: _expanded,
-                        offset: canHover && _hoveredIndex != visible.length
-                            ? (_hoveredIndex! < visible.length ? push : -push)
-                            : 0,
-                        reduce: reduce,
-                        focused: _overflowFocused,
-                        hasFocus: _overflowHasFocus,
-                        focusNode: _overflowFocusNode,
-                        pressed: _overflowPressed,
-                        colors: colors,
-                        onFocusChange: _handleOverflowFocusChange,
-                        onHighlightChanged: (value) =>
-                            setState(() => _overflowPressed = value),
-                        onMouseEnter: () => _setHovered(visible.length),
-                        onTap: _toggle,
-                      ),
-                  ],
-                ),
-              ),
+      child: MouseRegion(
+        onExit: (event) {
+          widget.onPointerLeave?.call(event);
+          _setHovered(null);
+        },
+        child: Semantics(
+          container: true,
+          explicitChildNodes: true,
+          label: widget.label ?? t('label'),
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (final entry
+                    in (_entries.values.toList()..sort((a, b) {
+                      final aHovered =
+                          canHover && _hoveredIndex == a.targetIndex;
+                      final bHovered =
+                          canHover && _hoveredIndex == b.targetIndex;
+                      if (aHovered == bHovered) {
+                        return a.targetIndex.compareTo(b.targetIndex);
+                      }
+                      return aHovered ? 1 : -1;
+                    })))
+                  _AvatarGroupItem(
+                    key: ValueKey<String>(entry.member.id),
+                    entry: entry,
+                    member: entry.member,
+                    visualIndex: targetById[entry.member.id] == null
+                        ? entry.targetIndex
+                        : targetById[entry.member.id]!,
+                    size: widget.size,
+                    overlap: overlap,
+                    push: push,
+                    hoveredIndex: _hoveredIndex,
+                    canHover: canHover,
+                    reduce: reduce,
+                    colors: colors,
+                    onMouseEnter: _setHovered,
+                  ),
+                if (hasOverflow)
+                  _OverflowAvatar(
+                    left: visible.length * (px - overlap),
+                    size: widget.size,
+                    label: _expanded
+                        ? t('showFewer')
+                        : t('showMore', {'count': overflow}),
+                    valueText: _expanded
+                        ? '−'
+                        : '+${t.formatNumber?.call(overflow) ?? overflow}',
+                    expanded: _expanded,
+                    offset: canHover && _hoveredIndex != visible.length
+                        ? (_hoveredIndex! < visible.length ? push : -push)
+                        : 0,
+                    reduce: reduce,
+                    focused: _overflowFocused,
+                    hasFocus: _overflowHasFocus,
+                    focusNode: _overflowFocusNode,
+                    pressed: _overflowPressed,
+                    colors: colors,
+                    onFocusChange: _handleOverflowFocusChange,
+                    onHighlightChanged: (value) =>
+                        setState(() => _overflowPressed = value),
+                    onMouseEnter: () => _setHovered(visible.length),
+                    onTap: _toggle,
+                  ),
+              ],
             ),
           ),
         ),

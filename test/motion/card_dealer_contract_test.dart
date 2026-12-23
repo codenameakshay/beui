@@ -3,6 +3,7 @@
 // keyboard input.
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/_focus_ring.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,5 +99,42 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(chosen, 'ace');
+  });
+
+  testWidgets('a card played under the pointer is not lifted when redealt', (
+    tester,
+  ) async {
+    Widget table(BeuiCardDealerZone zone) => beuiTestApp(
+      width: 600,
+      BeuiCardDealer<_Card>(
+        cards: [
+          // Alone in the hand, so no neighbour takes the hover over.
+          const _Card('ace', BeuiCardDealerZone.deck, 'Ace of spades'),
+          _Card('two', zone, 'Two of hearts'),
+        ],
+        renderFace: (card) => Text(card.id),
+        onCardSelect: (_) {},
+      ),
+    );
+    double top() =>
+        tester.getTopLeft(find.byKey(const ValueKey('card-frame-two'))).dy;
+
+    await tester.pumpWidget(table(BeuiCardDealerZone.hand));
+    final resting = top();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(
+      tester.getCenter(find.bySemanticsLabel('Two of hearts')),
+    );
+    await tester.pumpAndSettle();
+    expect(top(), lessThan(resting - 10));
+
+    await tester.pumpWidget(table(BeuiCardDealerZone.pile));
+    await tester.pumpAndSettle();
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpWidget(table(BeuiCardDealerZone.hand));
+    await tester.pumpAndSettle();
+    expect(top(), closeTo(resting, 0.5));
   });
 }

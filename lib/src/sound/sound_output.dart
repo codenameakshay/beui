@@ -31,6 +31,17 @@ abstract class BeuiSoundOutput {
 
 Uint8List _renderSound((BeuiSound, double) job) => job.$1.render(pitch: job.$2);
 
+/// Mixes with other audio and stays quiet when the device is silenced.
+@visibleForTesting
+AudioContext beuiSoundContext() => AudioContextConfig(
+  // iOS has no mix option next to the silent switch: the category that obeys
+  // the switch always mixes, and asking for both is an error.
+  focus: defaultTargetPlatform == TargetPlatform.iOS
+      ? AudioContextConfigFocus.gain
+      : AudioContextConfigFocus.mixWithOthers,
+  respectSilence: true,
+).build();
+
 /// Plays beUI sounds on the device through a small pool of players.
 class BeuiSpeakerOutput extends BeuiSoundOutput {
   /// Creates the output. Nothing is allocated until the first sound.
@@ -42,10 +53,7 @@ class BeuiSpeakerOutput extends BeuiSoundOutput {
   static const int _takes = 3;
   static const int _maxCached = 48;
 
-  static final AudioContext _context = AudioContextConfig(
-    focus: AudioContextConfigFocus.mixWithOthers,
-    respectSilence: true,
-  ).build();
+  static final AudioContext _context = beuiSoundContext();
 
   final List<AudioPlayer> _players = [];
   final LinkedHashMap<(BeuiSound, double, int), Future<Uint8List>> _cache =
@@ -83,7 +91,7 @@ class BeuiSpeakerOutput extends BeuiSoundOutput {
 
   @override
   void warm(BeuiSound sound) {
-    if (!_underTest) unawaited(_samples(sound, 1, 0));
+    if (!_underTest) _samples(sound, 1, 0).ignore();
   }
 
   @override

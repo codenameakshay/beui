@@ -27,7 +27,7 @@ const double _solidAt = 0.15;
 /// A bordered panel that is unclipped from the corner by its trigger, as
 /// `popover-morph.tsx` opens. [animation] is the overlay's, over
 /// [beuiCornerMorphIn] and [beuiCornerMorphOut]. Reduced motion only fades.
-class BeuiCornerMorph extends StatelessWidget {
+class BeuiCornerMorph extends StatefulWidget {
   /// Creates the panel around [child].
   const BeuiCornerMorph({
     required this.animation,
@@ -57,14 +57,63 @@ class BeuiCornerMorph extends StatelessWidget {
   /// Whether the panel grows from its corner. Without it the panel only fades.
   final bool clip;
 
-  static double _progress(Animation<double> animation) {
-    final v = animation.value.clamp(0.0, 1.0);
-    if (animation.status == AnimationStatus.reverse) {
-      return 1 - beuiEaseOut.transform(1 - v);
+  @override
+  State<BeuiCornerMorph> createState() => _BeuiCornerMorphState();
+}
+
+class _BeuiCornerMorphState extends State<BeuiCornerMorph> {
+  // The two directions run on different curves, so each starts from what the
+  // other had shown. Otherwise a panel closed half-way open would jump shut.
+  late bool _opening;
+  late double _fromValue;
+  late double _fromProgress;
+
+  @override
+  void initState() {
+    super.initState();
+    _attach();
+  }
+
+  void _attach() {
+    widget.animation.addStatusListener(_onStatus);
+    _opening = widget.animation.status != AnimationStatus.reverse;
+    _fromValue = _fromProgress = _opening ? 0 : 1;
+  }
+
+  @override
+  void didUpdateWidget(BeuiCornerMorph old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    old.animation.removeStatusListener(_onStatus);
+    _attach();
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatus);
+    super.dispose();
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (!status.isAnimating) return;
+    final opening = status == AnimationStatus.forward;
+    if (opening == _opening) return;
+    _fromProgress = _progress();
+    _fromValue = widget.animation.value.clamp(0.0, 1.0);
+    _opening = opening;
+  }
+
+  double _progress() {
+    final v = widget.animation.value.clamp(0.0, 1.0);
+    if (!_opening) {
+      if (_fromValue <= 0) return 0;
+      final left = (v / _fromValue).clamp(0.0, 1.0);
+      return _fromProgress * (1 - beuiEaseOut.transform(1 - left));
     }
     if (v >= 1) return 1;
-    final x = _omega * v * beuiCornerMorphIn.inMicroseconds / 1e6;
-    return 1 - (1 + x) * math.exp(-x);
+    final done = ((v - _fromValue) / (1 - _fromValue)).clamp(0.0, 1.0);
+    final x = _omega * done * beuiCornerMorphIn.inMicroseconds / 1e6;
+    return 1 - (1 - _fromProgress) * (1 + x) * math.exp(-x);
   }
 
   @override
@@ -72,29 +121,33 @@ class BeuiCornerMorph extends StatelessWidget {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     return AnimatedBuilder(
-      animation: animation,
-      child: child,
+      animation: widget.animation,
+      child: widget.child,
       builder: (context, child) {
-        final p = _progress(animation);
-        final clip = _CornerClip(reduce || !this.clip ? 1 : p, corner, radius);
+        final p = _progress();
+        final clip = _CornerClip(
+          reduce || !widget.clip ? 1 : p,
+          widget.corner,
+          widget.radius,
+        );
         final fade = reduce
-            ? animation.value.clamp(0.0, 1.0)
+            ? widget.animation.value.clamp(0.0, 1.0)
             : (p / _solidAt).clamp(0.0, 1.0);
         final panel = CustomPaint(
-          painter: shadow ? _CornerShadow(clip) : null,
+          painter: widget.shadow ? _CornerShadow(clip) : null,
           child: ClipRRect(
             clipper: clip,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: colors.background,
-                borderRadius: BorderRadius.circular(radius),
+                borderRadius: BorderRadius.circular(widget.radius),
               ),
               position: DecorationPosition.background,
               child: DecoratedBox(
                 position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
                   border: Border.all(color: colors.border),
-                  borderRadius: BorderRadius.circular(radius),
+                  borderRadius: BorderRadius.circular(widget.radius),
                 ),
                 child: child,
               ),

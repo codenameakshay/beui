@@ -227,7 +227,12 @@ class BeuiAgentDisclosureInternal extends StatelessWidget {
       offstage: closed,
       child: IgnorePointer(
         ignoring: closed,
-        child: ExcludeSemantics(excluding: closed, child: revealed),
+        // Offstage keeps its focus nodes, so Tab would land on controls that
+        // cannot be seen.
+        child: ExcludeFocus(
+          excluding: !open,
+          child: ExcludeSemantics(excluding: closed, child: revealed),
+        ),
       ),
     );
   }
