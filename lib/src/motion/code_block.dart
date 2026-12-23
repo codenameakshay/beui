@@ -312,8 +312,8 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
           mainAxisSize: MainAxisSize.min,
           children: [
             // ----- chrome bar -----
-            SizedBox(
-              height: 40,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
@@ -465,43 +465,47 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               // Horizontal scroll when not wrapping.
                               scrollDirection: Axis.vertical,
-                              child: widget.wrap
-                                  ? _CodeLines(
-                                      lines: lines,
-                                      language: widget.language,
-                                      palette: palette,
-                                      colors: colors,
-                                      showLineNumbers: widget.showLineNumbers,
-                                      highlight: highlight,
-                                      wrap: true,
-                                    )
-                                  // source `pre` is `min-w-max` inside the
-                                  // scroller, so every line row is at least as
-                                  // wide as the viewport and the highlight band
-                                  // fills the whole row.
-                                  : LayoutBuilder(
-                                      builder: (context, viewport) =>
-                                          SingleChildScrollView(
-                                            scrollDirection: Axis.horizontal,
-                                            child: ConstrainedBox(
-                                              constraints: BoxConstraints(
-                                                minWidth: viewport.maxWidth,
-                                              ),
-                                              child: IntrinsicWidth(
-                                                child: _CodeLines(
-                                                  lines: lines,
-                                                  language: widget.language,
-                                                  palette: palette,
-                                                  colors: colors,
-                                                  showLineNumbers:
-                                                      widget.showLineNumbers,
-                                                  highlight: highlight,
-                                                  wrap: false,
+                              // Code reads left to right in any language.
+                              child: Directionality(
+                                textDirection: TextDirection.ltr,
+                                child: widget.wrap
+                                    ? _CodeLines(
+                                        lines: lines,
+                                        language: widget.language,
+                                        palette: palette,
+                                        colors: colors,
+                                        showLineNumbers: widget.showLineNumbers,
+                                        highlight: highlight,
+                                        wrap: true,
+                                      )
+                                    // source `pre` is `min-w-max` inside the
+                                    // scroller, so every line row is at least as
+                                    // wide as the viewport and the highlight band
+                                    // fills the whole row.
+                                    : LayoutBuilder(
+                                        builder: (context, viewport) =>
+                                            SingleChildScrollView(
+                                              scrollDirection: Axis.horizontal,
+                                              child: ConstrainedBox(
+                                                constraints: BoxConstraints(
+                                                  minWidth: viewport.maxWidth,
+                                                ),
+                                                child: IntrinsicWidth(
+                                                  child: _CodeLines(
+                                                    lines: lines,
+                                                    language: widget.language,
+                                                    palette: palette,
+                                                    colors: colors,
+                                                    showLineNumbers:
+                                                        widget.showLineNumbers,
+                                                    highlight: highlight,
+                                                    wrap: false,
+                                                  ),
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                    ),
+                                      ),
+                              ),
                             ),
                           ),
                           // Hidden-content cue: the viewport turns scrollbars
@@ -513,7 +517,9 @@ class _BeuiCodeBlockState extends State<BeuiCodeBlock>
                             bottom: 0,
                             child: BeuiHiddenContentFooter(
                               extentBelow: _follow.extentBelow,
-                              rowExtent: _CodeLines._lineHeight,
+                              rowExtent: MediaQuery.textScalerOf(
+                                context,
+                              ).scale(_CodeLines._lineHeight),
                               surface: surface,
                             ),
                           ),
@@ -665,7 +671,7 @@ class _EmptyCode extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Align(
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         child: DefaultTextStyle.merge(
           style: TextStyle(
             fontSize: 12,
@@ -784,7 +790,7 @@ class _CodeLineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spans = tokens.isEmpty
-        ? <InlineSpan>[TextSpan(text: content.isEmpty ? ' ' : content)]
+        ? <InlineSpan>[const TextSpan(text: ' ')]
         : [
             for (final t in tokens)
               TextSpan(
@@ -811,11 +817,16 @@ class _CodeLineRow extends StatelessWidget {
         children: [
           if (showLineNumbers)
             SizedBox(
-              width: _CodeLines._gutterWidth,
+              width: MediaQuery.textScalerOf(
+                context,
+              ).scale(_CodeLines._gutterWidth),
               child: Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: Text(
                   '$lineNumber',
+                  // A long number may use the gap. It must not take a line.
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
                   textAlign: TextAlign.right,
                   style: baseStyle.copyWith(
                     // 0.75, not 0.35. The gutter is the cross-reference channel

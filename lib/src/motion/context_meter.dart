@@ -409,7 +409,7 @@ class _BeuiContextMeterState extends State<BeuiContextMeter>
               key: _pillKey,
               duration: const Duration(milliseconds: 150),
               curve: _colorEase,
-              height: _rowHeight,
+              constraints: const BoxConstraints(minHeight: _rowHeight),
               // 1px of border, then the source's pl-2 and pr-3.
               padding: const EdgeInsets.only(left: 9, right: 13),
               decoration: BoxDecoration(
@@ -447,7 +447,7 @@ class _BeuiContextMeterState extends State<BeuiContextMeter>
       focusNode: _headerFocus,
       onActivate: (keyboard) => _setOpen(false, instant: keyboard),
       builder: (context, state) => Container(
-        height: _rowHeight,
+        constraints: const BoxConstraints(minHeight: _rowHeight),
         padding: const EdgeInsets.only(left: 8, right: 12),
         color: state.focusVisible
             ? colors.muted.withValues(alpha: colors.muted.a * 0.6)

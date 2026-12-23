@@ -10,6 +10,7 @@ import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
@@ -344,6 +345,10 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
   final Map<String, GlobalKey> _changeKeys = <String, GlobalKey>{};
   int _changeCursor = -1;
 
+  // Whether this diff was seen streaming. One that arrives finished is history,
+  // and is not announced.
+  bool _streamed = false;
+
   bool get _isControlled => widget.open != null;
   bool get _currentOpen => widget.open ?? _internalOpen;
   bool get _streaming => widget.status == BeuiFileDiffStatus.streaming;
@@ -363,6 +368,7 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
   void initState() {
     super.initState();
     _initialIds = {for (final line in widget.lines) line.id};
+    _streamed = _streaming;
     _follow = BeuiLiveEdgeFollower(
       onPinnedChanged: () {
         if (mounted) setState(() {});
@@ -378,6 +384,7 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
   @override
   void didUpdateWidget(covariant BeuiFileDiff oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _streamed = _streamed || _streaming;
 
     // Auto open/collapse on status transitions (source useEffect).
     // Use oldWidget.status (Flutter's update edge) rather than a mirrored ref —
@@ -403,12 +410,11 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
       }
     }
 
-    if (_streaming &&
-        _currentOpen &&
-        (widget.lines.length != oldWidget.lines.length ||
-            widget.status != oldWidget.status)) {
-      _scheduleFollow();
-    }
+    // On every update, as the source does: the last line may have grown, or the
+    // caller may have added to the same list. At the end already, it does
+    // nothing.
+    _scheduleFollow();
+    if (_changeCursor >= _changes.length) _changeCursor = -1;
   }
 
   @override
@@ -427,7 +433,10 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
   void _openFromWidgetUpdate(bool next) {
     if (next == _currentOpen) return;
     if (!_isControlled) _internalOpen = next;
-    widget.onOpenChange?.call(next);
+    // After the frame: the parent may be building now.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onOpenChange?.call(next);
+    });
   }
 
   /// User-driven open/collapse (tap, keyboard). Always outside a build, so it
@@ -592,7 +601,10 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
 
     // Navigation earns its place only when the changes cannot all be on screen
     // at once — below that the reader can just look.
-    final contentHeight = widget.lines.length * _DiffLines.lineHeight;
+    final lineHeight = MediaQuery.textScalerOf(
+      context,
+    ).scale(_DiffLines.lineHeight);
+    final contentHeight = widget.lines.length * lineHeight;
     final showChangeNav =
         changes.length > 1 && contentHeight > widget.maxHeight;
 
@@ -600,12 +612,20 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
 
     return Semantics(
       container: true,
-      liveRegion: _streaming,
       label: _diffText(t, 'changes', 'File changes'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Speaks the status only. A live header would read its counts again
+          // for every line that streams in.
+          BeuiAnnouncer(
+            !_streamed
+                ? ''
+                : _streaming
+                ? _diffText(t, 'applying', 'Applying changes')
+                : _diffText(t, 'applied', 'Changes applied'),
+          ),
           _Header(
             open: _currentOpen,
             streaming: _streaming,
@@ -631,7 +651,10 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
             open: _currentOpen,
             reduce: reduce,
             child: Padding(
-              padding: const EdgeInsets.only(left: 24, top: 6), // pl-6 pt-1.5
+              padding: const EdgeInsetsDirectional.only(
+                start: 24,
+                top: 6,
+              ), // pl-6 pt-1.5
               // `overflow-hidden rounded-xl`: the tinted rows clip to the
               // corner, not paint square over it.
               child: Container(
@@ -667,47 +690,52 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
                                     ).copyWith(scrollbars: false),
                                     child: SingleChildScrollView(
                                       controller: _follow.controller,
-                                      child: LayoutBuilder(
-                                        builder: (context, viewport) {
-                                          final shouldWrap = switch (widget
-                                              .wrap) {
-                                            BeuiFileDiffWrap.wrap => true,
-                                            BeuiFileDiffWrap.scroll => false,
-                                            BeuiFileDiffWrap.adaptive =>
-                                              viewport.maxWidth.isFinite &&
-                                                  viewport.maxWidth <
-                                                      widget.wrapBreakpoint,
-                                          };
-                                          final rows = _DiffLines(
-                                            lines: widget.lines,
-                                            language: widget.language,
-                                            palette: palette,
-                                            colors: colors,
-                                            addColor: addColor,
-                                            delColor: delColor,
-                                            wrap: shouldWrap,
-                                            changeKeys: _changeKeys,
-                                            initialIds: _initialIds,
-                                            onExpandContext:
-                                                widget.onExpandContext,
-                                          );
-                                          if (shouldWrap) return rows;
-                                          // Mirrors the code block: the row track is
-                                          // at least as wide as the viewport, so the
-                                          // change tints fill the whole row instead
-                                          // of stopping at the end of the text.
-                                          return SingleChildScrollView(
-                                            scrollDirection: Axis.horizontal,
-                                            child: ConstrainedBox(
-                                              constraints: BoxConstraints(
-                                                minWidth: viewport.maxWidth,
+                                      // Code reads left to right in any
+                                      // language.
+                                      child: Directionality(
+                                        textDirection: TextDirection.ltr,
+                                        child: LayoutBuilder(
+                                          builder: (context, viewport) {
+                                            final shouldWrap = switch (widget
+                                                .wrap) {
+                                              BeuiFileDiffWrap.wrap => true,
+                                              BeuiFileDiffWrap.scroll => false,
+                                              BeuiFileDiffWrap.adaptive =>
+                                                viewport.maxWidth.isFinite &&
+                                                    viewport.maxWidth <
+                                                        widget.wrapBreakpoint,
+                                            };
+                                            final rows = _DiffLines(
+                                              lines: widget.lines,
+                                              language: widget.language,
+                                              palette: palette,
+                                              colors: colors,
+                                              addColor: addColor,
+                                              delColor: delColor,
+                                              wrap: shouldWrap,
+                                              changeKeys: _changeKeys,
+                                              initialIds: _initialIds,
+                                              onExpandContext:
+                                                  widget.onExpandContext,
+                                            );
+                                            if (shouldWrap) return rows;
+                                            // Mirrors the code block: the row track is
+                                            // at least as wide as the viewport, so the
+                                            // change tints fill the whole row instead
+                                            // of stopping at the end of the text.
+                                            return SingleChildScrollView(
+                                              scrollDirection: Axis.horizontal,
+                                              child: ConstrainedBox(
+                                                constraints: BoxConstraints(
+                                                  minWidth: viewport.maxWidth,
+                                                ),
+                                                child: IntrinsicWidth(
+                                                  child: rows,
+                                                ),
                                               ),
-                                              child: IntrinsicWidth(
-                                                child: rows,
-                                              ),
-                                            ),
-                                          );
-                                        },
+                                            );
+                                          },
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -717,7 +745,7 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
                                     bottom: 0,
                                     child: BeuiHiddenContentFooter(
                                       extentBelow: _follow.extentBelow,
-                                      rowExtent: _DiffLines.lineHeight,
+                                      rowExtent: lineHeight,
                                       surface: surface,
                                     ),
                                   ),
@@ -978,7 +1006,7 @@ class _EmptyDiff extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       child: Align(
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         child: DefaultTextStyle.merge(
           style: TextStyle(
             fontSize: 12,
@@ -1029,11 +1057,15 @@ class _MiddleTruncatedText extends StatelessWidget {
     return (text.length * 2 / 3).floor();
   }
 
-  double _widthOf(String value, TextDirection direction) {
+  double _widthOf(String value, BuildContext context) {
     final painter = TextPainter(
-      text: TextSpan(text: value, style: style),
+      text: TextSpan(
+        text: value,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
       maxLines: 1,
-      textDirection: direction,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     final width = painter.width;
     painter.dispose();
@@ -1042,7 +1074,6 @@ class _MiddleTruncatedText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final direction = Directionality.of(context);
     return Semantics(
       label: text,
       child: ExcludeSemantics(
@@ -1051,7 +1082,7 @@ class _MiddleTruncatedText extends StatelessWidget {
             final maxWidth = constraints.maxWidth;
             if (!maxWidth.isFinite ||
                 text.isEmpty ||
-                _widthOf(text, direction) <= maxWidth) {
+                _widthOf(text, context) <= maxWidth) {
               return Text(
                 text,
                 style: style,
@@ -1071,7 +1102,7 @@ class _MiddleTruncatedText extends StatelessWidget {
             while (low <= high) {
               final mid = (low + high) ~/ 2;
               final candidate = '${text.substring(0, mid)}$ellipsis$tail';
-              if (_widthOf(candidate, direction) <= maxWidth) {
+              if (_widthOf(candidate, context) <= maxWidth) {
                 best = mid;
                 low = mid + 1;
               } else {
@@ -1079,6 +1110,10 @@ class _MiddleTruncatedText extends StatelessWidget {
               }
             }
 
+            // Never cut an emoji in half.
+            if (best > 0 && (text.codeUnitAt(best - 1) & 0xFC00) == 0xD800) {
+              best--;
+            }
             final head = text.substring(0, best);
             return Text(
               '$head$ellipsis$tail',
@@ -1158,11 +1193,13 @@ class _HeaderState extends State<_Header> {
         ? colors.mutedForeground
         : colors.mutedForeground.withValues(alpha: 0.45);
 
+    String count(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
     final toggle = Semantics(
       button: true,
       expanded: widget.open,
       label:
-          '${widget.additions} additions, ${widget.deletions} deletions. '
+          '${count(widget.additions, 'addition')}, '
+          '${count(widget.deletions, 'deletion')}. '
           '${widget.open ? 'Collapse' : 'Expand'} file diff',
       child: BeuiFocusableDetector(
         onShowFocusHighlight: (v) {
@@ -1208,6 +1245,7 @@ class _HeaderState extends State<_Header> {
                     const SizedBox(width: 8),
                     if (widget.additions > 0)
                       Text(
+                        semanticsLabel: '',
                         '+${widget.formatCount(widget.additions)}',
                         style: TextStyle(
                           fontFamily: 'monospace',
@@ -1222,6 +1260,7 @@ class _HeaderState extends State<_Header> {
                       const SizedBox(width: 8),
                     if (widget.deletions > 0)
                       Text(
+                        semanticsLabel: '',
                         '$_minus${widget.formatCount(widget.deletions)}',
                         style: TextStyle(
                           fontFamily: 'monospace',
@@ -1575,12 +1614,14 @@ class _HunkSeparatorState extends State<_HunkSeparator> {
           bottom: BorderSide(color: colors.foreground.withValues(alpha: 0.06)),
         ),
       ),
-      child: SizedBox(
-        height: _DiffLines.lineHeight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: _DiffLines.lineHeight),
         child: Row(
           children: [
             SizedBox(
-              width: _DiffLines._gutterW * 2 + _DiffLines._markerW,
+              width: MediaQuery.textScalerOf(
+                context,
+              ).scale(_DiffLines._gutterW * 2 + _DiffLines._markerW),
               child: Text(
                 '⋯',
                 textAlign: TextAlign.center,
@@ -1696,9 +1737,7 @@ class _DiffLineRow extends StatelessWidget {
     };
 
     final spans = tokens.isEmpty
-        ? <InlineSpan>[
-            TextSpan(text: line.content.isEmpty ? ' ' : line.content),
-          ]
+        ? <InlineSpan>[const TextSpan(text: ' ')]
         : [
             for (final t in tokens)
               TextSpan(
@@ -1720,34 +1759,40 @@ class _DiffLineRow extends StatelessWidget {
       child: code,
     );
 
+    final scale = MediaQuery.textScalerOf(context).scale;
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: wrap ? MainAxisSize.max : MainAxisSize.min,
       children: [
         SizedBox(
-          width: _DiffLines._gutterW,
+          width: scale(_DiffLines._gutterW),
           child: Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Text(
               line.oldLine?.toString() ?? '',
+              // A long number may use the gap. It must not take a line.
+              softWrap: false,
+              overflow: TextOverflow.visible,
               textAlign: TextAlign.right,
               style: gutterStyle,
             ),
           ),
         ),
         SizedBox(
-          width: _DiffLines._gutterW,
+          width: scale(_DiffLines._gutterW),
           child: Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Text(
               line.newLine?.toString() ?? '',
+              softWrap: false,
+              overflow: TextOverflow.visible,
               textAlign: TextAlign.right,
               style: gutterStyle,
             ),
           ),
         ),
         SizedBox(
-          width: _DiffLines._markerW,
+          width: scale(_DiffLines._markerW),
           child: Text(
             marker,
             textAlign: TextAlign.center,

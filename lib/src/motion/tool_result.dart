@@ -12,6 +12,7 @@ import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
@@ -476,9 +477,15 @@ class _BeuiToolResultState extends State<BeuiToolResult>
   /// Lines still hidden below the fold, or null when nothing is.
   int? _hiddenLines;
 
+  // What the live region says: the run and its status, each time the status
+  // moves. A result that arrives finished is history, and is not announced.
+  String _said = '';
+  bool _statusMoved = false;
+
   bool get _running => widget.status == BeuiToolResultStatus.running;
   bool get _currentOpen => widget.open ?? _internalOpen;
-  bool get _canCopy => widget.copyText != null || widget.onCopy != null;
+  bool get _canCopy =>
+      (widget.copyText?.isNotEmpty ?? false) || widget.onCopy != null;
   bool get _hasActions => _canCopy || widget.onRetry != null;
 
   /// The output text, when the widget can see it — the source of the hidden
@@ -494,6 +501,7 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     super.initState();
     _internalOpen = widget.defaultOpen;
     _previousStatus = widget.status;
+    _statusMoved = _running;
     _follow = BeuiLiveEdgeFollower(
       onPinnedChanged: () {
         if (mounted) setState(() {});
@@ -515,13 +523,14 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     if (widget.status != _previousStatus) {
       if (_previousStatus != BeuiToolResultStatus.running &&
           widget.status == BeuiToolResultStatus.running) {
-        _setOpen(true);
+        _follows(true);
       }
       if (_previousStatus == BeuiToolResultStatus.running &&
           widget.status != BeuiToolResultStatus.running &&
           widget.collapseOnComplete) {
-        _setOpen(false);
+        _follows(false);
       }
+      _statusMoved = true;
       _previousStatus = widget.status;
     }
 
@@ -549,6 +558,16 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     _follow.dispose();
     _spin.dispose();
     super.dispose();
+  }
+
+  /// Opens or folds with the status. The caller hears of it after the frame, as
+  /// it may be building now, and only when something changed.
+  void _follows(bool next) {
+    if (next == _currentOpen) return;
+    if (widget.open == null) _internalOpen = next;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onOpenChange?.call(next);
+    });
   }
 
   void _setOpen(bool next) {
@@ -667,6 +686,11 @@ class _BeuiToolResultState extends State<BeuiToolResult>
       _statusLabel(widget.status, strings),
     );
 
+    if (_statusMoved) {
+      _statusMoved = false;
+      _said = [?widget.title, statusLabel].join(', ');
+    }
+
     SchedulerBinding.instance.addPostFrameCallback((_) => _syncOverflow());
 
     return DefaultTextStyle.merge(
@@ -680,6 +704,7 @@ class _BeuiToolResultState extends State<BeuiToolResult>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
+              BeuiAnnouncer(_said),
               _buildHeader(
                 context,
                 colors: colors,
@@ -702,8 +727,8 @@ class _BeuiToolResultState extends State<BeuiToolResult>
               ),
               if (widget.keepActionsVisibleWhenCollapsed && _hasActions)
                 Padding(
-                  padding: EdgeInsets.only(
-                    left: agent.layout.iconSize + agent.layout.rowGap,
+                  padding: EdgeInsetsDirectional.only(
+                    start: agent.layout.iconSize + agent.layout.rowGap,
                     top: 2,
                   ),
                   child: _buildActions(
@@ -806,8 +831,8 @@ class _BeuiToolResultState extends State<BeuiToolResult>
           ),
           if (meta != null || tool != null)
             Padding(
-              padding: EdgeInsets.only(
-                left: agent.layout.iconSize + gap,
+              padding: EdgeInsetsDirectional.only(
+                start: agent.layout.iconSize + gap,
                 top: 2,
               ),
               child: Row(
@@ -847,13 +872,12 @@ class _BeuiToolResultState extends State<BeuiToolResult>
       );
     }
 
-    // One merged node carrying the label, the button role, the expanded
-    // state, the tap action, and `liveRegion`, so a terminal outcome
-    // ("Failed", "Cancelled") is announced unconditionally rather than only
-    // while `running`.
+    // One merged node carrying the label, the button role, the expanded state
+    // and the tap action. It is not live: its meta line can be a running clock.
+    // The announcer above speaks the outcome.
     return MergeSemantics(
       child: Semantics(
-        liveRegion: true,
+        button: true,
         expanded: _currentOpen,
         child: BeuiMinHitTarget(
           minSize: kMinInteractiveDimension,
@@ -1242,50 +1266,49 @@ class _ActionButton extends StatelessWidget {
       ),
     );
 
-    return Semantics(
-      button: true,
-      label: label,
-      liveRegion: liveRegion,
-      onTap: onTap,
-      // One node carrying label + role + action, so a labelled-tap-target
-      // check sees the label on the node that actually handles the tap.
-      excludeSemantics: true,
-      child: BeuiMinHitTarget(
-        minSize: kMinInteractiveDimension,
+    // The tooltip merges what it holds into one node: name, role and action.
+    return BeuiMinHitTarget(
+      minSize: kMinInteractiveDimension,
+      child: MergeSemantics(
         child: BeuiTooltip(
           content: Text(label),
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (_) => onHover(true),
-            onExit: (_) {
-              onHover(false);
-              onPressed(false);
-            },
-            child: BeuiFocusableDetector(
-              mouseCursor: SystemMouseCursors.click,
-              onShowFocusHighlight: onFocus,
-              // Enter and Space press it, as a button does.
-              actions: <Type, Action<Intent>>{
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) {
-                    onTap();
-                    return null;
-                  },
-                ),
+          child: Semantics(
+            button: true,
+            label: label,
+            liveRegion: liveRegion,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => onHover(true),
+              onExit: (_) {
+                onHover(false);
+                onPressed(false);
               },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => onPressed(true),
-                onTapUp: (_) => onPressed(false),
-                onTapCancel: () => onPressed(false),
-                onTap: onTap,
-                child: SizedBox.square(
-                  dimension: kMinInteractiveDimension,
-                  child: Center(
-                    child: BeuiFocusRing(
-                      focused: focused,
-                      borderRadius: BorderRadius.circular(999),
-                      child: chip,
+              child: BeuiFocusableDetector(
+                mouseCursor: SystemMouseCursors.click,
+                onShowFocusHighlight: onFocus,
+                // Enter and Space press it, as a button does.
+                actions: <Type, Action<Intent>>{
+                  ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (_) {
+                      onTap();
+                      return null;
+                    },
+                  ),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => onPressed(true),
+                  onTapUp: (_) => onPressed(false),
+                  onTapCancel: () => onPressed(false),
+                  onTap: onTap,
+                  child: SizedBox.square(
+                    dimension: kMinInteractiveDimension,
+                    child: Center(
+                      child: BeuiFocusRing(
+                        focused: focused,
+                        borderRadius: BorderRadius.circular(999),
+                        child: chip,
+                      ),
                     ),
                   ),
                 ),

@@ -15,6 +15,7 @@ import '_engine.dart';
 import '_focus_ring.dart';
 import '_focusable_detector.dart';
 import '_hit_target.dart';
+import '_layout_glide.dart';
 import 'action_swap.dart';
 
 /// English strings for [BeuiTodoList]. Override per instance with `labels`.
@@ -266,6 +267,10 @@ class BeuiTodoList extends StatefulWidget {
 class _BeuiTodoListState extends State<BeuiTodoList> {
   late bool _internalOpen = widget.defaultOpen;
   bool _previousAllComplete = false;
+
+  // Rows that arrived after mount. Only these rise in, and only once: the rest
+  // are simply there, on mount and when the list opens again.
+  final Set<String> _arriving = {};
   final ScrollController _scroll = ScrollController();
 
   bool get _isControlled => widget.open != null;
@@ -281,6 +286,7 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
   @override
   void initState() {
     super.initState();
+    _previousAllComplete = _allComplete;
     // Mounting already complete counts as finishing: a list that mounts done
     // starts folded (no animation, as upstream: the fold happens before the
     // first paint). Controlled, the parent hears about it after the frame.
@@ -301,13 +307,20 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
     // Auto-collapse when everything completes; re-open if work resumes.
     final allComplete = _allComplete;
     if (_previousAllComplete && !allComplete) {
-      _setOpen(true);
+      _follows(true);
     } else if (!_previousAllComplete &&
         allComplete &&
         widget.collapseOnComplete) {
-      _setOpen(false);
+      _follows(false);
     }
     _previousAllComplete = allComplete;
+
+    final before = {for (final item in old.items) item.id};
+    _arriving.addAll([
+      for (final item in widget.items)
+        if (!before.contains(item.id)) item.id,
+    ]);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _arriving.clear());
 
     // Smooth-scroll to the bottom when the list grows (source useLayoutEffect
     // on itemCount).
@@ -315,12 +328,14 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scroll.hasClients) return;
         final reduce = MediaQuery.disableAnimationsOf(context);
-        final target = _scroll.position.maxScrollExtent;
+        // The last one: a list folded and opened quickly has two for a moment.
+        final position = _scroll.positions.last;
+        final target = position.maxScrollExtent;
         if (target <= 0) return;
         if (reduce) {
-          _scroll.jumpTo(target);
+          position.jumpTo(target);
         } else {
-          _scroll.animateTo(
+          position.animateTo(
             target,
             duration: const Duration(milliseconds: 280),
             curve: beuiEaseOut,
@@ -334,6 +349,16 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Opens or folds with the work. The caller hears of it after the frame, as it
+  /// may be building now.
+  void _follows(bool next) {
+    if (next == _currentOpen) return;
+    if (!_isControlled) _internalOpen = next;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onOpenChange?.call(next);
+    });
   }
 
   void _setOpen(bool next) {
@@ -437,23 +462,29 @@ class _BeuiTodoListState extends State<BeuiTodoList> {
                             colors: colors,
                             agent: agent,
                           )
-                        : ListView.builder(
+                        : SingleChildScrollView(
                             controller: _scroll,
-                            shrinkWrap: true,
                             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                            itemCount: widget.items.length,
-                            itemBuilder: (context, index) {
-                              final item = widget.items[index];
-                              return _TodoRow(
-                                key: ValueKey<String>(item.id),
-                                item: item,
-                                colors: colors,
-                                agent: agent,
-                                statusColors: statusColors,
-                                reduce: reduce,
-                                t: t,
-                              );
-                            },
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final item in widget.items)
+                                  // Source `layout="position"`: a row that
+                                  // moves slides to its new place.
+                                  BeuiLayoutGlide(
+                                    key: ValueKey<String>(item.id),
+                                    child: _TodoRow(
+                                      item: item,
+                                      arriving: _arriving.contains(item.id),
+                                      colors: colors,
+                                      agent: agent,
+                                      statusColors: statusColors,
+                                      reduce: reduce,
+                                      t: t,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                   ),
           ),
@@ -611,8 +642,8 @@ class _HeaderState extends State<_Header> {
       color: widget.countColor,
     );
 
-    Widget bar = SizedBox(
-      height: 44, // h-11
+    Widget bar = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44), // h-11
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14), // px-3.5
         child: Row(
@@ -637,23 +668,25 @@ class _HeaderState extends State<_Header> {
               ),
             ),
             const SizedBox(width: 10),
-            // Completion count with rolling numerator.
-            DefaultTextStyle.merge(
-              style: countStyle,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  BeuiActionSwapText(
-                    value: '${widget.completed}',
-                    text: widget.formatCount(widget.completed),
-                    variant: BeuiActionSwapVariant.roll,
-                    style: countStyle,
-                  ),
-                  Text(
-                    agent.strings.todoCountDenominator(widget.total),
-                    style: countStyle,
-                  ),
-                ],
+            // Completion count with rolling numerator. The header's name says it.
+            ExcludeSemantics(
+              child: DefaultTextStyle.merge(
+                style: countStyle,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BeuiActionSwapText(
+                      value: '${widget.completed}',
+                      text: widget.formatCount(widget.completed),
+                      variant: BeuiActionSwapVariant.roll,
+                      style: countStyle,
+                    ),
+                    Text(
+                      agent.strings.todoCountDenominator(widget.total),
+                      style: countStyle,
+                    ),
+                  ],
+                ),
               ),
             ),
             SizedBox(width: agent.layout.actionSpacing),
@@ -906,10 +939,13 @@ class _TodoRow extends StatefulWidget {
     required this.statusColors,
     required this.reduce,
     required this.t,
-    super.key,
+    required this.arriving,
   });
 
   final BeuiTodoItem item;
+
+  /// Whether the row came in after the list did, and so rises in.
+  final bool arriving;
   final BeuiColors colors;
   final BeuiAgentTheme agent;
   final BeuiAgentStatusColors statusColors;
@@ -936,25 +972,25 @@ class _TodoRowState extends State<_TodoRow>
   /// Enter progress 0→1 on first mount (source initial y:6 / opacity:0).
   late final SingleMotionController _enter;
   late final Animation<double> _fade;
+  // Keeps the row's state as the entrance comes off around it.
+  final GlobalKey _rowKey = GlobalKey();
+  late bool _landed = widget.reduce || !widget.arriving;
 
   @override
   void initState() {
     super.initState();
     _enter = SingleMotionController(
       vsync: this,
-      // Reduced motion starts settled: there is no movement to drop because
-      // the row never travels. `widget.reduce` (not `motionFor`/MediaQuery)
-      // deliberately: this row is built lazily inside a `ListView.builder`'s
-      // sliver layout callback, where `MediaQuery.disableAnimationsOf` inside
-      // `initState` trips Flutter's "dependOnInheritedWidgetOfExactType
-      // called before initState() completed" assertion.
-      motion: widget.reduce ? const NoMotion() : beuiSpringLayout,
-      initialValue: widget.reduce ? 1 : 0,
+      motion: beuiSpringLayout,
+      initialValue: _landed ? 1 : 0,
     );
     _fade = _enter.drive(const _EnterOpacity());
-    if (!widget.reduce) {
+    if (!_landed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _enter.animateTo(1);
+        if (!mounted) return;
+        _enter.animateTo(1).then((_) {
+          if (mounted) setState(() => _landed = true);
+        }, onError: (_) {});
       });
     }
   }
@@ -1017,7 +1053,7 @@ class _TodoRowState extends State<_TodoRow>
               // the row and `Positioned.fill` rules straight past the title,
               // where the source strikes only the text.
               child: Align(
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: Semantics(
                   label: agent.strings.todoRowLabel(_statusLabel(status)),
                   child: DefaultTextStyle.merge(
@@ -1050,7 +1086,8 @@ class _TodoRowState extends State<_TodoRow>
       ),
     );
 
-    if (reduce) return row;
+    final keyed = KeyedSubtree(key: _rowKey, child: row);
+    if (_landed) return keyed;
 
     // FadeTransition updates the opacity layer in place, and AnimatedBuilder
     // passes `child` straight through, so the row (mark, strike, title)
@@ -1063,7 +1100,7 @@ class _TodoRowState extends State<_TodoRow>
           offset: Offset(0, 6 * (1 - _enter.value.clamp(0.0, 1.0))),
           child: child,
         ),
-        child: row,
+        child: keyed,
       ),
     );
   }
@@ -1092,11 +1129,9 @@ class _StrikethroughTitleState extends State<_StrikethroughTitle> {
   @override
   void initState() {
     super.initState();
+    // Work that was done before the row showed is struck already (source
+    // `initial={false}`).
     _target = widget.completed ? 1.0 : 0.0;
-    if (widget.completed && !widget.reduce) {
-      _armStrike();
-      _target = 0;
-    }
   }
 
   @override

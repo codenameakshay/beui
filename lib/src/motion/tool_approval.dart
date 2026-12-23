@@ -929,11 +929,16 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
     // sized exactly to its 32px children the slop was unreachable and the
     // wrapper did nothing at all. Giving the row real height is what makes
     // the extra 12px actually touchable; the pill still paints at 32.
-    Widget frame(Widget action) => SizedBox(
-      height: 44,
-      // `widthFactor: 1` shrink-wraps horizontally. Without it the Center
-      // expands to the Wrap's full width and the row reads as centred.
-      child: Center(widthFactor: 1, child: BeuiMinHitTarget(child: action)),
+    Widget frame(Widget action) => ConstrainedBox(
+      // Taller when large text needs it.
+      constraints: const BoxConstraints(minHeight: 44),
+      // The factors shrink-wrap it. Without them the Center expands to the
+      // Wrap's full width and the row reads as centred.
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: BeuiMinHitTarget(child: action),
+      ),
     );
 
     Widget button({
@@ -1418,8 +1423,6 @@ class _PillActionState extends State<_PillAction> {
       button: true,
       enabled: enabled,
       label: widget.label,
-      onTap: widget.onPressed,
-      excludeSemantics: true,
       child: BeuiFocusableDetector(
         enabled: enabled,
         mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
@@ -1470,7 +1473,9 @@ class _PillActionState extends State<_PillAction> {
                       fontWeight: FontWeight.w500,
                       color: dimmed(ink),
                     ),
-                    child: widget.child ?? Text(widget.label),
+                    child: ExcludeSemantics(
+                      child: widget.child ?? Text(widget.label),
+                    ),
                   ),
                 ),
               ),
@@ -1713,7 +1718,12 @@ class _ActionsPresence extends StatelessWidget {
         offstage: hidden,
         child: IgnorePointer(
           ignoring: inert,
-          child: ExcludeSemantics(excluding: inert, child: content),
+          // Offstage keeps its focus nodes: without this, Enter on the button
+          // that was just pressed would decide again.
+          child: ExcludeFocus(
+            excluding: inert,
+            child: ExcludeSemantics(excluding: inert, child: content),
+          ),
         ),
       );
     }
