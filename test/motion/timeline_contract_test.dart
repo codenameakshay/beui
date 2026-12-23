@@ -2,7 +2,7 @@
 // stage-coloured veil that replaces the fade, and a focus ring shown only
 // after keyboard input.
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/timeline.dart';
+import 'package:beui/src/motion/_focus_ring.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,11 +17,7 @@ const _events = [
 
 Widget _timeline({String? semanticLabel, BeuiMessages? labels}) => beuiTestApp(
   width: 800,
-  BeuiTimeline(
-    events: _events,
-    semanticLabel: semanticLabel,
-    labels: labels,
-  ),
+  BeuiTimeline(events: _events, semanticLabel: semanticLabel, labels: labels),
 );
 
 void main() {
@@ -47,7 +43,10 @@ void main() {
     expect(node.hint, 'Usa las flechas para moverte.');
 
     await tester.pumpWidget(
-      _timeline(semanticLabel: 'Historia', labels: const {'label': 'Cronología'}),
+      _timeline(
+        semanticLabel: 'Historia',
+        labels: const {'label': 'Cronología'},
+      ),
     );
     expect(find.bySemanticsLabel('Historia'), findsOneWidget);
     expect(find.bySemanticsLabel('Cronología'), findsNothing);
@@ -66,29 +65,24 @@ void main() {
     );
   });
 
-  testWidgets('focus ring appears for keyboard focus, not for a pointer press', (
+  testWidgets('focus ring appears for keyboard focus, not for a press', (
     tester,
   ) async {
-    final colors = BeuiColors.light();
-    bool ringed(Widget w) {
-      if (w is! DecoratedBox) return false;
-      final decoration = w.decoration;
-      if (decoration is! BoxDecoration) return false;
-      final border = decoration.border;
-      return border is Border &&
-          border.top.color == colors.focusRing &&
-          border.top.width == 2;
-    }
+    int rings() => tester
+        .widgetList<BeuiFocusRing>(find.byType(BeuiFocusRing))
+        .where((ring) => ring.focused)
+        .length;
 
     await tester.pumpWidget(_timeline());
-    expect(find.byWidgetPredicate(ringed), findsNothing);
+    expect(rings(), 0);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
-    expect(find.byWidgetPredicate(ringed), findsOneWidget);
+    expect(rings(), 1);
 
     await tester.tap(find.text('Bravo'));
     await tester.pump();
-    expect(find.byWidgetPredicate(ringed), findsNothing);
+    expect(rings(), 0);
+    await tester.pumpAndSettle();
   });
 }

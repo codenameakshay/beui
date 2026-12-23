@@ -285,10 +285,16 @@ class _CardFace extends StatelessWidget {
       // than the card, the whole face scales down with it, never clips.
       child: LayoutBuilder(
         builder: (context, box) => FittedBox(
-          child: SizedBox(
-            width: box.maxWidth,
+          fit: BoxFit.scaleDown,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: box.maxWidth,
+              maxWidth: box.maxWidth,
+              minHeight: box.maxHeight,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Align(
                   alignment: Alignment.topLeft,
@@ -301,12 +307,10 @@ class _CardFace extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
                 Text(
                   suit.$2,
                   style: TextStyle(fontSize: 30, height: 1, color: color),
                 ),
-                const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.bottomRight,
                   child: Transform.rotate(
@@ -369,9 +373,13 @@ class _DemoCardBackStripePainter extends CustomPainter {
     final w = 5 * math.sqrt2;
     final h = size.height;
     final paint = Paint()..color = color;
-    final first = -((w + h) / p).ceil() - 1;
-    for (var k = first; k * p < size.width; k++) {
-      final u0 = k * p;
+    canvas
+      ..save()
+      ..clipRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+      );
+    // The first band starts in the bottom-left corner, as in CSS.
+    for (var u0 = -h; u0 < size.width; u0 += p) {
       canvas.drawPath(
         Path()
           ..moveTo(u0, 0)
@@ -382,6 +390,7 @@ class _DemoCardBackStripePainter extends CustomPainter {
         paint,
       );
     }
+    canvas.restore();
   }
 
   @override

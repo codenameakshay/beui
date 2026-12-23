@@ -12,6 +12,7 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * `BeuiFileUpload` has the source's new default copy, and the message scroller's jump button no longer shows a count.
 * `BeuiProjectFolder.itemLabel` has no default. Leave it out to get the translatable `{count} files`.
 * `BeuiMorphingSearch` no longer blurs the page behind it, and its panel keeps one height while a query narrows the list.
+* `BeuiTimeline` cards no longer lift on hover, which the source never did.
 * Many radii, weights and paddings changed with the source. Update golden images that contain beUI widgets.
 
 ### Translations
@@ -45,6 +46,8 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * The expanding arrow button no longer grows to the width of its parent on hover.
 * The slide button's fill, label and icon travel with the thumb when you let go early.
 * The 404 spotlight follows the pointer.
+* The timeline follows a drag exactly, keeps a flick's speed, and moves with a sideways wheel or trackpad. Screen readers can activate its cards.
+* Avatars keep the ring that separates them when they show a photo.
 * A reduced-motion marquee can be scrolled by hand.
 * The number ticker keeps trailing zeros with a translated number format.
 

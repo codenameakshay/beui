@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beui/src/motion/timeline.dart';
-import 'package:beui/src/theme/beui_colors.dart';
 import '../support.dart';
 
 const _events = [
@@ -119,69 +118,16 @@ void main() {
       expect(changed, 'signups');
     });
 
-    testWidgets('hover lifts and highlights a timeline card', (tester) async {
+    testWidgets('hovering a card leaves it as it was', (tester) async {
       await tester.pumpWidget(_app(defaultValue: 'beta'));
       final title = find.text('Private beta opens');
-      final card = find
-          .ancestor(of: title, matching: find.byType(AnimatedContainer))
-          .first;
-      final transform = find
-          .descendant(of: card, matching: find.byType(Transform))
-          .first;
+      final before = tester.getRect(title);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer();
       await mouse.moveTo(tester.getCenter(title));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 180));
-      final matrix = tester.widget<Transform>(transform).transform;
-      expect(matrix.getTranslation().y, lessThan(0));
-      expect(matrix.storage[0], greaterThan(1));
-      expect(matrix.storage[5], greaterThan(1));
-      final content = tester.widget<Container>(
-        find.ancestor(of: title, matching: find.byType(Container)).first,
-      );
-      expect(
-        (content.decoration! as BoxDecoration).border!.top.color,
-        BeuiColors.light().ring,
-      );
-    });
-
-    testWidgets('reduced motion keeps hover highlight without card movement', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_app(defaultValue: 'beta', reduce: true));
-      final title = find.text('Private beta opens');
-      final card = find
-          .ancestor(of: title, matching: find.byType(AnimatedContainer))
-          .first;
-      final transform = find
-          .descendant(of: card, matching: find.byType(Transform))
-          .first;
-      final initialTransform = tester
-          .widget<Transform>(transform)
-          .transform
-          .clone();
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer();
-      await mouse.moveTo(tester.getCenter(title));
-      for (final duration in [
-        Duration.zero,
-        const Duration(milliseconds: 75),
-        const Duration(milliseconds: 105),
-      ]) {
-        await tester.pump(duration);
-        expect(
-          tester.widget<Transform>(transform).transform.storage,
-          orderedEquals(initialTransform.storage),
-        );
-      }
-      final content = tester.widget<Container>(
-        find.ancestor(of: title, matching: find.byType(Container)).first,
-      );
-      expect(
-        (content.decoration! as BoxDecoration).border!.top.color,
-        BeuiColors.light().ring,
-      );
+      expect(tester.getRect(title), before);
     });
 
     testWidgets('reduced motion snaps directly to the chosen event', (
@@ -205,6 +151,125 @@ void main() {
         ),
         isSemantics(isSelected: true),
       );
+    });
+  });
+
+  group('BeuiTimeline track', () {
+    // At 800px a card is 288 wide with a 63.36 gap, so one event is
+    // 288 * 0.72 + 63.36 = 270.72px of track, and a neighbour rests
+    // 288 * 1.72 / 2 + 63.36 = 311.04px from the centre.
+    const step = 270.72;
+    const near = 311.04;
+
+    double centre(WidgetTester tester, String title) => tester
+        .getCenter(
+          find
+              .ancestor(of: find.text(title), matching: find.byType(Column))
+              .at(1),
+        )
+        .dx;
+
+    // On the stage, above the cards.
+    Offset stage(WidgetTester tester, [double dx = 0]) =>
+        tester.getRect(find.byType(BeuiTimeline)).topCenter + Offset(dx, 8);
+
+    testWidgets('a held drag keeps the card under the pointer', (tester) async {
+      await tester.pumpWidget(_app(defaultValue: 'beta'));
+      final start = centre(tester, 'Private beta opens');
+      final gesture = await tester.startGesture(stage(tester));
+      await gesture.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      final grabbed = centre(tester, 'Private beta opens');
+      await gesture.moveBy(const Offset(-step / 4, 0));
+      // One frame, no settling: the card is already there.
+      await tester.pump();
+      expect(
+        centre(tester, 'Private beta opens') - grabbed,
+        closeTo(-near / 4, 0.5),
+      );
+      expect(grabbed, lessThanOrEqualTo(start));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(centre(tester, 'Private beta opens'), closeTo(start, 0.5));
+    });
+
+    testWidgets('a flick carries on past the finger and lands on an event', (
+      tester,
+    ) async {
+      final changes = <String>[];
+      await tester.pumpWidget(
+        _app(defaultValue: 'beta', onChanged: changes.add),
+      );
+      await tester.flingFrom(stage(tester, 100), const Offset(-100, 0), 2000);
+      expect(changes, isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(changes.last, isNot('beta'));
+      final landed = _events.firstWhere((event) => event.id == changes.last);
+      expect(
+        centre(tester, landed.title),
+        closeTo(tester.getCenter(find.byType(BeuiTimeline)).dx, 0.5),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('letting go of a caught glide finishes it', (tester) async {
+      await tester.pumpWidget(_app(defaultValue: 'beta'));
+      await tester.tap(find.text('Lumen for Android'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final catcher = await tester.startGesture(stage(tester));
+      await tester.pump();
+      final held = centre(tester, 'Lumen for Android');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(centre(tester, 'Lumen for Android'), held);
+      await catcher.up();
+      await tester.pumpAndSettle();
+      expect(centre(tester, 'Lumen for Android'), closeTo(400, 0.5));
+    });
+
+    testWidgets('a sideways wheel moves the track; a vertical one does not', (
+      tester,
+    ) async {
+      final changes = <String>[];
+      await tester.pumpWidget(
+        _app(defaultValue: 'beta', onChanged: changes.add),
+      );
+      final mouse = TestPointer(1, PointerDeviceKind.mouse)
+        ..hover(stage(tester));
+      await tester.sendEventToBinding(mouse.scroll(const Offset(0, 300)));
+      await tester.pumpAndSettle();
+      expect(changes, isEmpty);
+      await tester.sendEventToBinding(mouse.scroll(const Offset(200, 0)));
+      await tester.pump();
+      expect(changes, ['android']);
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+      expect(centre(tester, 'Lumen for Android'), closeTo(400, 0.5));
+    });
+
+    testWidgets('a value set from outside glides there', (tester) async {
+      await tester.pumpWidget(_app(value: 'beta'));
+      await tester.pumpWidget(_app(value: 'offline'));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(centre(tester, 'Offline drafts'), greaterThan(401));
+      await tester.pumpAndSettle();
+      expect(centre(tester, 'Offline drafts'), closeTo(400, 0.5));
+    });
+
+    testWidgets('a screen reader can activate a card by its name', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      String? changed;
+      await tester.pumpWidget(
+        _app(defaultValue: 'beta', onChanged: (id) => changed = id),
+      );
+      tester.semantics.tap(
+        find.semantics.byLabel('Aug 3 ’25, Lumen for Android'),
+      );
+      await tester.pumpAndSettle();
+      expect(changed, 'android');
+      handle.dispose();
     });
   });
 

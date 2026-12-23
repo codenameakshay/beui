@@ -130,45 +130,18 @@ final SpringMotion _flightSpring = _visualSpring(
 );
 final SpringMotion _hopSpring = _visualSpring(_hopVisualDuration, _hopBounce);
 
+/// The source's `{ visualDuration, bounce }` spring at unit mass. Motion turns
+/// `visualDuration` into a frequency directly, with no solving: that is only
+/// for its `{ duration, bounce }` springs.
 SpringMotion _visualSpring(double visualDuration, double bounce) {
-  final root = _visualFrequency(visualDuration, bounce);
-  final dampingRatio = (1 - bounce).clamp(0.05, 1.0).toDouble();
+  final root = 2 * math.pi / (1.2 * visualDuration);
   return SpringMotion(
     SpringDescription(
       mass: 1,
       stiffness: root * root,
-      damping: 2 * dampingRatio * root,
+      damping: 2 * (1 - bounce) * root,
     ),
   );
-}
-
-/// The natural frequency (rad/s, unit mass) whose spring, with damping ratio
-/// `1 - bounce`, takes [visualDuration] seconds to settle like the source's
-/// `{ visualDuration, bounce }` spring. Solved by Newton's method, as the
-/// sync solver (`find(d, b)`) does; `2π / d` is not the same curve.
-double _visualFrequency(double visualDuration, double bounce) {
-  final z = math.min(1.0, math.max(0.05, 1 - bounce));
-  const s = 0.001;
-  final d = visualDuration;
-  double env(double w) => z < 1
-      ? s - (z / math.sqrt(1 - z * z)) * math.exp(-w * z * d)
-      : -s + math.exp(-w * d) * (w * d + 1);
-  double der(double w) {
-    if (z < 1) {
-      final e = z * z * w * w * d;
-      final f = math.exp(-w * z * d);
-      final g = w * w * math.sqrt(1 - z * z);
-      final sign = -env(w) + s > 0 ? -1.0 : 1.0;
-      return sign * (-e * f) / g;
-    }
-    return math.exp(-w * d) * (-w * d * d);
-  }
-
-  var w = 5 / d;
-  for (var i = 0; i < 11; i++) {
-    w -= env(w) / der(w);
-  }
-  return w;
 }
 
 class _CardPosition {
@@ -799,8 +772,9 @@ class _DefaultCardBack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
+    // In front, so the stripes never cover the border.
+    position: DecorationPosition.foreground,
     decoration: BoxDecoration(
-      color: colors.background,
       border: Border.all(color: colors.border),
       borderRadius: BorderRadius.circular(_cardRadius),
     ),
@@ -808,6 +782,7 @@ class _DefaultCardBack extends StatelessWidget {
     child: CustomPaint(
       painter: _DiagonalStripePainter(
         color: colors.muted,
+        background: colors.background,
         period: 12,
         band: 6,
         radius: _cardRadius,
@@ -817,17 +792,19 @@ class _DefaultCardBack extends StatelessWidget {
 }
 
 /// Paints 45-degree stripes ("\") like a CSS `repeating-linear-gradient(45deg)`.
-/// [period] and [band] are perpendicular widths in logical pixels; the band
-/// starts at each period's origin.
+/// [period] and [band] are perpendicular widths in logical pixels; the first
+/// band starts in the bottom-left corner, inside the 1px border.
 class _DiagonalStripePainter extends CustomPainter {
   const _DiagonalStripePainter({
     required this.color,
+    required this.background,
     required this.period,
     required this.band,
     required this.radius,
   });
 
   final Color color;
+  final Color background;
   final double period;
   final double band;
   final double radius;
@@ -843,11 +820,10 @@ class _DiagonalStripePainter extends CustomPainter {
       ..save()
       ..clipRRect(
         RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
-      );
+      )
+      ..drawPaint(Paint()..color = background);
     final paint = Paint()..color = color;
-    final first = -((w + h) / p).ceil() - 1;
-    for (var k = first; k * p < size.width; k++) {
-      final u0 = k * p;
+    for (var u0 = 2 - h; u0 < size.width; u0 += p) {
       final u1 = u0 + w;
       canvas.drawPath(
         Path()
@@ -865,6 +841,7 @@ class _DiagonalStripePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DiagonalStripePainter oldDelegate) =>
       oldDelegate.color != color ||
+      oldDelegate.background != background ||
       oldDelegate.period != period ||
       oldDelegate.band != band ||
       oldDelegate.radius != radius;

@@ -189,6 +189,7 @@ class _TimelineMediaPainter extends CustomPainter {
             cellWidth,
             cellHeight,
           ),
+          radius: 16,
           opacity: 1 - i * .1,
         );
       }

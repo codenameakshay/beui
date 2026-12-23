@@ -204,11 +204,9 @@ void main() {
         const Offset(158, 184),
         -0.35,
       );
-      // Source spring { visualDuration: 0.55, bounce: 0.18 } (find(d, b) in
-      // the sync solver) and the arc, sampled at 120 ms. Was pinned to the
-      // old 2π/(1.2d) approximation, which settles ~60% slower than the source.
-      expect(current.dx, closeTo(134.61567191199842, 0.15));
-      expect(current.dy, closeTo(101.77930571865255, 0.15));
+      // Pinned motion-dom 12.43 spring and arc sampled at 120 ms.
+      expect(current.dx, closeTo(91.99815263759902, 0.15));
+      expect(current.dy, closeTo(51.83245105368256, 0.15));
       expect(find.byKey(const ValueKey('face-moving')), findsOneWidget);
       expect(faceMounts, 1);
 
@@ -234,10 +232,9 @@ void main() {
     expect(inFlight.dx, greaterThan(initial.dx));
     expect(inFlight.dx, lessThan(204));
     _expectArcPosition(inFlight, initial, const Offset(204, 186.2), -0.3);
-    // Source hop spring { visualDuration: 0.4, bounce: 0.2 } and the arc,
-    // sampled at 100 ms.
-    expect(inFlight.dx, closeTo(180.84976380865083, 0.15));
-    expect(inFlight.dy, closeTo(175.80507634420303, 0.15));
+    // Pinned motion-dom 12.43 HOP spring and arc sampled at 100 ms.
+    expect(inFlight.dx, closeTo(150.7330909004355, 0.15));
+    expect(inFlight.dy, closeTo(172.74439979039997, 0.15));
 
     await tester.pumpAndSettle();
     final landed = _relativeTopLeft(tester, 'a');

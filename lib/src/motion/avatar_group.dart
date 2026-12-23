@@ -105,7 +105,12 @@ class BeuiAvatar extends StatelessWidget {
             decoration: BoxDecoration(
               color: colors.card,
               shape: BoxShape.circle,
-              border: Border.all(color: colors.background, width: 2),
+              // Outside the circle (`ring-2`), where a photo can't cover it.
+              border: Border.all(
+                color: colors.background,
+                width: 2,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              ),
             ),
             child: ClipOval(
               child: imageUrl == null || imageUrl.isEmpty
@@ -144,17 +149,24 @@ class _AvatarInitials extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(
     // A large text size shrinks the initials to fit the circle; it never
-    // clips them or refuses the size.
-    child: FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Text(
-        BeuiAvatar.initialsFor(name),
-        maxLines: 1,
-        softWrap: false,
-        style: TextStyle(
-          color: colors.mutedForeground,
-          fontSize: size.fontSize,
-          fontWeight: FontWeight.w500,
+    // clips them or refuses the size. The gutter keeps them off the edge.
+    child: Padding(
+      padding: EdgeInsets.symmetric(horizontal: size.pixels * 0.15),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          BeuiAvatar.initialsFor(name),
+          maxLines: 1,
+          // Capped, so wide and narrow initials keep one size.
+          textScaler: MediaQuery.textScalerOf(
+            context,
+          ).clamp(maxScaleFactor: 1.25),
+          softWrap: false,
+          style: TextStyle(
+            color: colors.mutedForeground,
+            fontSize: size.fontSize,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     ),
@@ -514,11 +526,13 @@ class _AvatarGroupItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final targetLeft = visualIndex * (size.pixels - overlap);
     final hovered = canHover && hoveredIndex == visualIndex;
+    // Away from the hovered avatar, along the reading direction.
+    final away = Directionality.of(context) == TextDirection.rtl ? -push : push;
     final partOffset = !canHover || hovered
         ? 0.0
         : visualIndex < hoveredIndex!
-        ? -push
-        : push;
+        ? -away
+        : away;
     final transition = Duration(
       milliseconds: entry.exiting
           ? 140
@@ -637,9 +651,11 @@ class _OverflowAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ring = focused
-        ? BorderSide(color: colors.ring, width: 2)
-        : BorderSide(color: colors.background, width: 2);
+    final ring = BorderSide(
+      color: focused ? colors.focusRing : colors.background,
+      width: 2,
+      strokeAlign: BorderSide.strokeAlignOutside,
+    );
     final motion = motionFor(context, beuiSpringPress, isMovement: true);
     Widget button = SingleMotionBuilder(
       value: pressed && !reduce ? 0.92 : 1,
@@ -650,9 +666,12 @@ class _OverflowAvatar extends StatelessWidget {
         dimension: size.pixels,
         child: Material(
           color: colors.muted,
+          // No clip: the ring sits outside the circle.
           shape: CircleBorder(side: ring),
-          clipBehavior: Clip.antiAlias,
           child: InkWell(
+            // The source answers a press with scale alone.
+            splashFactory: NoSplash.splashFactory,
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
             focusNode: focusNode,
             customBorder: const CircleBorder(),
             onTap: onTap,
@@ -717,8 +736,6 @@ class _OverflowAvatar extends StatelessWidget {
         child: ExcludeSemantics(child: button),
       ),
     );
-    // No source-specific RTL branch: directional placement inherits Flutter's
-    // logical row order, while the parting offsets remain physical like source.
     return reduce
         ? PositionedDirectional(start: left + offset, top: 0, child: content)
         : MotionBuilder<Offset>(

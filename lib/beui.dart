@@ -120,7 +120,12 @@ export 'src/motion/action_swap.dart'
 export 'src/motion/animated_badge.dart'
     show BeuiAnimatedBadge, BeuiAnimatedBadgeSize, BeuiAnimatedBadgeStatus;
 export 'src/motion/avatar_group.dart'
-    show BeuiAvatar, BeuiAvatarGroup, BeuiAvatarGroupMember, BeuiAvatarSize;
+    show
+        BeuiAvatar,
+        BeuiAvatarGroup,
+        BeuiAvatarGroupMember,
+        BeuiAvatarSize,
+        beuiAvatarGroupMessages;
 export 'src/motion/animated_number.dart' show BeuiAnimatedNumber;
 export 'src/motion/animated_toast_stack.dart'
     show
@@ -755,7 +760,8 @@ export 'src/motion/sortable_list.dart'
         beuiSortableListMessages;
 export 'src/motion/text_scramble.dart'
     show BeuiTextScramble, beuiTextScrambleGlyphs;
-export 'src/motion/timeline.dart' show BeuiTimeline, BeuiTimelineEvent;
+export 'src/motion/timeline.dart'
+    show BeuiTimeline, BeuiTimelineEvent, beuiTimelineMessages;
 export 'src/motion/tooltip.dart'
     show BeuiTooltipContent, BeuiTooltipProvider, BeuiTooltipTrigger;
 
@@ -773,7 +779,11 @@ export 'src/motion/mines_round.dart'
 export 'src/motion/plinko.dart'
     show BeuiPlinko, BeuiPlinkoValue, beuiPlinkoSlots, beuiPlinkoMessages;
 export 'src/motion/card_dealer.dart'
-    show BeuiCardDealer, BeuiCardDealerCard, BeuiCardDealerZone;
+    show
+        BeuiCardDealer,
+        BeuiCardDealerCard,
+        BeuiCardDealerZone,
+        beuiCardDealerMessages;
 export 'src/motion/card_folder.dart'
     show BeuiCardFolder, beuiCardFolderMessages;
 export 'src/motion/morphing_search.dart'

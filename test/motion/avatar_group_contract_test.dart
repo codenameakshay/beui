@@ -2,7 +2,6 @@
 // source's namespace, the number formatter for +N, the muted overflow button,
 // and the 11px small size.
 import 'package:beui/beui.dart';
-import 'package:beui/src/motion/avatar_group.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -91,7 +90,10 @@ void main() {
       beuiTestApp(const BeuiAvatarGroup(members: _members, max: 4)),
     );
     final colors = BeuiColors.resolve(tester.element(find.text('+4')));
-    expect(tester.widget<Text>(find.text('+4')).style!.color, colors.foreground);
+    expect(
+      tester.widget<Text>(find.text('+4')).style!.color,
+      colors.foreground,
+    );
     final surfaces = tester
         .widgetList<Material>(
           find.ancestor(of: find.text('+4'), matching: find.byType(Material)),
@@ -118,5 +120,24 @@ void main() {
     await tester.pump();
     expect(changes, [true]);
     expect(find.bySemanticsLabel('Show fewer members'), findsOneWidget);
+  });
+
+  testWidgets('the ring sits outside the circle, clear of a photo', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiAvatarGroup(members: _members, max: 4)),
+    );
+    final disc = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byType(BeuiAvatar).first,
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    final border = (disc.decoration as BoxDecoration).border! as Border;
+    expect(border.top.strokeAlign, BorderSide.strokeAlignOutside);
+    expect(border.top.width, 2);
   });
 }

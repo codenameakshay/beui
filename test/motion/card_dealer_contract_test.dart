@@ -1,9 +1,8 @@
 // Contract for the source's card-dealer changes: translated table label with
-// per-instance and app-wide overrides, the source spring (solved from
-// visualDuration and bounce), and a focus ring shown only after keyboard input.
+// per-instance and app-wide overrides, and a focus ring shown only after
+// keyboard input.
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/_focus_ring.dart';
-import 'package:beui/src/motion/card_dealer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
