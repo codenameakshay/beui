@@ -903,6 +903,7 @@ class _CloseButtonState extends State<_CloseButton>
   @override
   Widget build(BuildContext context) => Focus(
     focusNode: _focusNode,
+    includeSemantics: false,
     canRequestFocus: widget.onTap != null,
     skipTraversal: widget.onTap == null,
     onKeyEvent: (node, event) {
@@ -924,7 +925,12 @@ class _CloseButtonState extends State<_CloseButton>
       widget.onFocusChange(focused);
     },
     child: Semantics(
+      // Its own node, or it is read together with the title beside it.
+      container: true,
       button: widget.onTap != null,
+      focusable: widget.onTap != null,
+      focused: _focusNode.hasFocus,
+      onFocus: widget.onTap == null ? null : _focusNode.requestFocus,
       label: widget.label,
       onTap: widget.onTap,
       child: MouseRegion(
