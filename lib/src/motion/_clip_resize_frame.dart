@@ -330,27 +330,27 @@ class _RenderClipResizeFrame extends RenderBox
 
   double _mainOf(Size size) => _horizontal ? size.width : size.height;
 
+  BoxConstraints _childConstraints(BoxConstraints constraints) =>
+      _horizontal || !constraints.hasBoundedWidth
+      ? const BoxConstraints()
+      : BoxConstraints.tightFor(
+          width: math.max(0, constraints.maxWidth - 2 * _pad),
+        );
+
+  /// The size at rest: a glide needs a real layout.
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final inner = child!.getDryLayout(_childConstraints(constraints));
+    return constraints.constrain(
+      Size(inner.width + 2 * _pad, inner.height + 2 * _pad),
+    );
+  }
+
   @override
   void performLayout() {
     final child = this.child!;
     final inset = 2 * _pad;
-    final BoxConstraints childConstraints;
-    if (_horizontal) {
-      childConstraints = BoxConstraints(
-        maxWidth: double.infinity,
-        maxHeight: double.infinity,
-      );
-    } else {
-      final innerWidth = constraints.hasBoundedWidth
-          ? math.max(0.0, constraints.maxWidth - inset)
-          : null;
-      childConstraints = BoxConstraints(
-        minWidth: innerWidth ?? 0,
-        maxWidth: innerWidth ?? double.infinity,
-        maxHeight: double.infinity,
-      );
-    }
-    child.layout(childConstraints, parentUsesSize: true);
+    child.layout(_childConstraints(constraints), parentUsesSize: true);
 
     final next = _mainOf(child.size);
     final last = _last;

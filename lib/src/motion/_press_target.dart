@@ -4,6 +4,7 @@
 /// Package-internal. Not exported from `lib/beui.dart`.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -81,6 +82,11 @@ class _BeuiPressTargetState extends State<BeuiPressTarget> {
   bool _hovered = false;
   bool _pressed = false;
   bool _focused = false;
+  bool _hasFocus = false;
+  FocusNode? _ownNode;
+
+  FocusNode get _node =>
+      widget.focusNode ?? (_ownNode ??= FocusNode(debugLabel: 'BeuiPress'));
 
   bool get _live => widget.enabled && widget.available;
 
@@ -95,6 +101,7 @@ class _BeuiPressTargetState extends State<BeuiPressTarget> {
   void dispose() {
     BeuiInputModality.keyboard.removeListener(_onModality);
     BeuiInputModality.detach();
+    _ownNode?.dispose();
     super.dispose();
   }
 
@@ -140,7 +147,13 @@ class _BeuiPressTargetState extends State<BeuiPressTarget> {
         opacity: widget.enabled ? 1 : 0.5,
         child: FocusableActionDetector(
           enabled: widget.enabled,
-          focusNode: widget.focusNode,
+          focusNode: _node,
+          // The button below says it. From here it would be a node of its own:
+          // a nameless focus stop around the button.
+          includeFocusSemantics: false,
+          onFocusChange: (value) {
+            if (mounted) setState(() => _hasFocus = value);
+          },
           mouseCursor: widget.refuses
               ? SystemMouseCursors.forbidden
               : _live
@@ -169,6 +182,13 @@ class _BeuiPressTargetState extends State<BeuiPressTarget> {
             selected: widget.selected,
             expanded: widget.expanded,
             label: widget.label,
+            focusable: widget.enabled,
+            focused: widget.enabled ? _hasFocus : null,
+            // Not on iOS, as in Focus itself (flutter/flutter#150030).
+            onFocus:
+                widget.enabled && defaultTargetPlatform != TargetPlatform.iOS
+                ? _node.requestFocus
+                : null,
             onTap: _live ? () => _activate(true) : null,
             excludeSemantics: true,
             // Not onShowHoverHighlight: it goes quiet after a touch, on devices

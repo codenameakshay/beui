@@ -267,6 +267,9 @@ void main() {
         matchesSemantics(
           isButton: true,
           hasTapAction: true,
+          hasFocusAction: true,
+          isFocusable: true,
+          isFocused: true,
           hasEnabledState: true,
           isEnabled: true,
           hasToggledState: true,
@@ -280,6 +283,9 @@ void main() {
         matchesSemantics(
           isButton: true,
           hasTapAction: true,
+          hasFocusAction: true,
+          isFocusable: true,
+          isFocused: true,
           hasEnabledState: true,
           isEnabled: true,
           hasToggledState: true,
