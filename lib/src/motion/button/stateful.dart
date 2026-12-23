@@ -108,23 +108,28 @@ class BeuiStatefulButton extends StatelessWidget {
         child: AnimatedSize(
           duration: const Duration(milliseconds: 300),
           curve: beuiEaseOut,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _IconSlot(
-                icon: _leadingIcon,
-                spinner: isBusy,
-                side: _IconSide.leading,
-                reduce: reduce,
-              ),
-              BeuiCascadeText(_text),
-              _IconSlot(
-                icon: _trailingIcon,
-                spinner: false,
-                side: _IconSide.trailing,
-                reduce: reduce,
-              ),
-            ],
+          // A label too long for the button, as at large text sizes, shrinks to
+          // fit rather than running out of it.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _IconSlot(
+                  icon: _leadingIcon,
+                  spinner: isBusy,
+                  side: _IconSide.leading,
+                  reduce: reduce,
+                ),
+                BeuiCascadeText(_text),
+                _IconSlot(
+                  icon: _trailingIcon,
+                  spinner: false,
+                  side: _IconSide.trailing,
+                  reduce: reduce,
+                ),
+              ],
+            ),
           ),
         ),
       ),

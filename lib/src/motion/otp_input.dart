@@ -8,6 +8,7 @@ import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_announcer.dart';
+import '_title_hint.dart';
 import '_engine.dart';
 import '_shake.dart';
 
@@ -978,9 +979,8 @@ class _SuccessBadgeState extends State<_SuccessBadge>
         );
       },
       child: ExcludeSemantics(
-        child: Tooltip(
-          message: widget.label,
-          excludeFromSemantics: true,
+        child: BeuiTitleHint(
+          title: widget.label,
           child: _SuccessCheck(reduce: widget.reduce, color: _emerald500),
         ),
       ),

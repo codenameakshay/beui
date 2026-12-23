@@ -132,7 +132,8 @@ export 'src/motion/button/base.dart'
 export 'src/motion/button/magnetic.dart' show BeuiMagneticButton;
 export 'src/motion/button/stateful.dart'
     show BeuiButtonState, BeuiStatefulButton;
-export 'src/motion/checkbox.dart' show BeuiCheckbox, BeuiCheckboxStyle;
+export 'src/motion/checkbox.dart'
+    show BeuiCheckbox, BeuiCheckboxStyle, beuiCheckboxMessages;
 export 'src/motion/command_palette.dart'
     show BeuiCommandItem, BeuiCommandPalette;
 export 'src/motion/cylinder_carousel.dart'
@@ -196,7 +197,8 @@ export 'src/motion/not_found.dart'
 export 'src/motion/notification_stack.dart'
     show BeuiNotificationStack, BeuiNotificationStackItem;
 export 'src/motion/number_ticker.dart' show BeuiNumberTicker;
-export 'src/motion/otp_input.dart' show BeuiOtpInput, BeuiOtpStatus;
+export 'src/motion/otp_input.dart'
+    show BeuiOtpInput, BeuiOtpStatus, beuiOtpInputMessages;
 export 'src/motion/overflow_actions.dart'
     show BeuiOverflowActionItem, BeuiOverflowActions, BeuiOverflowActionsSize;
 export 'src/motion/pagination.dart'
@@ -719,7 +721,8 @@ export 'src/motion/signup_form.dart'
         BeuiSignUpForm,
         BeuiSignUpStatus,
         BeuiSignUpValues,
-        beuiPasswordStrength;
+        beuiPasswordStrength,
+        beuiSignUpFormMessages;
 
 // v3-agents exports
 export 'src/motion/context_meter.dart'

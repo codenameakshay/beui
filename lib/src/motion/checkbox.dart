@@ -6,6 +6,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_input_modality.dart';
+import '_title_hint.dart';
 
 /// English strings for [BeuiCheckbox]. Override per instance with `labels`, or
 /// app-wide with `BeuiLocaleProvider`.
@@ -213,14 +214,12 @@ class _BeuiCheckboxState extends State<BeuiCheckbox> {
           );
         },
         child: showMark
-            // The source's SVG title: a tooltip that names the state, hidden
-            // from semantics because the checkbox's own state is the name.
-            ? Tooltip(
+            // The source's SVG title.
+            ? BeuiTitleHint(
                 key: ValueKey(
                   widget.indeterminate ? 'indeterminate' : 'checked',
                 ),
-                message: t(widget.indeterminate ? 'indeterminate' : 'checked'),
-                excludeFromSemantics: true,
+                title: t(widget.indeterminate ? 'indeterminate' : 'checked'),
                 child: _CheckMark(
                   indeterminate: widget.indeterminate,
                   color: markColor,

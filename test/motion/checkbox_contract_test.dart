@@ -225,4 +225,28 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the state hint waits for a resting pointer, never a touch', (
+    tester,
+  ) async {
+    var value = true;
+    await tester.pumpWidget(
+      beuiTestApp(BeuiCheckbox(value: value, onChanged: (v) => value = v)),
+    );
+    await tester.pumpAndSettle();
+    final box = tester.getCenter(find.byType(BeuiCheckbox));
+    final finger = await tester.startGesture(box);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Selected'), findsNothing);
+    await finger.up();
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(box);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Selected'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(find.text('Selected'), findsOneWidget);
+  });
 }

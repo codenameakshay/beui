@@ -370,12 +370,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // KNOWN ISSUE, not fixed here: the shared BeuiStatefulButton (lib/src/motion/
-  // button/) does not wrap its label, so "Create account" overflows a 360px
-  // width at text scale 2. This pins the current overflow so the report stays
-  // true; when the button wraps, this test fails and should be deleted.
-  testWidgets('KNOWN ISSUE: the default submit label overflows at 360px, text '
-      'scale 2 (shared button)', (tester) async {
+  testWidgets('the default submit label fits at 360px and text scale 2', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(
@@ -389,9 +386,9 @@ void main() {
       ),
     );
     await tester.pump();
-    final error = tester.takeException();
-    expect(error, isNotNull);
-    expect(error.toString(), contains('overflowed'));
+    expect(tester.takeException(), isNull);
+    final button = tester.getRect(find.byType(BeuiStatefulButton));
+    expect(button.width, lessThanOrEqualTo(360));
   });
 
   testWidgets('disposing while the strength bar animates does not throw', (
