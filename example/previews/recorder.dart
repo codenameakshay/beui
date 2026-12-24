@@ -285,7 +285,7 @@ class Stage {
       final data = await image.toByteData();
       image.dispose();
       final bytes = data!.buffer.asUint8List();
-      _prints.add(_fingerprint(bytes));
+      _prints.add(fingerprint(bytes));
       final sink = _sink;
       if (sink != null) {
         sink.add(bytes);
@@ -295,12 +295,16 @@ class Stage {
   }
 }
 
-String _fingerprint(Uint8List bytes) {
+/// Two hashes of a frame. The shifts bring the high bits down: multiplying only
+/// carries upward, so without them two changes to high bits cancel out.
+String fingerprint(Uint8List bytes) {
   var a = 0x811c9dc5;
   var b = 0x1000193;
   for (final word in bytes.buffer.asUint32List()) {
     a = ((a ^ word) * 0x01000193) & 0xffffffff;
+    a ^= a >> 15;
     b = ((b + word) * 0x85ebca6b) & 0xffffffff;
+    b ^= b >> 13;
   }
   return a.toRadixString(16).padLeft(8, '0') +
       b.toRadixString(16).padLeft(8, '0');
@@ -452,6 +456,7 @@ Future<void> record(
     _epochs.remove(tester);
   }
   assert(!clock.now().isBefore(started));
+  expect(stage._prints, isNotEmpty, reason: 'The scene records nothing');
 
   File('${out.path}/${entry.slug}.json').writeAsStringSync(
     jsonEncode({

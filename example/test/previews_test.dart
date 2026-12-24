@@ -3,11 +3,13 @@
 //
 // After changing the catalog or the version: `dart tool/previews.dart readme`.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:beui_example/explorer/catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../previews/readme.dart';
+import '../previews/recorder.dart';
 import '../previews/scenes.dart';
 
 void main() {
@@ -41,5 +43,11 @@ void main() {
       isTrue,
       reason: 'Run `dart tool/previews.dart readme` and commit README.md',
     );
+  });
+
+  test('changes to the high bits of two pixels do not cancel out', () {
+    String print(List<int> pixels) =>
+        fingerprint(Uint8List.sublistView(Uint32List.fromList(pixels)));
+    expect(print([0x80000001, 0x80000002]), isNot(print([1, 2])));
   });
 }
