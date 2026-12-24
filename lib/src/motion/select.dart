@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, TileMode;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
@@ -662,7 +663,7 @@ class _BeuiSelectState extends State<BeuiSelect>
 
   void _typeahead(String character) {
     if (character.isEmpty || character.length != 1) return;
-    final now = DateTime.now();
+    final now = clock.now();
     _typedPrefix =
         _typedAt != null && now.difference(_typedAt!).inMilliseconds < 500
         ? '$_typedPrefix${character.toLowerCase()}'

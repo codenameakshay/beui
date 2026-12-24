@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -114,7 +115,7 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
     // Keep focus in the pill while the spinner and check show.
     if (_pill.hasFocus) _pill.requestFocus();
     setState(() => _phase = _DeletePhase.deleting);
-    final started = DateTime.now();
+    final started = clock.now();
     try {
       await widget.onDelete?.call();
     } catch (_) {
@@ -122,7 +123,7 @@ class _BeuiDeleteButtonState extends State<BeuiDeleteButton> {
       return;
     }
     if (!mounted) return;
-    final elapsed = DateTime.now().difference(started).inMilliseconds;
+    final elapsed = clock.now().difference(started).inMilliseconds;
     final wait = math.max(0, _deletingMs - elapsed);
     _timers.add(
       Timer(Duration(milliseconds: wait), () {

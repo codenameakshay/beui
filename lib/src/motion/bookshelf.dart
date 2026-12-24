@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -425,7 +426,7 @@ class _BeuiBookshelfState extends State<BeuiBookshelf>
   late final SingleMotionController _pan;
   final Map<String, FocusNode> _focusNodes = {};
   final Map<String, ValueNotifier<int>> _bands = {};
-  final Stopwatch _tapClock = Stopwatch()..start();
+  final Stopwatch _tapClock = clock.stopwatch()..start();
   Duration _lastTap = const Duration(hours: -1);
 
   String? _uncontrolled;

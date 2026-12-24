@@ -5,6 +5,7 @@ library;
 
 import 'dart:ui' as ui;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -259,7 +260,7 @@ class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
   late final SingleMotionController _split;
   late final SingleMotionController _stroke;
   late final Ticker _ticker;
-  final Stopwatch _clock = Stopwatch()..start();
+  final Stopwatch _clock = clock.stopwatch()..start();
   final FocusNode _focus = FocusNode(debugLabel: 'BeuiBeforeAfterSlider');
 
   double _internal = 50;

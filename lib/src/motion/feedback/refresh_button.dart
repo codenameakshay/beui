@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../locale/beui_locale.dart';
@@ -208,7 +209,7 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
 
   Future<void> _refresh() async {
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final started = DateTime.now();
+    final started = clock.now();
     setState(() => _phase = _RefreshPhase.refreshing);
     if (!reduce) {
       _wind.addStatusListener(_onWound);
@@ -232,7 +233,7 @@ class _BeuiRefreshButtonState extends State<BeuiRefreshButton>
       return;
     }
     if (!mounted) return;
-    final elapsed = DateTime.now().difference(started).inMilliseconds;
+    final elapsed = clock.now().difference(started).inMilliseconds;
     _waitTimer = Timer(
       Duration(milliseconds: math.max(0, _refreshingMs - elapsed)),
       _beginSettle,

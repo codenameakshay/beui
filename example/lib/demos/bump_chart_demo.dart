@@ -1,7 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'demo_random.dart';
 
 /// Preview for the bump chart.
 Widget bumpChartDemo(BuildContext context) => const _BumpChartDemo();
@@ -14,7 +13,7 @@ class _BumpChartDemo extends StatefulWidget {
 }
 
 class _BumpChartDemoState extends State<_BumpChartDemo> {
-  final _random = math.Random();
+  final _random = demoRandom();
   List<List<int?>> _ranks = [
     [4, 3, 2, 3, 2, 1],
     [1, 1, 3, 2, 1, 2],

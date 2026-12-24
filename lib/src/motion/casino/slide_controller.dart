@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/animation.dart' show Cubic;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/physics.dart';
@@ -301,7 +302,7 @@ class BeuiSlideController extends ChangeNotifier {
   }
 
   static double Function() _wallClock() {
-    final watch = Stopwatch()..start();
+    final watch = clock.stopwatch()..start();
     return () => watch.elapsedMicroseconds / 1e6;
   }
 

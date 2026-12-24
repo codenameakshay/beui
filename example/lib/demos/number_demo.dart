@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 
 import '../explorer/widgets.dart';
+import 'demo_random.dart';
 
 /// Gallery entry for the `number` component — the slot-machine [BeuiNumberTicker]
 /// and the in-view count-up [BeuiAnimatedNumber]. Ports the two preview bands on
@@ -20,7 +20,7 @@ class _NumberDemo extends StatefulWidget {
 }
 
 class _NumberDemoState extends State<_NumberDemo> {
-  final _rng = Random();
+  final _rng = demoRandom();
 
   static const _card = '4242 4242 4242 0806';
   static const _masked = '•••• •••• •••• 0806';

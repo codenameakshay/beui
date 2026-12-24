@@ -23,6 +23,7 @@ import '_icon_swap.dart';
 import '_press_target.dart';
 import 'micro/_micro_button.dart' show MicroTween, microKeyframe;
 import 'tooltip.dart';
+import '_random.dart';
 
 /// English strings for [BeuiVoiceNote]. Override with `labels`.
 const Map<String, String> beuiVoiceNoteMessages = {
@@ -146,7 +147,7 @@ class _BeuiVoiceNoteState extends State<BeuiVoiceNote>
   Timer? _sentTimer;
   Stopwatch? _watch;
   bool _returnFocus = false;
-  final math.Random _random = math.Random();
+  final math.Random _random = beuiRandom();
   final _Wave _wave = _Wave();
 
   // 0 is the mic's circle, 1 the full bar.

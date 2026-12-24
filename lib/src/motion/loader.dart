@@ -7,6 +7,7 @@ import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_scramble.dart';
+import '_random.dart';
 
 /// Which looping animation [BeuiLoader] renders. One value per source
 /// `LoaderVariant` (`loader.tsx`), names matching the source slugs.
@@ -215,7 +216,7 @@ class _LoaderViewState extends State<_LoaderView>
   // word doesn't re-randomise every frame.
   int _scrambleTick = -1;
   String _scrambleText = '';
-  final math.Random _rng = math.Random();
+  final math.Random _rng = beuiRandom();
 
   int get _scrambleTotal => widget.scrambleTarget.length + 4;
 

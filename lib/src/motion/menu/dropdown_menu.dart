@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -997,7 +998,7 @@ class _DropdownPanelState extends State<_DropdownPanel> {
     final from = _graceFrom;
     final openKey = _openSub == null ? null : _subPanelKeys[_openSub];
     final panel = openKey == null ? null : _globalRect(openKey);
-    if (from == null || panel == null || DateTime.now().isAfter(_graceUntil)) {
+    if (from == null || panel == null || clock.now().isAfter(_graceUntil)) {
       return false;
     }
     final right = panel.left >= from.dx;
@@ -1548,7 +1549,7 @@ class _DropdownPanelState extends State<_DropdownPanel> {
           // Leaving an open submenu's row toward it starts the grace corridor.
           if (row.sub == null || _openSub != index) return;
           _graceFrom = event.position;
-          _graceUntil = DateTime.now().add(_subGrace);
+          _graceUntil = clock.now().add(_subGrace);
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,

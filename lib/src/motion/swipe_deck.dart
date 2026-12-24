@@ -13,6 +13,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 
 import '../locale/beui_locale.dart';
@@ -573,7 +574,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   // +1 when grabbed on the top half, -1 on the bottom, so the card swings
   // around the pointer like a held card instead of always the same way.
   double _grab = 1;
-  final Stopwatch _clock = Stopwatch()..start();
+  final Stopwatch _clock = clock.stopwatch()..start();
   int _lastMicros = 0;
   double _dragVelocity = 0;
   // Whether the finger has gone anywhere. A tap reports a drag too when nothing

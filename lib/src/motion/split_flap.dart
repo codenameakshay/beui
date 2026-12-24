@@ -6,6 +6,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -225,7 +226,7 @@ class _BeuiSplitFlapState extends State<BeuiSplitFlap>
   late final Ticker _ticker;
   // Bumped once per frame; the painter listens, so only it repaints.
   final ValueNotifier<int> _repaint = ValueNotifier<int>(0);
-  final Stopwatch _clock = Stopwatch()..start();
+  final Stopwatch _clock = clock.stopwatch()..start();
   final List<_Tile> _tiles = [];
   Set<int> _pending = {};
   List<String> _targets = const [];

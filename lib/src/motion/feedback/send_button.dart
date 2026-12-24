@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../locale/beui_locale.dart';
@@ -143,7 +144,7 @@ class _BeuiSendButtonState extends State<BeuiSendButton>
 
   Future<void> _send() async {
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final started = DateTime.now();
+    final started = clock.now();
     setState(() {
       _phase = _SendPhase.sending;
       _flights++;
@@ -162,7 +163,7 @@ class _BeuiSendButtonState extends State<BeuiSendButton>
       return;
     }
     if (!mounted) return;
-    final elapsed = DateTime.now().difference(started).inMilliseconds;
+    final elapsed = clock.now().difference(started).inMilliseconds;
     _waitTimer = Timer(
       Duration(milliseconds: math.max(0, _sendingMs - elapsed)),
       () {

@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
 
 import '../../theme/beui_colors.dart';
+import '../_random.dart';
 
 /// Accent colours after the theme's primary, as the source's `ACCENTS`.
 const _accents = <Color>[
@@ -193,7 +194,7 @@ class _BeuiConfettiState extends State<BeuiConfetti>
   @override
   void initState() {
     super.initState();
-    _random = math.Random(widget.seed);
+    _random = widget.seed == null ? beuiRandom() : math.Random(widget.seed);
     _ticker = createTicker(_onTick);
     _portal = OverlayPortalController(debugLabel: 'BeuiConfetti');
   }

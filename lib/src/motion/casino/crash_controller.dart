@@ -9,6 +9,8 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import '../_random.dart';
+import 'package:clock/clock.dart';
 
 /// Where a round is in its life.
 enum BeuiCrashPhase {
@@ -65,7 +67,7 @@ double beuiCrashFloor2(double value) =>
 ///
 /// Pass [random] for a seeded or provably fair round.
 double beuiCrashPoint({math.Random? random, double houseEdge = 0}) {
-  final rng = random ?? math.Random();
+  final rng = random ?? beuiRandom();
   return beuiCrashPointFromDraw(rng.nextDouble(), houseEdge: houseEdge);
 }
 
@@ -202,7 +204,7 @@ class BeuiCrashController {
     math.Random? random,
     this.houseEdge = 0,
     double Function()? clock,
-  }) : _random = random ?? math.Random(),
+  }) : _random = random ?? beuiRandom(),
        _clock = clock ?? _stopwatchClock(),
        _auto = _normaliseAuto(autoCashOut);
 
@@ -690,7 +692,7 @@ class BeuiCrashController {
   }
 
   static double Function() _stopwatchClock() {
-    final watch = Stopwatch()..start();
+    final watch = clock.stopwatch()..start();
     return () => watch.elapsedMicroseconds / 1000;
   }
 }

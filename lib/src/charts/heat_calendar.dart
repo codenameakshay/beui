@@ -1,6 +1,7 @@
 /// UTC, Monday-first activity calendar with range selection and level filter.
 library;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -226,7 +227,7 @@ class _BeuiHeatCalendarState extends State<BeuiHeatCalendar>
   BeuiHeatCalendarCell _cell(int w, int d) =>
       BeuiHeatCalendarCell(week: w, day: d);
   DateTime _utcEnd() {
-    final date = (widget.endDate ?? DateTime.now()).toUtc();
+    final date = (widget.endDate ?? clock.now()).toUtc();
     return DateTime.utc(date.year, date.month, date.day);
   }
 

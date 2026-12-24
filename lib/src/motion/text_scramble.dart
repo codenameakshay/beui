@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '_scramble.dart';
+import '_random.dart';
 
 /// Default glyph set sampled while unresolved positions scramble.
 ///
@@ -59,7 +60,7 @@ class _BeuiTextScrambleState extends State<BeuiTextScramble>
   Ticker? _ticker;
   Duration _lastUpdate = Duration.zero;
   Duration _window = Duration.zero;
-  final _random = math.Random();
+  final _random = beuiRandom();
 
   Duration get _animationDuration =>
       widget.duration ??

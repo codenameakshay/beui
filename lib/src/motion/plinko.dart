@@ -16,6 +16,7 @@ import 'button/base.dart';
 import 'plinko_model.dart'
     show PlinkoRenderedHitTracker, PlinkoTrajectory, generatePlinkoSlots;
 import 'tooltip.dart';
+import '_random.dart';
 
 /// Slot values accepted by [BeuiPlinko]. Use numbers for payouts or strings for
 /// custom labels. Other object types are intentionally unsupported.
@@ -221,7 +222,7 @@ class _BeuiPlinkoState extends State<BeuiPlinko>
   @override
   void initState() {
     super.initState();
-    _random = widget.random ?? math.Random();
+    _random = widget.random ?? beuiRandom();
     _ticker = createTicker(_onTick);
     _internalPegFlash = widget.defaultPegFlash;
     _internalSound = widget.defaultSound;

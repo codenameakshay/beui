@@ -24,6 +24,7 @@ import '_game_parts.dart';
 import '_game_sounds.dart';
 import '_game_widgets.dart';
 import 'slide_controller.dart';
+import '../_random.dart';
 
 /// English defaults for the slide game. Override per instance with `labels`.
 const BeuiMessages beuiSlideMessages = {
@@ -181,7 +182,7 @@ class _BeuiSlideGameState extends State<BeuiSlideGame>
     super.initState();
     _internalSound = widget.defaultSound;
     _internalTarget = widget.defaultTarget;
-    _random = widget.random ?? math.Random();
+    _random = widget.random ?? beuiRandom();
     _betText = TextEditingController(
       text: _numText(widget.bet ?? widget.defaultBet),
     );

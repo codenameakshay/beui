@@ -10,6 +10,7 @@ library;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -189,7 +190,7 @@ class _BeuiWaveRevealState extends State<BeuiWaveReveal>
   int _run = 0;
 
   Offset? _pressAt;
-  final Stopwatch _sincePress = Stopwatch();
+  final Stopwatch _sincePress = clock.stopwatch();
 
   @override
   void initState() {

@@ -1,4 +1,5 @@
 import 'package:beui/beui.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiDateRangePicker], as the source preview: a
@@ -14,9 +15,9 @@ class _DateRangePickerDemo extends StatefulWidget {
 }
 
 class _DateRangePickerDemoState extends State<_DateRangePickerDemo> {
-  late final String _today = _iso(DateTime.now());
+  late final String _today = _iso(clock.now());
   late final String _weekStart = _iso(
-    DateTime.now().subtract(const Duration(days: 6)),
+    clock.now().subtract(const Duration(days: 6)),
   );
 
   @override

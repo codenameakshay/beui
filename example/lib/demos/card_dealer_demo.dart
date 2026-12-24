@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 
+import 'demo_random.dart';
+
 /// Gallery route for the source's seeded 52-card Card Dealer preview.
 Widget cardDealerDemo(BuildContext context) => const _CardDealerDemo();
 
@@ -159,7 +161,7 @@ class _CardDealerDemoState extends State<_CardDealerDemo> {
     setState(() {
       final ids = _shuffle(
         _hand.map((card) => card.id).toList(),
-        DateTime.now().millisecondsSinceEpoch % 2147483647,
+        demoRandom().nextInt(2147483647),
       );
       _cards = _moveTo(_cards, ids, BeuiCardDealerZone.hand);
     });
@@ -172,7 +174,7 @@ class _CardDealerDemoState extends State<_CardDealerDemo> {
             .where((card) => card.zone != BeuiCardDealerZone.deck)
             .map((card) => card.id)
             .toList(),
-        DateTime.now().millisecondsSinceEpoch % 2147483647,
+        demoRandom().nextInt(2147483647),
       );
       _cards = _moveTo(_cards, ids, BeuiCardDealerZone.deck);
     });

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_svg_path.dart';
+import '../_random.dart';
 
 /// Where a [BeuiClickBurst] starts its pieces.
 enum BeuiBurstOrigin {
@@ -185,7 +186,7 @@ class _BeuiClickBurstState extends State<BeuiClickBurst>
   @override
   void initState() {
     super.initState();
-    _random = math.Random(widget.seed);
+    _random = widget.seed == null ? beuiRandom() : math.Random(widget.seed);
     _frame = _BurstFrame();
     _ticker = createTicker(_onTick);
     HardwareKeyboard.instance.addHandler(_onKey);

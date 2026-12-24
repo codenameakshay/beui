@@ -24,6 +24,7 @@ import 'casino/_game_widgets.dart';
 import 'mines_round.dart';
 import 'number_ticker.dart';
 import 'tooltip.dart';
+import '_random.dart';
 
 export 'mines_round.dart' show BeuiMinesTile, beuiMinesMultiplier;
 
@@ -393,7 +394,7 @@ class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
     final t = _t;
     setState(() {
       _round = MinesRound(size: _size, mineCount: _chosenMines)
-        ..start(widget.random ?? Random());
+        ..start(widget.random ?? beuiRandom());
       _closingReveals.clear();
       _celebrating.clear();
       _resultOpen = false;

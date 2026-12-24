@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:beui/beui.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiChatApp] — a full agent workspace composing nav,
@@ -410,18 +411,15 @@ class _ChatAppDemoState extends State<_ChatAppDemo> {
   /// on `failed` with a note when [shouldFail]. A retry always succeeds, so
   /// the failure is a state the reader can get into *and* out of.
   void _runUpload(String id, {bool shouldFail = false}) {
-    final startedAt = DateTime.now();
+    final startedAt = clock.now();
     late Timer timer;
     timer = Timer.periodic(const Duration(milliseconds: 60), (t) {
       if (!mounted) {
         t.cancel();
         return;
       }
-      final progress =
-          (DateTime.now().difference(startedAt).inMilliseconds / 900).clamp(
-            0.0,
-            1.0,
-          );
+      final progress = (clock.now().difference(startedAt).inMilliseconds / 900)
+          .clamp(0.0, 1.0);
       final done = progress >= 1;
       if (done) t.cancel();
       setState(() {

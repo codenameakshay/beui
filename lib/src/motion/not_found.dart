@@ -10,6 +10,7 @@ import '_press_target.dart';
 import '_scramble.dart';
 import 'magnetic.dart';
 import 'text_reveal.dart';
+import '_random.dart';
 
 /// The status code shown by default. Hrefs become callbacks: navigation is the
 /// consumer's in Flutter.
@@ -281,7 +282,7 @@ class _GlitchCodeState extends State<_GlitchCode>
   static const _tickMs = 45;
 
   late final AnimationController _clock;
-  final math.Random _random = math.Random();
+  final math.Random _random = beuiRandom();
   String _display = '';
   int _lastTickMs = -_tickMs;
   bool _hovered = false;
