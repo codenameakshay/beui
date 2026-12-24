@@ -693,34 +693,42 @@ class _Tile extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
           child: showLabel
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      tile.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: tile.textColor,
-                      ),
-                    ),
-                    if (showValue) ...[
-                      const SizedBox(height: 4),
+              // A short tile cuts the label at its edge (source
+              // `overflow-hidden`) rather than reporting an overflow.
+              ? OverflowBox(
+                  alignment: AlignmentDirectional.topStart,
+                  minHeight: 0,
+                  maxHeight: double.infinity,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        format(tile.value),
+                        tile.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11,
-                          fontFamily: 'monospace',
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          color: tile.textColor.withValues(alpha: 0.8),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: tile.textColor,
                         ),
                       ),
+                      if (showValue) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          format(tile.value),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: tile.textColor.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 )
               : const SizedBox.shrink(),
         );
