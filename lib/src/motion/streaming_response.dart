@@ -701,8 +701,12 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                     constraints: const BoxConstraints(
                       minHeight: beuiMinHitTarget,
                     ),
-                    child: Row(
+                    // Wraps, so on a narrow card the sources take a line of
+                    // their own instead of being squeezed into a column.
+                    child: Wrap(
                       spacing: 6,
+                      runAlignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         if (_canCopy)
                           _ResponseAction(
@@ -800,31 +804,25 @@ class _BeuiStreamingResponseState extends State<BeuiStreamingResponse> {
                           ),
                         ],
                         if (_hasSources)
-                          // Flexible, so a long count wraps or shrinks at large
-                          // text rather than pushing the row past its edge.
-                          Flexible(
-                            child: Padding(
-                              // Ml-1 is a *logical* start margin.
-                              padding: const EdgeInsetsDirectional.only(
-                                start: 4,
+                          Padding(
+                            // Ml-1 is a *logical* start margin.
+                            padding: const EdgeInsetsDirectional.only(start: 4),
+                            child: _SourcesToggle(
+                              open: _currentSourcesOpen,
+                              label: _sourcesCount(
+                                t,
+                                strings,
+                                widget.sources.length,
                               ),
-                              child: _SourcesToggle(
-                                open: _currentSourcesOpen,
-                                label: _sourcesCount(
-                                  t,
-                                  strings,
-                                  widget.sources.length,
-                                ),
-                                count: widget.sources.length,
-                                sources: widget.sources,
-                                hovered: _sourcesHovered,
-                                reduce: reduce,
-                                colors: colors,
-                                onHover: (h) =>
-                                    setState(() => _sourcesHovered = h),
-                                onTap: () =>
-                                    _setSourcesOpen(!_currentSourcesOpen),
-                              ),
+                              count: widget.sources.length,
+                              sources: widget.sources,
+                              hovered: _sourcesHovered,
+                              reduce: reduce,
+                              colors: colors,
+                              onHover: (h) =>
+                                  setState(() => _sourcesHovered = h),
+                              onTap: () =>
+                                  _setSourcesOpen(!_currentSourcesOpen),
                             ),
                           ),
                       ],
