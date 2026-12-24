@@ -6,7 +6,6 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -18,6 +17,7 @@ import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart';
 import '_announcer.dart';
 import 'micro/_micro_button.dart' show microKeyframe;
+import '_stopwatch.dart';
 
 /// The order of the flaps on every tile, like the drum of a real board.
 const String beuiSplitFlapCharacters =
@@ -226,7 +226,7 @@ class _BeuiSplitFlapState extends State<BeuiSplitFlap>
   late final Ticker _ticker;
   // Bumped once per frame; the painter listens, so only it repaints.
   final ValueNotifier<int> _repaint = ValueNotifier<int>(0);
-  final Stopwatch _clock = clock.stopwatch()..start();
+  final Stopwatch _clock = beuiStopwatch()..start();
   final List<_Tile> _tiles = [];
   Set<int> _pending = {};
   List<String> _targets = const [];

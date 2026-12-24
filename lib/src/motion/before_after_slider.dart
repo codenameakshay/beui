@@ -5,7 +5,6 @@ library;
 
 import 'dart:ui' as ui;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +17,7 @@ import '_engine.dart';
 import '_input_modality.dart';
 import '_svg_path.dart';
 import 'micro/_micro_button.dart' show microKeyframe;
+import '_stopwatch.dart';
 
 /// English defaults for [BeuiBeforeAfterSlider]. Override per instance with
 /// `labels`, or app-wide with a locale provider.
@@ -260,7 +260,7 @@ class _BeuiBeforeAfterSliderState extends State<BeuiBeforeAfterSlider>
   late final SingleMotionController _split;
   late final SingleMotionController _stroke;
   late final Ticker _ticker;
-  final Stopwatch _clock = clock.stopwatch()..start();
+  final Stopwatch _clock = beuiStopwatch()..start();
   final FocusNode _focus = FocusNode(debugLabel: 'BeuiBeforeAfterSlider');
 
   double _internal = 50;

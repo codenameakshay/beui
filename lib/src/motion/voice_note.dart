@@ -7,7 +7,6 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +23,7 @@ import '_press_target.dart';
 import 'micro/_micro_button.dart' show MicroTween, microKeyframe;
 import 'tooltip.dart';
 import '_random.dart';
+import '_stopwatch.dart';
 
 /// English strings for [BeuiVoiceNote]. Override with `labels`.
 const Map<String, String> beuiVoiceNoteMessages = {
@@ -193,7 +193,7 @@ class _BeuiVoiceNoteState extends State<BeuiVoiceNote>
     final reduce = _reduce;
     _sentTimer?.cancel();
     _wave.reset();
-    _watch = clock.stopwatch()..start();
+    _watch = beuiStopwatch()..start();
     setState(() {
       _elapsedSeconds = 0;
       _sent = false;

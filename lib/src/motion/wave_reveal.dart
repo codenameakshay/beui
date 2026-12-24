@@ -10,13 +10,13 @@ library;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_stopwatch.dart';
 
 /// The shape of the wave front.
 enum BeuiWaveRevealType {
@@ -190,7 +190,7 @@ class _BeuiWaveRevealState extends State<BeuiWaveReveal>
   int _run = 0;
 
   Offset? _pressAt;
-  final Stopwatch _sincePress = clock.stopwatch();
+  final Stopwatch _sincePress = beuiStopwatch();
 
   @override
   void initState() {

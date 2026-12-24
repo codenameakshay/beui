@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -20,6 +19,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_input_modality.dart';
+import '_stopwatch.dart';
 
 /// English defaults for [BeuiBookshelf]. Override them per shelf with
 /// `labels`, or app-wide with a `BeuiLocaleProvider`.
@@ -426,7 +426,7 @@ class _BeuiBookshelfState extends State<BeuiBookshelf>
   late final SingleMotionController _pan;
   final Map<String, FocusNode> _focusNodes = {};
   final Map<String, ValueNotifier<int>> _bands = {};
-  final Stopwatch _tapClock = clock.stopwatch()..start();
+  final Stopwatch _tapClock = beuiStopwatch()..start();
   Duration _lastTap = const Duration(hours: -1);
 
   String? _uncontrolled;

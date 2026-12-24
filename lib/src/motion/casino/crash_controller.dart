@@ -10,7 +10,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import '../_random.dart';
-import 'package:clock/clock.dart';
+import '../_stopwatch.dart';
 
 /// Where a round is in its life.
 enum BeuiCrashPhase {
@@ -692,7 +692,7 @@ class BeuiCrashController {
   }
 
   static double Function() _stopwatchClock() {
-    final watch = clock.stopwatch()..start();
+    final watch = beuiStopwatch()..start();
     return () => watch.elapsedMicroseconds / 1000;
   }
 }

@@ -61,7 +61,7 @@ Default icon set is `flutter_lucide`, re-exported through the barrel (and refere
 
 ### Previews
 
-Every gallery entry has a recorded GIF, and CI puts a before and after of each changed widget in the PR description. Read [docs/PREVIEWS.md](docs/PREVIEWS.md) before touching `example/previews/`, `tool/previews.dart` or the `previews*.yml` workflows. Widgets must read time through `package:clock` and randomness through `beuiRandom()`: a direct `DateTime.now()`, `Stopwatch()` or `Random()` makes the recording differ every run. After changing the catalog or the version, run `dart tool/previews.dart readme`.
+Every gallery entry has a recorded GIF, and CI puts a before and after of each changed widget in the PR description. Read [docs/PREVIEWS.md](docs/PREVIEWS.md) before touching `example/previews/`, `tool/previews.dart` or the `previews*.yml` workflows. Widgets must read the time through `package:clock`, measure elapsed time with `beuiStopwatch()` (`clock.stopwatch()` follows the time of day, which can jump), and get randomness from `beuiRandom()`: a direct `DateTime.now()`, `Stopwatch()` or `Random()` makes the recording differ every run. After changing the catalog or the version, run `dart tool/previews.dart readme`.
 
 ## What NOT to port
 

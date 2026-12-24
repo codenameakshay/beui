@@ -6,12 +6,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/animation.dart' show Cubic;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/physics.dart';
 
 import '_game_parts.dart';
+import '../_stopwatch.dart';
 
 /// Card width in logical pixels (w-20).
 const double beuiSlideCardWidth = 80;
@@ -302,7 +302,7 @@ class BeuiSlideController extends ChangeNotifier {
   }
 
   static double Function() _wallClock() {
-    final watch = clock.stopwatch()..start();
+    final watch = beuiStopwatch()..start();
     return () => watch.elapsedMicroseconds / 1e6;
   }
 

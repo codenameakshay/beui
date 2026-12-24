@@ -13,7 +13,6 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 
 import '../locale/beui_locale.dart';
@@ -26,6 +25,7 @@ import '_announcer.dart';
 import '_engine.dart';
 import 'micro/_micro_button.dart';
 import 'tooltip.dart';
+import '_stopwatch.dart';
 
 /// English strings for [BeuiSwipeDeck]. Override any of them with `labels`.
 ///
@@ -574,7 +574,7 @@ class _DeckCardState extends State<_DeckCard> with TickerProviderStateMixin {
   // +1 when grabbed on the top half, -1 on the bottom, so the card swings
   // around the pointer like a held card instead of always the same way.
   double _grab = 1;
-  final Stopwatch _clock = clock.stopwatch()..start();
+  final Stopwatch _clock = beuiStopwatch()..start();
   int _lastMicros = 0;
   double _dragVelocity = 0;
   // Whether the finger has gone anywhere. A tap reports a drag too when nothing

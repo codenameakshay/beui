@@ -50,8 +50,9 @@ dart tool/previews.dart readme                     # adds it to the README
 
 You need `ffmpeg`. Set `FLUTTER` to use a Flutter that is not on your `PATH`.
 
-A widget that uses the time or chance must go through `package:clock` and
-`beuiRandom`, or it will show up as changed in every pull request.
+A widget that uses the time or chance must go through `package:clock`,
+`beuiStopwatch` and `beuiRandom`, or it will show up as changed in every pull
+request.
 
 To compare two versions yourself, record each one and run
 `dart tool/previews.dart compare BEFORE AFTER OUT`.
