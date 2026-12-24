@@ -1248,6 +1248,7 @@ class _DataRowState<T> extends State<_DataRow<T>> {
     }
     return Text(
       column.value?.call(w.entry.row) ?? '',
+      maxLines: 1, // `truncate`: a row has room for one line
       overflow: TextOverflow.ellipsis,
       textAlign: _textAlign(column.align),
       style: TextStyle(color: w.colors.foreground, fontSize: 14),

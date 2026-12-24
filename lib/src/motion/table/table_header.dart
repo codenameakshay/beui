@@ -475,6 +475,7 @@ class _HeaderCell<T> extends StatelessWidget {
         alignment: _alignment(column.align),
         child: Text(
           column.header,
+          maxLines: 1,
           overflow: TextOverflow.ellipsis,
           textAlign: _textAlign(column.align),
           style: TextStyle(
