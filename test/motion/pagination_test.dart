@@ -560,4 +560,30 @@ void main() {
       tester.getSize(find.text('1')).height,
     );
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('three digits stay on one line, text scale $scale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(
+            size: const Size(390, 800),
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: beuiTestApp(
+            const BeuiPagination(totalPages: 100, defaultPage: 6),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.text('100')).height,
+        tester.getSize(find.text('1')).height,
+      );
+    });
+  }
 }

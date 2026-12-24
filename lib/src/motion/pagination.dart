@@ -925,7 +925,12 @@ class _PaginationWindowState extends State<_PaginationWindow> {
             ? widget.colors.primaryForeground
             : widget.colors.mutedForeground,
         background: Colors.transparent,
-        child: Stack(alignment: Alignment.center, children: [Text('$page')]),
+        child: Stack(
+          alignment: Alignment.center,
+          // The cell fits two digits. A longer number gets smaller, since it
+          // would wrap.
+          children: [FittedBox(fit: BoxFit.scaleDown, child: Text('$page'))],
+        ),
         key: _pageKeys.putIfAbsent(page, GlobalKey.new),
         measureKey: entry.renderKey,
       ),
