@@ -479,6 +479,45 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the approval badge moves under the tool in a very narrow card', (
+    tester,
+  ) async {
+    Future<({Rect tool, Rect badge})> at(
+      double width,
+      BeuiToolApprovalStatus status,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          BeuiToolApproval(
+            tool: 'terminal.run',
+            status: status,
+            onApprove: () {},
+            onDeny: () {},
+          ),
+          width: width,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final label = status == BeuiToolApprovalStatus.pending
+          ? 'Approval required'
+          : 'Approved';
+      return (
+        tool: tester.getRect(find.text('terminal.run')),
+        badge: tester.getRect(find.text(label)),
+      );
+    }
+
+    final wide = await at(560, BeuiToolApprovalStatus.pending);
+    expect(wide.badge.left, greaterThan(wide.tool.right));
+    final narrow = await at(340, BeuiToolApprovalStatus.pending);
+    expect(narrow.badge.top, greaterThan(narrow.tool.bottom));
+    expect(narrow.badge.height, wide.badge.height, reason: 'one line');
+    // A shorter status does not send it back up.
+    final next = await at(340, BeuiToolApprovalStatus.approved);
+    expect(next.badge.top, greaterThan(next.tool.bottom));
+  });
 }
 
 /// The arguments of the call whose bracket opens at [open], without those of

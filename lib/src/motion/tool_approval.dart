@@ -576,6 +576,25 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
 
   void _toggleDetails() => _setOpen(!_currentOpen);
 
+  /// How wide the badge is with [label] on one line.
+  double _badgeWidth(BuildContext context, BeuiAgentTheme agent, String label) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: DefaultTextStyle.of(
+          context,
+        ).style.merge(agent.typography.status),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    // Its padding and border, and a pixel for rounding.
+    return width + 16 + 2 * agent.structure.borderWidth + 1;
+  }
+
   /// The badge copy for the current status. The status keys come from the
   /// messages map; the grant-, expiry- and timeout-specific copy stays on its
   /// own parameters and [BeuiAgentStrings].
@@ -699,80 +718,93 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // The line's width is what the badge is capped by.
                             LayoutBuilder(
-                              builder: (context, lineBox) => Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        // The tool identity leads. It is
-                                        // the answer to "what am I allowing?",
-                                        // so it is the first and most legible
-                                        // line, not muted metadata underneath.
-                                        DefaultTextStyle.merge(
-                                          style: agent.typography.mono.copyWith(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w500,
-                                            color: colors.foreground,
+                              builder: (context, line) {
+                                final identity = Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    // The tool identity leads. It is
+                                    // the answer to "what am I allowing?",
+                                    // so it is the first and most legible
+                                    // line, not muted metadata underneath.
+                                    DefaultTextStyle.merge(
+                                      style: agent.typography.mono.copyWith(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                        color: colors.foreground,
+                                      ),
+                                      child:
+                                          toolWidget ??
+                                          Text(
+                                            widget.tool ?? '',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
-                                          child:
-                                              toolWidget ??
-                                              Text(
-                                                widget.tool ?? '',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        DefaultTextStyle.merge(
-                                          style: agent.typography.title
-                                              .copyWith(
-                                                color: colors.mutedForeground,
-                                              ),
-                                          child: titleWidget,
-                                        ),
-                                      ],
                                     ),
-                                  ),
-                                  SizedBox(width: agent.layout.rowGap + 4),
-                                  // The badge is the live region, and it is
-                                  // live for every non-pending state — the old
-                                  // code gated it on `busy`, i.e. switched it off
-                                  // exactly when "Denied" / "Failed" arrived.
-                                  // Capped at half the line, so at large text the
-                                  // label wraps inside the badge rather than
-                                  // pushing the row past its edge.
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      // One line at normal text, as the
-                                      // source's `shrink-0`, unless that
-                                      // leaves the tool under 80px.
-                                      maxWidth: math.max(
-                                        lineBox.maxWidth * 0.5,
-                                        lineBox.maxWidth - 80,
+                                    const SizedBox(height: 2),
+                                    DefaultTextStyle.merge(
+                                      style: agent.typography.title.copyWith(
+                                        color: colors.mutedForeground,
                                       ),
+                                      child: titleWidget,
                                     ),
-                                    child: Semantics(
-                                      container: true,
-                                      liveRegion: !_pending,
+                                  ],
+                                );
+                                // The badge is the live region, and it is live for every non-pending state,
+                                // "Denied" and "Failed" included.
+                                final badgePill = Semantics(
+                                  container: true,
+                                  liveRegion: !_pending,
+                                  label: statusCopy,
+                                  child: ExcludeSemantics(
+                                    child: _StatusBadge(
                                       label: statusCopy,
-                                      child: ExcludeSemantics(
-                                        child: _StatusBadge(
-                                          label: statusCopy,
-                                          status: widget.status,
-                                          reduce: reduce,
-                                          palette: badge,
-                                          agent: agent,
-                                        ),
-                                      ),
+                                      status: widget.status,
+                                      reduce: reduce,
+                                      palette: badge,
+                                      agent: agent,
                                     ),
                                   ),
-                                ],
-                              ),
+                                );
+                                final gap = agent.layout.rowGap + 4;
+                                // Beside the tool, as in the source, unless that leaves the tool under
+                                // 80px. The first status counts too, so the badge stays put as it changes.
+                                final beside =
+                                    line.maxWidth -
+                                        gap -
+                                        math.max(
+                                          _badgeWidth(
+                                            context,
+                                            agent,
+                                            statusCopy,
+                                          ),
+                                          _badgeWidth(
+                                            context,
+                                            agent,
+                                            t('pending'),
+                                          ),
+                                        ) >=
+                                    80;
+                                if (!beside) {
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      identity,
+                                      const SizedBox(height: 6),
+                                      badgePill,
+                                    ],
+                                  );
+                                }
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: identity),
+                                    SizedBox(width: gap),
+                                    badgePill,
+                                  ],
+                                );
+                              },
                             ),
                             if (widget.description != null ||
                                 descriptionWidget != null) ...[

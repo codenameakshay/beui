@@ -41,12 +41,13 @@ void main() {
     const text = 'one\ntwo\nthree\nfour';
     await tester.pumpWidget(_app(const BeuiPromptInput(defaultValue: text)));
     final normal = tester.getSize(find.byType(TextField)).height;
-    expect(normal, 96);
+    // Four lines, and the 6px above the first.
+    expect(normal, 96 + 6);
     await tester.pumpWidget(
       _app(const BeuiPromptInput(defaultValue: text), textScale: 2),
     );
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byType(TextField)).height, 192);
+    expect(tester.getSize(find.byType(TextField)).height, 192 + 6);
   });
 
   testWidgets('the field wraps where its height was measured to wrap', (
@@ -55,7 +56,7 @@ void main() {
     // 26 glyphs fit the 366px box, but not beside the caret the field keeps
     // room for: 78 of them take four rows, not three.
     await tester.pumpWidget(_app(BeuiPromptInput(defaultValue: 'a' * 78)));
-    expect(tester.getSize(find.byType(TextField)).height, 96);
+    expect(tester.getSize(find.byType(TextField)).height, 96 + 6);
   });
 
   testWidgets('a value taken away starts the field from its default', (
@@ -249,5 +250,18 @@ void main() {
     await tester.pump();
     expect(sent, 1);
     handle.dispose();
+  });
+
+  testWidgets('the last line keeps the tails of its letters', (tester) async {
+    Future<double> height(String text) async {
+      await tester.pumpWidget(
+        _app(BeuiPromptInput(key: ValueKey(text), defaultValue: text)),
+      );
+      return tester.getSize(find.byType(TextField)).height;
+    }
+
+    expect(await height('one'), 48, reason: 'the source height, with room');
+    expect(await height('one\ngypsy'), 48 + 6);
+    expect(await height('a\n' * 20), 8 * 24 + 6, reason: 'capped at maxRows');
   });
 }

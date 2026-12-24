@@ -79,6 +79,8 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * The chat app keeps the draft and focus when the keyboard opens or the window is resized.
 * AI Sidebar rows select at once on a tap, and a failed move or rename no longer undoes other edits.
 * A press on an approval question that is leaving no longer answers the next one, and a held Enter cannot approve a tool twice.
+* Prompt Input shows the whole last line of a longer prompt, where the source cuts the bottoms off its letters.
+* The Tool Approval badge moves under the tool's name in a very narrow card, instead of wrapping.
 * Prompt Input grows with large text, and follows a parent that changes or refuses an edit.
 * Bottom Sheet and the modals stay above the on-screen keyboard inside a `Scaffold`.
 * Long lists in Select, Dropdown Menu and Context Menu scroll instead of running off the screen, and the arrow keys keep the active row in view.

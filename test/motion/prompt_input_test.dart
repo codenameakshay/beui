@@ -607,7 +607,7 @@ void main() {
 
       final field = tester.getRect(find.byType(TextField));
       // Four rows at the 24px source line height, never the full 400.
-      expect(field.height, lessThanOrEqualTo(4 * 24 + 1));
+      expect(field.height, lessThanOrEqualTo(4 * 24 + 6));
     });
 
     testWidgets('the + menu opens, roves and activates from the keyboard', (

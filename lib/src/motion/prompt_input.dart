@@ -220,6 +220,9 @@ enum BeuiPromptBlockedReason {
 /// Source `leading-6` line height used by the auto-grow min/max clamp.
 const double _lineHeight = 24;
 
+/// Space above the field's first line (source `pt-1.5`).
+const double _fieldTopPad = 6;
+
 /// Source `text-sm` for the composer.
 const double _fontSize = 14;
 
@@ -860,7 +863,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
         _measuredMaxRows == widget.maxRows;
 
     if (!cacheHit) {
-      var rows = widget.minRows;
+      var rows = 1;
       if (textWidth.isFinite && textWidth > 0) {
         final painter = TextPainter(
           // The source appends a zero-width space so a trailing newline counts.
@@ -881,7 +884,13 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       _measuredRows = rows;
     }
 
-    return _measuredRows.clamp(widget.minRows, widget.maxRows) * lineHeight;
+    // The source's height holds only the lines, so its `pt-1.5` pushes the last
+    // one 6px out of the box and cuts the tails off its letters. Room for it is
+    // added once the lines fill the box; a shorter prompt is the source's size.
+    return math.max(
+      math.min(_measuredRows, widget.maxRows) * lineHeight + _fieldTopPad,
+      widget.minRows * lineHeight,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1068,8 +1077,8 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                       // The source sizes the textarea's *border box* to
                       // `clamp(scrollHeight, minRows*24, maxRows*24)` off an
                       // invisible mirror div, so the `pt-1.5` lives inside that
-                      // height. Flutter's minLines/maxLines would add the padding
-                      // on top and make the shell 6px taller than the site's.
+                      // height. Flutter's minLines/maxLines would always add the
+                      // padding on top; this does so only when it is needed.
                       height: _composerHeight(context, constraints.maxWidth),
                       child: TextField(
                         controller: _controller,
@@ -1090,7 +1099,12 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                           isDense: true,
                           border: InputBorder.none,
                           // source `px-2 pt-1.5`
-                          contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            8,
+                            _fieldTopPad,
+                            8,
+                            0,
+                          ),
                           hintText:
                               widget.placeholder ??
                               _promptText(
