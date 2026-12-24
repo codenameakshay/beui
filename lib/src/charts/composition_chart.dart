@@ -1020,6 +1020,8 @@ class BeuiCompositionLegend extends StatelessWidget {
                               onPressed: () =>
                                   state.togglePinned(segment.series.id),
                               style: ButtonStyle(
+                                // Material grows a button to 48px on a phone; this is its real size.
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 padding: const WidgetStatePropertyAll(
                                   EdgeInsets.symmetric(
                                     horizontal: 8,
