@@ -638,6 +638,8 @@ class _BeuiAnimatedSidebarTriggerState
         minimumSize: const Size(40, 40),
         maximumSize: const Size(40, 40),
         padding: EdgeInsets.zero,
+        // Material grows a button to 48px on a phone; this is its real size.
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: const CircleBorder(),
       ),
       isSelected: open,
@@ -1695,6 +1697,7 @@ class _SidebarPanel extends StatelessWidget {
                       style: IconButton.styleFrom(
                         minimumSize: const Size(40, 40),
                         padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
                 ],
