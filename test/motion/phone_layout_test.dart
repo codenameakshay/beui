@@ -217,6 +217,26 @@ void main() {
     expect(tester.getSize(find.byType(BeuiHeatCalendarGrid)).width, 280);
   });
 
+  testWidgets('the heat calendar fits a dialog, and is not stretched', (
+    tester,
+  ) async {
+    final calendar = BeuiHeatCalendar(
+      weeks: 16,
+      endDate: DateTime.utc(2026, 12, 24),
+      child: const BeuiHeatCalendarGrid(),
+    );
+    // A dialog asks its content how wide it wants to be.
+    await tester.pumpWidget(beuiTestApp(IntrinsicWidth(child: calendar)));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final cell = find.byKey(const ValueKey('beui-heat-cell-0-0'));
+    expect(tester.getSize(cell), const Size(16, 16));
+
+    await tester.pumpWidget(beuiTestApp(calendar, width: 600));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(cell), const Size(16, 16));
+  });
+
   testWidgets('a curved-up arc picker centers its brackets on the label', (
     tester,
   ) async {

@@ -1,8 +1,6 @@
 /// UTC, Monday-first activity calendar with range selection and level filter.
 library;
 
-import 'dart:math' as math;
-
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -403,18 +401,7 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
   final double cellSize;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final weeks = _HeatCalendarScope.of(context).widget.weeks;
-      // The source's `max-width: 100%` over `minmax(0, 1fr)` columns.
-      return _grid(
-        context,
-        math.max(0, math.min(cellSize, (constraints.maxWidth + 4) / weeks - 4)),
-      );
-    },
-  );
-
-  Widget _grid(BuildContext context, double cellSize) {
+  Widget build(BuildContext context) {
     final state = _HeatCalendarScope.of(context);
     final t = state.translate(context);
     final unitText = state.widget.unit ?? t('unit');
@@ -434,224 +421,257 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
         : end.week * 7 + end.day;
     final color = beuiChartColor(state.widget.color, colors);
     final width = state.widget.weeks * (cellSize + 4) - 4;
-    return SizedBox(
-      width: width,
-      child: FocusTraversalGroup(
-        policy: OrderedTraversalPolicy(),
-        child: Focus(
-          canRequestFocus: false,
-          onKeyEvent: (_, event) {
-            if (event is KeyDownEvent &&
-                const [
-                  LogicalKeyboardKey.arrowRight,
-                  LogicalKeyboardKey.arrowLeft,
-                  LogicalKeyboardKey.arrowUp,
-                  LogicalKeyboardKey.arrowDown,
-                ].contains(event.logicalKey)) {
-              return KeyEventResult.handled;
-            }
-            if (event is KeyDownEvent &&
-                event.logicalKey == LogicalKeyboardKey.escape) {
-              state.setActiveId(null);
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                height: 12,
-                child: Row(
-                  children: [
-                    for (var w = 0; w < state.widget.weeks; w++)
-                      SizedBox(
-                        width: w == state.widget.weeks - 1
-                            ? cellSize
-                            : cellSize + 4,
-                        height: 12,
-                        child: _monthLabel(state, w),
-                      ),
-                  ],
+    // The source's `max-width: 100%` over `minmax(0, 1fr)` columns. Flex, not a
+    // LayoutBuilder, which would throw inside a dialog. The Align keeps a parent
+    // that stretches the grid from growing its cells.
+    return Align(
+      alignment: AlignmentDirectional.topStart,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width),
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent &&
+                  const [
+                    LogicalKeyboardKey.arrowRight,
+                    LogicalKeyboardKey.arrowLeft,
+                    LogicalKeyboardKey.arrowUp,
+                    LogicalKeyboardKey.arrowDown,
+                  ].contains(event.logicalKey)) {
+                return KeyEventResult.handled;
+              }
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                state.setActiveId(null);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: 12,
+                  child: Row(
+                    children: [
+                      for (var w = 0; w < state.widget.weeks; w++) ...[
+                        if (w > 0) const SizedBox(width: 4),
+                        Expanded(
+                          child: SizedBox(
+                            height: 12,
+                            child: _monthLabel(state, w),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              for (var d = 0; d < 7; d++) ...[
-                if (d > 0) const SizedBox(height: 4),
-                Row(
-                  children: [
-                    for (var w = 0; w < state.widget.weeks; w++) ...[
-                      if (w > 0) const SizedBox(width: 4),
-                      Builder(
-                        builder: (context) {
-                          final cell = state._cell(w, d);
-                          if (state._future(cell)) {
-                            return SizedBox(width: cellSize, height: cellSize);
-                          }
-                          final index = w * 7 + d;
-                          final level = state._level(cell);
-                          final bucket = (level * 5).floor().clamp(0, 4);
-                          final opacity = const [
-                            0.06,
-                            .24,
-                            .46,
-                            .70,
-                            .94,
-                          ][bucket];
-                          final filtered =
-                              state._filter != null && state._filter != bucket;
-                          final inRange = index >= lo && index <= hi;
-                          final pressed =
-                              selected != null &&
-                              (cell == selected.start || cell == selected.end);
-                          final date = state._date(cell);
-                          final count = (level * state.widget.maxCount).round();
-                          final first = selected == null
-                              ? date
-                              : state._date(selected.start);
-                          final last = selected?.end == null
-                              ? first
-                              : state._date(selected!.end!);
-                          final days = first.difference(last).inDays.abs() + 1;
-                          final rangeStart = first.isBefore(last)
-                              ? first
-                              : last;
-                          final rangeEnd = first.isBefore(last) ? last : first;
-                          return Semantics(
-                            // Native web Tab follows semantics, not FocusTraversalOrder.
-                            sortKey: OrdinalSortKey(index.toDouble()),
-                            child: SizedBox(
-                              width: cellSize,
-                              height: cellSize,
-                              child: BeuiChartTooltip(
-                                enabled: true,
-                                open:
-                                    state._tip == cell &&
-                                    state._dismissed != cell,
-                                onOpenChange: (open) {
-                                  if (!open) state._dismiss(cell);
-                                },
-                                // Wraps when it outgrows the tooltip.
-                                content: Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    BeuiChartTicker(
-                                      value: days > 1
-                                          ? state._rangeTotal
-                                          : count,
-                                      duration: const Duration(
-                                        milliseconds: 350,
-                                      ),
-                                      format: (value) =>
-                                          value.round().toString(),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(unitText),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      days > 1
-                                          ? t('range', {
-                                              'start':
-                                                  '${_month[rangeStart.month - 1]} ${rangeStart.day}',
-                                              'end':
-                                                  '${_month[rangeEnd.month - 1]} ${rangeEnd.day}',
-                                            })
-                                          : '${_weekday[date.weekday - 1]}, ${_month[date.month - 1]} ${date.day}',
-                                      style: TextStyle(
-                                        color: colors.mutedForeground,
-                                      ),
-                                    ),
-                                    if (days > 1)
-                                      Padding(
-                                        padding: const EdgeInsets.only(left: 6),
-                                        child: Text(
-                                          t('days', {'days': days}),
-                                          style: TextStyle(
-                                            color: colors.mutedForeground,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                child: Semantics(
-                                  button: true,
-                                  selected: pressed,
-                                  label: t('cell', {
-                                    'count': count,
-                                    'unit': unitText,
-                                    'date':
-                                        '${_weekday[date.weekday - 1]}, ${_month[date.month - 1]} ${date.day}',
-                                  }),
-                                  child: FocusTraversalOrder(
-                                    order: NumericFocusOrder(index.toDouble()),
-                                    child: InkWell(
-                                      key: ValueKey('beui-heat-cell-$w-$d'),
-                                      focusNode: state._focus.putIfAbsent(
-                                        '$w:$d',
-                                        FocusNode.new,
-                                      ),
-                                      onHover: (on) =>
-                                          state._setHover(on ? cell : null),
-                                      onFocusChange: (on) =>
-                                          state._setHover(on ? cell : null),
-                                      onTap: () {
-                                        state._focus['$w:$d']!.requestFocus();
-                                        state._select(cell);
+                const SizedBox(height: 4),
+                for (var d = 0; d < 7; d++) ...[
+                  if (d > 0) const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      for (var w = 0; w < state.widget.weeks; w++) ...[
+                        if (w > 0) const SizedBox(width: 4),
+                        Expanded(
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child: Builder(
+                              builder: (context) {
+                                final cell = state._cell(w, d);
+                                if (state._future(cell)) {
+                                  return SizedBox(
+                                    width: cellSize,
+                                    height: cellSize,
+                                  );
+                                }
+                                final index = w * 7 + d;
+                                final level = state._level(cell);
+                                final bucket = (level * 5).floor().clamp(0, 4);
+                                final opacity = const [
+                                  0.06,
+                                  .24,
+                                  .46,
+                                  .70,
+                                  .94,
+                                ][bucket];
+                                final filtered =
+                                    state._filter != null &&
+                                    state._filter != bucket;
+                                final inRange = index >= lo && index <= hi;
+                                final pressed =
+                                    selected != null &&
+                                    (cell == selected.start ||
+                                        cell == selected.end);
+                                final date = state._date(cell);
+                                final count = (level * state.widget.maxCount)
+                                    .round();
+                                final first = selected == null
+                                    ? date
+                                    : state._date(selected.start);
+                                final last = selected?.end == null
+                                    ? first
+                                    : state._date(selected!.end!);
+                                final days =
+                                    first.difference(last).inDays.abs() + 1;
+                                final rangeStart = first.isBefore(last)
+                                    ? first
+                                    : last;
+                                final rangeEnd = first.isBefore(last)
+                                    ? last
+                                    : first;
+                                return Semantics(
+                                  // Native web Tab follows semantics, not FocusTraversalOrder.
+                                  sortKey: OrdinalSortKey(index.toDouble()),
+                                  child: SizedBox(
+                                    width: cellSize,
+                                    height: cellSize,
+                                    child: BeuiChartTooltip(
+                                      enabled: true,
+                                      open:
+                                          state._tip == cell &&
+                                          state._dismissed != cell,
+                                      onOpenChange: (open) {
+                                        if (!open) state._dismiss(cell);
                                       },
-                                      child: BeuiFocusRing(
-                                        focused: pressed,
-                                        borderRadius: BorderRadius.circular(3),
-                                        child: BeuiChartSpring(
-                                          value: pressed ? 1.12 : 1,
-                                          builder: (context, scale) =>
-                                              Transform.scale(
-                                                scale: scale,
-                                                child: BeuiChartFade(
-                                                  opacity: filtered ? .25 : 1,
-                                                  child: DecoratedBox(
-                                                    decoration: BoxDecoration(
-                                                      color: bucket == 0
-                                                          ? colors.foreground
-                                                                .withValues(
-                                                                  alpha: .06,
-                                                                )
-                                                          : color.withValues(
-                                                              alpha: opacity,
-                                                            ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            3,
-                                                          ),
-                                                      border: inRange
-                                                          ? Border.all(
-                                                              color: colors
-                                                                  .foreground
+                                      // Wraps when it outgrows the tooltip.
+                                      content: Wrap(
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          BeuiChartTicker(
+                                            value: days > 1
+                                                ? state._rangeTotal
+                                                : count,
+                                            duration: const Duration(
+                                              milliseconds: 350,
+                                            ),
+                                            format: (value) =>
+                                                value.round().toString(),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(unitText),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            days > 1
+                                                ? t('range', {
+                                                    'start':
+                                                        '${_month[rangeStart.month - 1]} ${rangeStart.day}',
+                                                    'end':
+                                                        '${_month[rangeEnd.month - 1]} ${rangeEnd.day}',
+                                                  })
+                                                : '${_weekday[date.weekday - 1]}, ${_month[date.month - 1]} ${date.day}',
+                                            style: TextStyle(
+                                              color: colors.mutedForeground,
+                                            ),
+                                          ),
+                                          if (days > 1)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                left: 6,
+                                              ),
+                                              child: Text(
+                                                t('days', {'days': days}),
+                                                style: TextStyle(
+                                                  color: colors.mutedForeground,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      child: Semantics(
+                                        button: true,
+                                        selected: pressed,
+                                        label: t('cell', {
+                                          'count': count,
+                                          'unit': unitText,
+                                          'date':
+                                              '${_weekday[date.weekday - 1]}, ${_month[date.month - 1]} ${date.day}',
+                                        }),
+                                        child: FocusTraversalOrder(
+                                          order: NumericFocusOrder(
+                                            index.toDouble(),
+                                          ),
+                                          child: InkWell(
+                                            key: ValueKey(
+                                              'beui-heat-cell-$w-$d',
+                                            ),
+                                            focusNode: state._focus.putIfAbsent(
+                                              '$w:$d',
+                                              FocusNode.new,
+                                            ),
+                                            onHover: (on) => state._setHover(
+                                              on ? cell : null,
+                                            ),
+                                            onFocusChange: (on) => state
+                                                ._setHover(on ? cell : null),
+                                            onTap: () {
+                                              state._focus['$w:$d']!
+                                                  .requestFocus();
+                                              state._select(cell);
+                                            },
+                                            child: BeuiFocusRing(
+                                              focused: pressed,
+                                              borderRadius:
+                                                  BorderRadius.circular(3),
+                                              child: BeuiChartSpring(
+                                                value: pressed ? 1.12 : 1,
+                                                builder: (context, scale) => Transform.scale(
+                                                  scale: scale,
+                                                  child: BeuiChartFade(
+                                                    opacity: filtered ? .25 : 1,
+                                                    child: DecoratedBox(
+                                                      decoration: BoxDecoration(
+                                                        color: bucket == 0
+                                                            ? colors.foreground
                                                                   .withValues(
-                                                                    alpha: .25,
-                                                                  ),
-                                                            )
-                                                          : null,
+                                                                    alpha: .06,
+                                                                  )
+                                                            : color.withValues(
+                                                                alpha: opacity,
+                                                              ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              3,
+                                                            ),
+                                                        border: inRange
+                                                            ? Border.all(
+                                                                color: colors
+                                                                    .foreground
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          .25,
+                                                                    ),
+                                                              )
+                                                            : null,
+                                                      ),
+                                                      child:
+                                                          const SizedBox.expand(),
                                                     ),
-                                                    child:
-                                                        const SizedBox.expand(),
                                                   ),
                                                 ),
                                               ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
+                                );
+                              },
                             ),
-                          );
-                        },
-                      ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
