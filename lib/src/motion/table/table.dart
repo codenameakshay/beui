@@ -1225,6 +1225,10 @@ class _DataRowState<T> extends State<_DataRow<T>> {
     if (column.cell != null) {
       return DefaultTextStyle.merge(
         style: TextStyle(color: w.colors.foreground, fontSize: 14),
+        // The source's `truncate` sits on the cell, so it reaches custom ones.
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
         child: column.cell!(w.entry.row),
       );
     }

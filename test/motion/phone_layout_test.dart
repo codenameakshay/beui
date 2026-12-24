@@ -425,6 +425,26 @@ void main() {
     ];
     expect(found, isEmpty);
   });
+
+  testWidgets('a custom table cell stays on one line', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiTable<String>(
+          data: const ['Leo Marsh'],
+          columns: [
+            BeuiTableColumn(key: 'name', header: 'Name', cell: Text.new),
+            BeuiTableColumn(key: 'x', header: 'X', width: 230, value: (r) => r),
+          ],
+          getRowId: (r, _) => r,
+          height: 200,
+          rowHeight: 48,
+        ),
+        width: 300,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.text('Leo Marsh').first).height, lessThan(24));
+  });
 }
 
 /// The arguments of the call whose bracket opens at [open], without those of
