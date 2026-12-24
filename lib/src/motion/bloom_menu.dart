@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, SemanticsRole;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
@@ -406,9 +407,15 @@ class _BeuiBloomMenuState extends State<BeuiBloomMenu>
       children: [
         // Offstage sizer: the open panel's natural size at the target width.
         Offstage(
-          child: KeyedSubtree(
-            key: _sizerKey,
+          // Free of the room around the trigger, as the panel in the overlay is.
+          child: OverflowBox(
+            fit: OverflowBoxFit.deferToChild,
+            minWidth: 0,
+            maxWidth: double.infinity,
+            minHeight: 0,
+            maxHeight: double.infinity,
             child: SizedBox(
+              key: _sizerKey,
               width: _panelWidth(context),
               child: _PanelContent(
                 items: widget.items,
