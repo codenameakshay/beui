@@ -655,6 +655,10 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
               visualDensity: VisualDensity.standard,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+              // Material grows a button to 48px on a phone; this is its real size.
+              style: const ButtonStyle(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               icon: const Icon(LucideIcons.x, size: 14),
               color: foreground.withValues(alpha: 0.7),
               onPressed: () => widget.onClose?.call(item.id),
