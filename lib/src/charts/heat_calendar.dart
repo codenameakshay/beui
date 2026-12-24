@@ -1,6 +1,8 @@
 /// UTC, Monday-first activity calendar with range selection and level filter.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -395,11 +397,23 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
   /// Creates the calendar grid.
   const BeuiHeatCalendarGrid({super.key, this.cellSize = 16});
 
-  /// Visual cell width and height. The source default is 16.
+  /// Largest cell width and height. The source default is 16. Cells shrink
+  /// when the whole grid is wider than its room.
   final double cellSize;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final weeks = _HeatCalendarScope.of(context).widget.weeks;
+      // The source's `max-width: 100%` over `minmax(0, 1fr)` columns.
+      return _grid(
+        context,
+        math.max(0, math.min(cellSize, (constraints.maxWidth + 4) / weeks - 4)),
+      );
+    },
+  );
+
+  Widget _grid(BuildContext context, double cellSize) {
     final state = _HeatCalendarScope.of(context);
     final t = state.translate(context);
     final unitText = state.widget.unit ?? t('unit');
@@ -418,9 +432,9 @@ class BeuiHeatCalendarGrid extends StatelessWidget {
         ? anchor.week * 7 + anchor.day
         : end.week * 7 + end.day;
     final color = beuiChartColor(state.widget.color, colors);
-    final width = state.widget.weeks * 20 - 4;
+    final width = state.widget.weeks * (cellSize + 4) - 4;
     return SizedBox(
-      width: width.toDouble(),
+      width: width,
       child: FocusTraversalGroup(
         policy: OrderedTraversalPolicy(),
         child: Focus(

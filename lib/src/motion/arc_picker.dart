@@ -816,6 +816,9 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                                   // past its edge, where they are clipped.
                                   child: OverflowBox(
                                     fit: OverflowBoxFit.deferToChild,
+                                    // Its own width, or the row fills the picker
+                                    // and starts at the edge instead of centering.
+                                    minWidth: 0,
                                     maxWidth: double.infinity,
                                     alignment: _horizontal
                                         ? Alignment.center

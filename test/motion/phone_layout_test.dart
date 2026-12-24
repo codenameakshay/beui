@@ -200,6 +200,78 @@ void main() {
     final value = tester.getRect(find.byKey(const ValueKey('value')));
     expect(value.left - label.left, lessThan(80));
   });
+
+  testWidgets('the heat calendar shrinks its cells to fit', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiHeatCalendar(weeks: 16, endDate: DateTime.utc(2026, 12, 24)),
+        width: 280,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(BeuiHeatCalendarGrid)).width, 280);
+  });
+
+  testWidgets('a curved-up arc picker centers its brackets on the label', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiArcPicker(
+          side: BeuiArcPickerSide.top,
+          defaultValue: 'b',
+          options: const [
+            BeuiArcPickerOption(value: 'a', label: 'Noon'),
+            BeuiArcPickerOption(value: 'b', label: 'Dusk'),
+            BeuiArcPickerOption(value: 'c', label: 'Night'),
+          ],
+        ),
+        width: 300,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final label = tester.getCenter(find.text('Dusk')).dx;
+    final open = tester.getCenter(find.text('[')).dx;
+    final close = tester.getCenter(find.text(']')).dx;
+    expect((open + close) / 2, closeTo(label, 1));
+  });
+
+  testWidgets('a hidden-path menu opened by touch stays on the screen', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiBreadcrumb(
+          child: BeuiBreadcrumbList(
+            maxItems: 3,
+            children: [
+              for (final name in ['A long workspace name', 'One', 'Two', 'Now'])
+                BeuiBreadcrumbItem(
+                  child: BeuiBreadcrumbLink(
+                    onPressed: () {},
+                    child: Text(name),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        alignment: Alignment.topLeft,
+      ),
+    );
+    await tester.tap(find.byIcon(LucideIcons.ellipsis));
+    await tester.pumpAndSettle();
+    final panel = tester.getRect(
+      find
+          .ancestor(of: find.text('One'), matching: find.byType(FocusScope))
+          .first,
+    );
+    expect(panel.right, lessThanOrEqualTo(400));
+  });
 }
 
 /// The arguments of the call whose bracket opens at [open], without those of

@@ -695,13 +695,18 @@ class _BeuiBreadcrumbEllipsisState extends State<BeuiBreadcrumbEllipsis> {
     if (returnFocus) _triggerFocus.requestFocus();
   }
 
-  void _measurePanel() {
+  void _measurePanel([int attempt = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_open) return;
       final trigger =
           _triggerKey.currentContext?.findRenderObject() as RenderBox?;
       final panel = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-      if (trigger == null || panel == null || !panel.hasSize) return;
+      if (trigger == null || panel == null || !panel.hasSize) {
+        // The overlay mounts the panel a frame after it opens. Without another
+        // look, a menu opened by touch keeps its default place, off the screen.
+        if (attempt < 3) _measurePanel(attempt + 1);
+        return;
+      }
       final rect = trigger.localToGlobal(Offset.zero) & trigger.size;
       final viewport = MediaQuery.sizeOf(context);
       // The source's placement: start-aligned to the trigger, end-aligned when
