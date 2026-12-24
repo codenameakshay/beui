@@ -1,2 +1,2 @@
 /// The beUI package version. Kept in sync with `pubspec.yaml`.
-const beuiVersion = '3.1.0';
+const beuiVersion = '4.0.0';

@@ -168,10 +168,15 @@ void main() {
       );
       expect(allow.onPressed, isNull);
 
-      final deny = tester.widget<BeuiButton>(
-        find.ancestor(of: find.text('Deny'), matching: find.byType(BeuiButton)),
+      // Deny is upstream's pill (not a BeuiButton), so its focus detector is
+      // the control to check. Live: enabled, with a handler.
+      final deny = tester.widget<FocusableActionDetector>(
+        find.ancestor(
+          of: find.text('Deny'),
+          matching: find.byType(FocusableActionDetector),
+        ),
       );
-      expect(deny.onPressed, isNotNull);
+      expect(deny.enabled, isTrue);
     });
 
     testWidgets('a pending card with no handlers at all asserts in debug', (
@@ -444,8 +449,12 @@ void main() {
       await tester.pumpWidget(_host(onApprove: () {}, onDeny: () => denied++));
       await tester.pumpAndSettle();
 
+      // The painted pill is the focus detector's box; Deny is not a BeuiButton.
       final visual = tester.getRect(
-        find.ancestor(of: find.text('Deny'), matching: find.byType(BeuiButton)),
+        find.ancestor(
+          of: find.text('Deny'),
+          matching: find.byType(FocusableActionDetector),
+        ),
       );
       expect(
         visual.height,
@@ -841,6 +850,40 @@ void main() {
 
       expect(find.text('Autoriser une fois'), findsOneWidget);
       expect(find.text('Refuser'), findsOneWidget);
+    });
+
+    testWidgets('a long themed first status keeps the badge in place', (
+      tester,
+    ) async {
+      Future<bool> under(BeuiToolApprovalStatus status, String label) async {
+        await tester.pumpWidget(
+          beuiTestApp(
+            BeuiToolApproval(
+              tool: 'terminal.run',
+              status: status,
+              onApprove: () {},
+              onDeny: () {},
+            ),
+            width: 440,
+            extensions: [
+              BeuiAgentTheme(
+                strings: const BeuiAgentStrings(
+                  statusApprovalRequired: 'Genehmigung erforderlich',
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        return tester.getRect(find.text(label)).top >
+            tester.getRect(find.text('terminal.run')).bottom;
+      }
+
+      expect(
+        await under(BeuiToolApprovalStatus.pending, 'Genehmigung erforderlich'),
+        isTrue,
+      );
+      expect(await under(BeuiToolApprovalStatus.approved, 'Approved'), isTrue);
     });
 
     testWidgets('a per-instance label beats the theme string', (tester) async {

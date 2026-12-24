@@ -2,20 +2,55 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
+import '_icon_swap.dart';
 import '_status_icon.dart';
 import '_syntax.dart';
 import '_viewport_follow.dart';
+import 'tooltip.dart';
+
+/// English strings for [BeuiFileDiff]. Override per instance with `labels`.
+///
+/// Namespace `fileDiff`, the same keys as the source's `fileDiffMessages`.
+const Map<String, String> beuiFileDiffMessages = {
+  'applying': 'Applying changes',
+  'applied': 'Changes applied',
+  'changes': 'File changes',
+  'copy': 'Copy diff',
+  'copied': 'Copied',
+};
+
+/// A translated string. Order: per-instance `labels`, the app's provider, the
+/// themed [BeuiAgentStrings], then the English default.
+String _diffText(BeuiTranslator t, String key, String themed) =>
+    t.labels?[key] ?? t.provided?[key] ?? themed;
+
+/// The five-block change bar (source `DIFFSTAT_BLOCKS`).
+const _diffStatBlocks = 5;
+
+/// A streamed line settles quickly: lines can arrive many times a second
+/// (source `LINE_IN`).
+const _lineIn = CurvedMotion(Duration(milliseconds: 180), beuiEaseOut);
+
+/// Whether this is a touch platform, where the copy control is always shown:
+/// there is no hover to reveal it (source `[@media(hover:none)]`).
+bool get _touchFirst =>
+    defaultTargetPlatform == TargetPlatform.iOS ||
+    defaultTargetPlatform == TargetPlatform.android;
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -132,7 +167,9 @@ const _rose400 = Color(0xFFFF637E);
 const _emerald500 = Color(0xFF00BC7D);
 const _rose500 = Color(0xFFFF2056);
 
-const double _rowTintAlpha = 0.07;
+// The source's `bg-emerald-500/10` and `bg-rose-500/10`, with a 2px edge: a
+// tint alone melts into the panel.
+const double _rowTintAlpha = 0.10;
 
 // Unicode minus (source `−`), not ASCII hyphen.
 const _minus = '−';
@@ -191,6 +228,7 @@ class BeuiFileDiff extends StatefulWidget {
     this.onCopy,
     this.onExpandContext,
     this.emptyPlaceholder,
+    this.labels,
     super.key,
   }) : assert(
          file != null || fileWidget != null,
@@ -279,6 +317,11 @@ class BeuiFileDiff extends StatefulWidget {
   /// streaming. Defaults to a muted "No changes in this file".
   final Widget? emptyPlaceholder;
 
+  /// Per-instance overrides of the built-in strings, by key: `applying`,
+  /// `applied`, `changes`, `copy` and `copied`. They win over the app's
+  /// `BeuiLocaleProvider` and the themed `BeuiAgentStrings`.
+  final Map<String, String>? labels;
+
   @override
   State<BeuiFileDiff> createState() => _BeuiFileDiffState();
 }
@@ -291,9 +334,20 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
   bool _copied = false;
   Timer? _copyTimer;
 
+  /// Pointer over the diff body, which reveals the copy control.
+  bool _bodyHovered = false;
+
+  /// Lines already present when the diff mounted. They are simply shown; only
+  /// lines that arrive later ease in.
+  late final Set<String> _initialIds;
+
   /// Anchors for change-to-change navigation, keyed by line id.
   final Map<String, GlobalKey> _changeKeys = <String, GlobalKey>{};
   int _changeCursor = -1;
+
+  // Whether this diff was seen streaming. One that arrives finished is history,
+  // and is not announced.
+  bool _streamed = false;
 
   bool get _isControlled => widget.open != null;
   bool get _currentOpen => widget.open ?? _internalOpen;
@@ -313,6 +367,8 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
   @override
   void initState() {
     super.initState();
+    _initialIds = {for (final line in widget.lines) line.id};
+    _streamed = _streaming;
     _follow = BeuiLiveEdgeFollower(
       onPinnedChanged: () {
         if (mounted) setState(() {});
@@ -328,6 +384,7 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
   @override
   void didUpdateWidget(covariant BeuiFileDiff oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _streamed = _streamed || _streaming;
 
     // Auto open/collapse on status transitions (source useEffect).
     // Use oldWidget.status (Flutter's update edge) rather than a mirrored ref —
@@ -353,12 +410,11 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
       }
     }
 
-    if (_streaming &&
-        _currentOpen &&
-        (widget.lines.length != oldWidget.lines.length ||
-            widget.status != oldWidget.status)) {
-      _scheduleFollow();
-    }
+    // On every update, as the source does: the last line may have grown, or the
+    // caller may have added to the same list. At the end already, it does
+    // nothing.
+    _scheduleFollow();
+    if (_changeCursor >= _changes.length) _changeCursor = -1;
   }
 
   @override
@@ -377,7 +433,10 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
   void _openFromWidgetUpdate(bool next) {
     if (next == _currentOpen) return;
     if (!_isControlled) _internalOpen = next;
-    widget.onOpenChange?.call(next);
+    // After the frame: the parent may be building now.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onOpenChange?.call(next);
+    });
   }
 
   /// User-driven open/collapse (tap, keyboard). Always outside a build, so it
@@ -416,12 +475,18 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
         .join('\n');
   }
 
+  /// Shows "Copied" only once the copy has worked: a throwing [BeuiFileDiff.onCopy]
+  /// or a refused clipboard write leaves the control as it was.
   Future<void> _handleCopy() async {
-    final custom = widget.onCopy;
-    if (custom != null) {
-      await custom();
-    } else {
-      await Clipboard.setData(ClipboardData(text: _resolvedCopyText));
+    try {
+      final custom = widget.onCopy;
+      if (custom != null) {
+        await custom();
+      } else {
+        await Clipboard.setData(ClipboardData(text: _resolvedCopyText));
+      }
+    } catch (_) {
+      return;
     }
     if (!mounted) return;
     setState(() => _copied = true);
@@ -490,6 +555,23 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
     return _MiddleTruncatedText(text: path, style: style);
   }
 
+  /// The copy control, floating in the body's top-right corner (source
+  /// `absolute top-1.5 right-1.5`). It shows on hover or keyboard focus, always
+  /// on touch, and stays while "Copied" is up.
+  Widget _copyControl(BeuiColors colors, BeuiTranslator t) {
+    final agent = BeuiAgentTheme.of(context);
+    return _DiffCopyControl(
+      copied: _copied,
+      copyLabel: _diffText(t, 'copy', agent.strings.copyDiff),
+      copiedLabel: _diffText(t, 'copied', agent.strings.copied),
+      copyIcon: agent.icons.copy,
+      copiedIcon: agent.icons.copied,
+      colors: colors,
+      revealed: _bodyHovered || _touchFirst,
+      onPressed: () => unawaited(_handleCopy()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -499,6 +581,12 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
     final palette = BeuiSyntaxPalette.of(theme.brightness);
     final addColor = isLight ? _emerald600 : _emerald400;
     final delColor = isLight ? _rose600 : _rose400;
+    final t = BeuiTranslator.of(
+      context,
+      'fileDiff',
+      beuiFileDiffMessages,
+      widget.labels,
+    );
 
     _follow.syncMetrics();
 
@@ -513,7 +601,10 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
 
     // Navigation earns its place only when the changes cannot all be on screen
     // at once — below that the reader can just look.
-    final contentHeight = widget.lines.length * _DiffLines.lineHeight;
+    final lineHeight = MediaQuery.textScalerOf(
+      context,
+    ).scale(_DiffLines.lineHeight);
+    final contentHeight = widget.lines.length * lineHeight;
     final showChangeNav =
         changes.length > 1 && contentHeight > widget.maxHeight;
 
@@ -521,16 +612,27 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
 
     return Semantics(
       container: true,
-      liveRegion: _streaming,
-      label: 'File changes',
+      label: _diffText(t, 'changes', 'File changes'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Speaks the status only. A live header would read its counts again
+          // for every line that streams in.
+          BeuiAnnouncer(
+            !_streamed
+                ? ''
+                : _streaming
+                ? _diffText(t, 'applying', 'Applying changes')
+                : _diffText(t, 'applied', 'Changes applied'),
+          ),
           _Header(
             open: _currentOpen,
             streaming: _streaming,
             file: _resolveFile(colors),
+            formatCount: (value) => t.formatNumber?.call(value) ?? '$value',
+            applyingLabel: _diffText(t, 'applying', 'Applying changes'),
+            appliedLabel: _diffText(t, 'applied', 'Changes applied'),
             additions: _additions,
             deletions: _deletions,
             addColor: addColor,
@@ -549,120 +651,351 @@ class _BeuiFileDiffState extends State<BeuiFileDiff>
             open: _currentOpen,
             reduce: reduce,
             child: Padding(
-              padding: const EdgeInsets.only(left: 24, top: 6), // pl-6 pt-1.5
-              child: DecoratedBox(
+              padding: const EdgeInsetsDirectional.only(
+                start: 24,
+                top: 6,
+              ), // pl-6 pt-1.5
+              // `overflow-hidden rounded-xl`: the tinted rows clip to the
+              // corner, not paint square over it.
+              child: Container(
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: surface,
                   borderRadius: BorderRadius.circular(12), // rounded-xl
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_isEmpty)
-                      _EmptyDiff(
-                        colors: colors,
-                        placeholder: widget.emptyPlaceholder,
-                      )
-                    else
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: widget.maxHeight,
-                        ),
-                        child: Stack(
-                          children: [
-                            ScrollConfiguration(
-                              behavior: ScrollConfiguration.of(
-                                context,
-                              ).copyWith(scrollbars: false),
-                              child: SingleChildScrollView(
-                                controller: _follow.controller,
-                                child: LayoutBuilder(
-                                  builder: (context, viewport) {
-                                    final shouldWrap = switch (widget.wrap) {
-                                      BeuiFileDiffWrap.wrap => true,
-                                      BeuiFileDiffWrap.scroll => false,
-                                      BeuiFileDiffWrap.adaptive =>
-                                        viewport.maxWidth.isFinite &&
-                                            viewport.maxWidth <
-                                                widget.wrapBreakpoint,
-                                    };
-                                    final rows = _DiffLines(
-                                      lines: widget.lines,
-                                      language: widget.language,
-                                      palette: palette,
-                                      colors: colors,
-                                      addColor: addColor,
-                                      delColor: delColor,
-                                      wrap: shouldWrap,
-                                      changeKeys: _changeKeys,
-                                      onExpandContext: widget.onExpandContext,
-                                    );
-                                    if (shouldWrap) return rows;
-                                    // Mirrors the code block: the row track is
-                                    // at least as wide as the viewport, so the
-                                    // change tints fill the whole row instead
-                                    // of stopping at the end of the text.
-                                    return SingleChildScrollView(
-                                      scrollDirection: Axis.horizontal,
-                                      child: ConstrainedBox(
-                                        constraints: BoxConstraints(
-                                          minWidth: viewport.maxWidth,
+                child: MouseRegion(
+                  onEnter: (_) => setState(() => _bodyHovered = true),
+                  onExit: (_) => setState(() => _bodyHovered = false),
+                  child: Stack(
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_isEmpty)
+                            _EmptyDiff(
+                              colors: colors,
+                              placeholder: widget.emptyPlaceholder,
+                            )
+                          else
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: widget.maxHeight,
+                              ),
+                              child: Stack(
+                                children: [
+                                  ScrollConfiguration(
+                                    behavior: ScrollConfiguration.of(
+                                      context,
+                                    ).copyWith(scrollbars: false),
+                                    child: SingleChildScrollView(
+                                      controller: _follow.controller,
+                                      // Code reads left to right in any
+                                      // language.
+                                      child: Directionality(
+                                        textDirection: TextDirection.ltr,
+                                        child: LayoutBuilder(
+                                          builder: (context, viewport) {
+                                            final shouldWrap = switch (widget
+                                                .wrap) {
+                                              BeuiFileDiffWrap.wrap => true,
+                                              BeuiFileDiffWrap.scroll => false,
+                                              BeuiFileDiffWrap.adaptive =>
+                                                viewport.maxWidth.isFinite &&
+                                                    viewport.maxWidth <
+                                                        widget.wrapBreakpoint,
+                                            };
+                                            final rows = _DiffLines(
+                                              lines: widget.lines,
+                                              language: widget.language,
+                                              palette: palette,
+                                              colors: colors,
+                                              addColor: addColor,
+                                              delColor: delColor,
+                                              wrap: shouldWrap,
+                                              changeKeys: _changeKeys,
+                                              initialIds: _initialIds,
+                                              onExpandContext:
+                                                  widget.onExpandContext,
+                                            );
+                                            if (shouldWrap) return rows;
+                                            // Mirrors the code block: the row track is
+                                            // at least as wide as the viewport, so the
+                                            // change tints fill the whole row instead
+                                            // of stopping at the end of the text.
+                                            return SingleChildScrollView(
+                                              scrollDirection: Axis.horizontal,
+                                              child: ConstrainedBox(
+                                                constraints: BoxConstraints(
+                                                  minWidth: viewport.maxWidth,
+                                                ),
+                                                child: IntrinsicWidth(
+                                                  child: rows,
+                                                ),
+                                              ),
+                                            );
+                                          },
                                         ),
-                                        child: IntrinsicWidth(child: rows),
                                       ),
-                                    );
-                                  },
-                                ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: BeuiHiddenContentFooter(
+                                      extentBelow: _follow.extentBelow,
+                                      rowExtent: lineHeight,
+                                      surface: surface,
+                                    ),
+                                  ),
+                                  Positioned(
+                                    right: 10,
+                                    bottom: 8,
+                                    child: BeuiJumpToLatest(
+                                      visible: _streaming && _follow.pinned,
+                                      onTap: () =>
+                                          _follow.follow(context, force: true),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              child: BeuiHiddenContentFooter(
-                                extentBelow: _follow.extentBelow,
-                                rowExtent: _DiffLines.lineHeight,
-                                surface: surface,
-                              ),
-                            ),
-                            Positioned(
-                              right: 10,
-                              bottom: 8,
-                              child: BeuiJumpToLatest(
-                                visible: _streaming && _follow.pinned,
-                                onTap: () =>
-                                    _follow.follow(context, force: true),
-                              ),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
-                    if (_canCopy)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: _HeaderAction(
-                            icon: _copied
-                                ? BeuiAgentTheme.of(context).icons.copied
-                                : BeuiAgentTheme.of(context).icons.copy,
-                            label: _copied
-                                ? BeuiAgentTheme.of(context).strings.copied
-                                : BeuiAgentTheme.of(context).strings.copyDiff,
-                            liveRegion: _copied,
-                            colors: colors,
-                            onTap: () => unawaited(_handleCopy()),
-                          ),
+                      if (_canCopy)
+                        Positioned(
+                          top: 6, // top-1.5
+                          right: 6, // right-1.5
+                          child: _copyControl(colors, t),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The diff's copy button: a labelled round button that presses to 0.95, swaps
+/// its icon, and announces "Copied" through a live region once the copy has
+/// worked. It is revealed by [revealed] (the pointer is over the body, or touch)
+/// or by its own hover or keyboard focus, and it stays up while "Copied" is.
+class _DiffCopyControl extends StatefulWidget {
+  const _DiffCopyControl({
+    required this.copied,
+    required this.copyLabel,
+    required this.copiedLabel,
+    required this.copyIcon,
+    required this.copiedIcon,
+    required this.colors,
+    required this.revealed,
+    required this.onPressed,
+  });
+
+  final bool copied;
+  final String copyLabel;
+  final String copiedLabel;
+  final IconData copyIcon;
+  final IconData copiedIcon;
+  final BeuiColors colors;
+  final bool revealed;
+  final VoidCallback onPressed;
+
+  @override
+  State<_DiffCopyControl> createState() => _DiffCopyControlState();
+}
+
+class _DiffCopyControlState extends State<_DiffCopyControl> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final colors = widget.colors;
+    final label = widget.copied ? widget.copiedLabel : widget.copyLabel;
+    final visible = widget.copied || widget.revealed || _hovered || _focused;
+    return MergeSemantics(
+      child: BeuiTooltip(
+        content: Text(label),
+        child: BeuiMinHitTarget(
+          child: Semantics(
+            container: true,
+            button: true,
+            // Live only while the confirmation is up: the swap to "Copied" is
+            // spoken once.
+            liveRegion: widget.copied,
+            label: label,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() {
+                _hovered = false;
+                _pressed = false;
+              }),
+              child: BeuiFocusableDetector(
+                mouseCursor: SystemMouseCursors.click,
+                onShowFocusHighlight: (v) {
+                  if (mounted) setState(() => _focused = v);
+                },
+                actions: <Type, Action<Intent>>{
+                  ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (_) {
+                      widget.onPressed();
+                      return null;
+                    },
+                  ),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => setState(() => _pressed = true),
+                  onTapUp: (_) => setState(() => _pressed = false),
+                  onTapCancel: () => setState(() => _pressed = false),
+                  onTap: widget.onPressed,
+                  child: SingleMotionBuilder(
+                    value: (_pressed && !reduce) ? 0.95 : 1.0,
+                    motion: motionFor(
+                      context,
+                      beuiSpringPress,
+                      isMovement: true,
+                    ),
+                    builder: (context, scale, child) =>
+                        Transform.scale(scale: scale, child: child),
+                    child: BeuiFocusRing(
+                      focused: _focused,
+                      borderRadius: BorderRadius.circular(999),
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 150),
+                        opacity: visible ? 1 : 0,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: colors.background,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: colors.border),
+                          ),
+                          child: SizedBox.square(
+                            dimension: 28,
+                            child: Center(
+                              child: BeuiIconSwap(
+                                id: widget.copied,
+                                child: Icon(
+                                  widget.copied
+                                      ? widget.copiedIcon
+                                      : widget.copyIcon,
+                                  size: 14,
+                                  color: _hovered
+                                      ? colors.foreground
+                                      : colors.mutedForeground,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Five blocks split between additions and deletions, so the size and shape of
+/// the change reads at a glance (source `DiffStat`). The counts beside it carry
+/// the numbers, so this is decoration to assistive technology.
+class _DiffStat extends StatelessWidget {
+  const _DiffStat({required this.additions, required this.deletions});
+
+  final int additions;
+  final int deletions;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = additions + deletions;
+    if (total == 0) return const SizedBox.shrink();
+    final added = (additions / total * _diffStatBlocks).round();
+    return ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < _diffStatBlocks; i++) ...[
+            if (i > 0) const SizedBox(width: 2), // gap-0.5
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 6, // size-1.5
+              height: 6,
+              decoration: BoxDecoration(
+                color: i < added ? _emerald500 : _rose500,
+                borderRadius: BorderRadius.circular(2), // rounded-[2px]
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Eases one streamed line in: opacity only, because a line that moves fights
+/// the auto-scroll that follows the stream. Lines present at mount are not
+/// wrapped in this, so they are simply shown.
+class _LineFadeIn extends StatefulWidget {
+  const _LineFadeIn({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<_LineFadeIn> createState() => _LineFadeInState();
+}
+
+class _LineFadeInState extends State<_LineFadeIn>
+    with SingleTickerProviderStateMixin {
+  late final SingleMotionController _enter;
+
+  /// Once in, the line drops its Opacity, which would hold a layer for as long
+  /// as the diff is on screen.
+  bool _landed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _enter = SingleMotionController(
+      vsync: this,
+      motion: _lineIn,
+      initialValue: 0,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _enter.animateTo(1).then((_) {
+        if (mounted) setState(() => _landed = true);
+      }, onError: (_) {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _enter.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_landed) return widget.child;
+    return AnimatedBuilder(
+      animation: _enter,
+      builder: (context, child) =>
+          Opacity(opacity: _enter.value.clamp(0.0, 1.0), child: child),
+      child: widget.child,
     );
   }
 }
@@ -679,7 +1012,7 @@ class _EmptyDiff extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       child: Align(
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         child: DefaultTextStyle.merge(
           style: TextStyle(
             fontSize: 12,
@@ -730,11 +1063,15 @@ class _MiddleTruncatedText extends StatelessWidget {
     return (text.length * 2 / 3).floor();
   }
 
-  double _widthOf(String value, TextDirection direction) {
+  double _widthOf(String value, BuildContext context) {
     final painter = TextPainter(
-      text: TextSpan(text: value, style: style),
+      text: TextSpan(
+        text: value,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
       maxLines: 1,
-      textDirection: direction,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     final width = painter.width;
     painter.dispose();
@@ -743,7 +1080,6 @@ class _MiddleTruncatedText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final direction = Directionality.of(context);
     return Semantics(
       label: text,
       child: ExcludeSemantics(
@@ -752,7 +1088,7 @@ class _MiddleTruncatedText extends StatelessWidget {
             final maxWidth = constraints.maxWidth;
             if (!maxWidth.isFinite ||
                 text.isEmpty ||
-                _widthOf(text, direction) <= maxWidth) {
+                _widthOf(text, context) <= maxWidth) {
               return Text(
                 text,
                 style: style,
@@ -772,7 +1108,7 @@ class _MiddleTruncatedText extends StatelessWidget {
             while (low <= high) {
               final mid = (low + high) ~/ 2;
               final candidate = '${text.substring(0, mid)}$ellipsis$tail';
-              if (_widthOf(candidate, direction) <= maxWidth) {
+              if (_widthOf(candidate, context) <= maxWidth) {
                 best = mid;
                 low = mid + 1;
               } else {
@@ -780,6 +1116,10 @@ class _MiddleTruncatedText extends StatelessWidget {
               }
             }
 
+            // Never cut an emoji in half.
+            if (best > 0 && (text.codeUnitAt(best - 1) & 0xFC00) == 0xD800) {
+              best--;
+            }
             final head = text.substring(0, best);
             return Text(
               '$head$ellipsis$tail',
@@ -806,6 +1146,9 @@ class _Header extends StatefulWidget {
     required this.open,
     required this.streaming,
     required this.file,
+    required this.formatCount,
+    required this.applyingLabel,
+    required this.appliedLabel,
     required this.additions,
     required this.deletions,
     required this.addColor,
@@ -824,6 +1167,9 @@ class _Header extends StatefulWidget {
   final bool open;
   final bool streaming;
   final Widget file;
+  final String Function(int value) formatCount;
+  final String applyingLabel;
+  final String appliedLabel;
   final int additions;
   final int deletions;
   final Color addColor;
@@ -853,13 +1199,15 @@ class _HeaderState extends State<_Header> {
         ? colors.mutedForeground
         : colors.mutedForeground.withValues(alpha: 0.45);
 
+    String count(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
     final toggle = Semantics(
       button: true,
       expanded: widget.open,
       label:
-          '${widget.additions} additions, ${widget.deletions} deletions. '
+          '${count(widget.additions, 'addition')}, '
+          '${count(widget.deletions, 'deletion')}. '
           '${widget.open ? 'Collapse' : 'Expand'} file diff',
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         onShowFocusHighlight: (v) {
           if (mounted) setState(() => _focused = v);
         },
@@ -883,7 +1231,8 @@ class _HeaderState extends State<_Header> {
           // doing a focus indicator's job.
           child: BeuiFocusRing(
             focused: _focused,
-            borderRadius: BorderRadius.circular(6),
+            // A pill: the source header is `rounded-full`, and so is its ring.
+            borderRadius: BorderRadius.circular(999),
             child: Container(
               constraints: const BoxConstraints(minHeight: 36), // min-h-9
               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -902,7 +1251,8 @@ class _HeaderState extends State<_Header> {
                     const SizedBox(width: 8),
                     if (widget.additions > 0)
                       Text(
-                        '+${widget.additions}',
+                        semanticsLabel: '',
+                        '+${widget.formatCount(widget.additions)}',
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 12,
@@ -916,7 +1266,8 @@ class _HeaderState extends State<_Header> {
                       const SizedBox(width: 8),
                     if (widget.deletions > 0)
                       Text(
-                        '$_minus${widget.deletions}',
+                        semanticsLabel: '',
+                        '$_minus${widget.formatCount(widget.deletions)}',
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 12,
@@ -926,23 +1277,33 @@ class _HeaderState extends State<_Header> {
                           color: widget.delColor,
                         ),
                       ),
+                    const SizedBox(width: 8),
+                    _DiffStat(
+                      additions: widget.additions,
+                      deletions: widget.deletions,
+                    ),
                   ],
                   const SizedBox(width: 8),
                   SizedBox(
                     width: 16,
                     height: 16,
                     child: Center(
-                      child: BeuiStreamingStatusIcon(
-                        icon: widget.streaming
-                            ? LucideIcons.loader_circle
-                            : LucideIcons.check,
-                        streaming: widget.streaming,
-                        reduce: widget.reduce,
-                        color: colors.mutedForeground.withValues(alpha: 0.6),
-                        spin: widget.spin,
-                        semanticLabel: widget.streaming
-                            ? 'Applying changes'
-                            : 'Changes applied',
+                      // The status glyph swaps, a blur and scale, as one icon
+                      // morphing from applying to applied.
+                      child: BeuiIconSwap(
+                        id: widget.streaming,
+                        child: BeuiStreamingStatusIcon(
+                          icon: widget.streaming
+                              ? LucideIcons.loader_circle
+                              : LucideIcons.check,
+                          streaming: widget.streaming,
+                          reduce: widget.reduce,
+                          color: colors.mutedForeground.withValues(alpha: 0.6),
+                          spin: widget.spin,
+                          semanticLabel: widget.streaming
+                              ? widget.applyingLabel
+                              : widget.appliedLabel,
+                        ),
                       ),
                     ),
                   ),
@@ -997,14 +1358,12 @@ class _HeaderAction extends StatefulWidget {
     required this.label,
     required this.colors,
     required this.onTap,
-    this.liveRegion = false,
   });
 
   final IconData icon;
   final String label;
   final BeuiColors colors;
   final VoidCallback onTap;
-  final bool liveRegion;
 
   @override
   State<_HeaderAction> createState() => _HeaderActionState();
@@ -1027,7 +1386,6 @@ class _HeaderActionState extends State<_HeaderAction> {
       child: Semantics(
         container: true,
         button: true,
-        liveRegion: widget.liveRegion,
         label: widget.label,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
@@ -1036,7 +1394,7 @@ class _HeaderActionState extends State<_HeaderAction> {
             _hovered = false;
             _pressed = false;
           }),
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) {
               if (mounted) setState(() => _focused = v);
@@ -1107,7 +1465,11 @@ class _DiffLines extends StatelessWidget {
     required this.wrap,
     required this.changeKeys,
     required this.onExpandContext,
+    required this.initialIds,
   });
+
+  /// Ids of the lines present at mount. Only the others ease in.
+  final Set<String> initialIds;
 
   final List<BeuiFileDiffLine> lines;
   final BeuiCodeLanguage language;
@@ -1193,9 +1555,13 @@ class _DiffLines extends StatelessWidget {
         delColor: delColor,
         wrap: wrap,
       );
+      // A line that arrives after mount eases in. The first lines are shown.
+      final shown = initialIds.contains(line.id)
+          ? row
+          : _LineFadeIn(key: ValueKey<String>(line.id), child: row);
       final anchor = changeKeys[line.id];
       children.add(
-        anchor == null ? row : KeyedSubtree(key: anchor, child: row),
+        anchor == null ? shown : KeyedSubtree(key: anchor, child: shown),
       );
     }
 
@@ -1254,12 +1620,14 @@ class _HunkSeparatorState extends State<_HunkSeparator> {
           bottom: BorderSide(color: colors.foreground.withValues(alpha: 0.06)),
         ),
       ),
-      child: SizedBox(
-        height: _DiffLines.lineHeight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: _DiffLines.lineHeight),
         child: Row(
           children: [
             SizedBox(
-              width: _DiffLines._gutterW * 2 + _DiffLines._markerW,
+              width: MediaQuery.textScalerOf(
+                context,
+              ).scale(_DiffLines._gutterW * 2 + _DiffLines._markerW),
               child: Text(
                 '⋯',
                 textAlign: TextAlign.center,
@@ -1308,7 +1676,7 @@ class _HunkSeparatorState extends State<_HunkSeparator> {
           cursor: SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) {
               if (mounted) setState(() => _focused = v);
@@ -1375,9 +1743,7 @@ class _DiffLineRow extends StatelessWidget {
     };
 
     final spans = tokens.isEmpty
-        ? <InlineSpan>[
-            TextSpan(text: line.content.isEmpty ? ' ' : line.content),
-          ]
+        ? <InlineSpan>[const TextSpan(text: ' ')]
         : [
             for (final t in tokens)
               TextSpan(
@@ -1399,34 +1765,40 @@ class _DiffLineRow extends StatelessWidget {
       child: code,
     );
 
+    final scale = MediaQuery.textScalerOf(context).scale;
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: wrap ? MainAxisSize.max : MainAxisSize.min,
       children: [
         SizedBox(
-          width: _DiffLines._gutterW,
+          width: scale(_DiffLines._gutterW),
           child: Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Text(
               line.oldLine?.toString() ?? '',
+              // A long number may use the gap. It must not take a line.
+              softWrap: false,
+              overflow: TextOverflow.visible,
               textAlign: TextAlign.right,
               style: gutterStyle,
             ),
           ),
         ),
         SizedBox(
-          width: _DiffLines._gutterW,
+          width: scale(_DiffLines._gutterW),
           child: Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Text(
               line.newLine?.toString() ?? '',
+              softWrap: false,
+              overflow: TextOverflow.visible,
               textAlign: TextAlign.right,
               style: gutterStyle,
             ),
           ),
         ),
         SizedBox(
-          width: _DiffLines._markerW,
+          width: scale(_DiffLines._markerW),
           child: Text(
             marker,
             textAlign: TextAlign.center,
@@ -1438,6 +1810,29 @@ class _DiffLineRow extends StatelessWidget {
     );
 
     if (bg == null) return row;
-    return ColoredBox(color: bg, child: row);
+    // The source's `shadow-[inset_2px_0_0_…]`: a full-strength leading edge
+    // painted over the row. It costs no layout, so the text does not move.
+    final edge = switch (type) {
+      BeuiFileDiffLineType.added => _emerald500,
+      BeuiFileDiffLineType.removed => _rose500,
+      BeuiFileDiffLineType.context => null,
+    };
+    return ColoredBox(
+      color: bg,
+      child: Stack(
+        children: [
+          row,
+          if (edge != null)
+            Positioned.directional(
+              textDirection: Directionality.of(context),
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 2,
+              child: ColoredBox(color: edge),
+            ),
+        ],
+      ),
+    );
   }
 }

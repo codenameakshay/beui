@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 
 /// Test handle on the gliding pill.
 @visibleForTesting
@@ -16,15 +17,18 @@ const beuiSharedPillKey = ValueKey<String>('beui_shared_pill');
 /// Hovering a row springs a soft pill (rounded, a faint primary tint) behind it
 /// with [beuiSpringLayout] (the source's `layoutId` shared layout); moving to
 /// another row glides the same pill. The pill fades in/out with blur as the
-/// pointer enters/leaves the list. Hover-only (built on `MouseRegion`, so it
-/// never appears on touch); reduced motion snaps position and fades opacity
-/// only.
+/// pointer enters/leaves the list. Keyboard focus inside a row brings the pill
+/// there too, and it stays on a focused row when the pointer leaves. It never
+/// appears on touch; reduced motion snaps position and fades opacity only.
 class BeuiSharedLayoutBg extends StatefulWidget {
   /// Creates a hover-pill list around [children] (the rows, top to bottom).
   const BeuiSharedLayoutBg({
     required this.children,
     this.inset = 20,
     this.pillColor,
+    this.pillRadius = 16,
+    this.pillHeight,
+    this.gap = 0,
     super.key,
   });
 
@@ -37,6 +41,15 @@ class BeuiSharedLayoutBg extends StatefulWidget {
   /// Pill colour. Defaults to `BeuiColors.primary` at 6% alpha.
   final Color? pillColor;
 
+  /// Pill corner radius in logical pixels.
+  final double pillRadius;
+
+  /// Pill height from the top of the row. Null covers the whole row.
+  final double? pillHeight;
+
+  /// Space between rows in logical pixels.
+  final double gap;
+
   @override
   State<BeuiSharedLayoutBg> createState() => _BeuiSharedLayoutBgState();
 }
@@ -47,10 +60,13 @@ class _BeuiSharedLayoutBgState extends State<BeuiSharedLayoutBg>
   late List<GlobalKey> _itemKeys;
   late final AnimationController _fade;
   Rect? _rect;
+  bool _hovering = false;
+  int? _focused;
 
   @override
   void initState() {
     super.initState();
+    BeuiInputModality.attach();
     _itemKeys = List.generate(widget.children.length, (_) => GlobalKey());
     // Create the ticker while mounted. A `late` field initializer would
     // first run from dispose when hover never touched the list, and
@@ -77,11 +93,29 @@ class _BeuiSharedLayoutBgState extends State<BeuiSharedLayoutBg>
 
   @override
   void dispose() {
+    BeuiInputModality.detach();
     _fade.dispose();
     super.dispose();
   }
 
+  void _focus(int i, bool has) {
+    if (has) {
+      // Focus a press leaves behind is not the keyboard's.
+      if (!BeuiInputModality.keyboard.value) return;
+      _focused = i;
+      _show(i);
+    } else if (_focused == i) {
+      _focused = null;
+      if (!_hovering) _fade.reverse();
+    }
+  }
+
   void _hover(int i) {
+    _hovering = true;
+    _show(i);
+  }
+
+  void _show(int i) {
     final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
     final itemBox =
         _itemKeys[i].currentContext?.findRenderObject() as RenderBox?;
@@ -92,13 +126,21 @@ class _BeuiSharedLayoutBgState extends State<BeuiSharedLayoutBg>
         topLeft.dx - widget.inset,
         topLeft.dy,
         itemBox.size.width + 2 * widget.inset,
-        itemBox.size.height,
+        widget.pillHeight ?? itemBox.size.height,
       );
     });
     _fade.forward();
   }
 
-  void _leave() => _fade.reverse();
+  void _leave() {
+    _hovering = false;
+    final focused = _focused;
+    if (focused == null) {
+      _fade.reverse();
+    } else {
+      _show(focused);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +160,7 @@ class _BeuiSharedLayoutBgState extends State<BeuiSharedLayoutBg>
                   rect: _rect!,
                   fade: _fade,
                   color: color,
+                  radius: widget.pillRadius,
                   reduce: reduce,
                 ),
               ),
@@ -132,14 +175,24 @@ class _BeuiSharedLayoutBgState extends State<BeuiSharedLayoutBg>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (var i = 0; i < widget.children.length; i++)
+                for (var i = 0; i < widget.children.length; i++) ...[
+                  if (i > 0 && widget.gap > 0) SizedBox(height: widget.gap),
                   MouseRegion(
                     onEnter: (_) => _hover(i),
-                    child: KeyedSubtree(
-                      key: _itemKeys[i],
-                      child: widget.children[i],
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      // No node of its own: it would come between a list and
+                      // its items for a screen reader.
+                      includeSemantics: false,
+                      onFocusChange: (has) => _focus(i, has),
+                      child: KeyedSubtree(
+                        key: _itemKeys[i],
+                        child: widget.children[i],
+                      ),
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -154,12 +207,14 @@ class _Pill extends StatelessWidget {
     required this.rect,
     required this.fade,
     required this.color,
+    required this.radius,
     required this.reduce,
   });
 
   final Rect rect;
   final Animation<double> fade;
   final Color color;
+  final double radius;
   final bool reduce;
 
   Widget _at(Rect r) {
@@ -173,13 +228,13 @@ class _Pill extends StatelessWidget {
           height: r.height,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(16), // rounded-2xl
+            borderRadius: BorderRadius.circular(radius),
           ),
         );
         // Only wrap in a blur layer while actually blurring — an ImageFiltered
         // at sigma 0 still rasterises through a saveLayer (soft, "low quality"
-        // edges). Source blur(6px) → sigma 3.0 (σ = px / 2).
-        final blur = reduce ? 0.0 : (1 - f) * 3.0;
+        // edges). Source blur(6px).
+        final blur = reduce ? 0.0 : (1 - f) * beuiBlurSigma(6);
         if (blur > 0.1) {
           box = ImageFiltered(
             imageFilter: ImageFilter.blur(

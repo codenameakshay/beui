@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../locale/beui_locale.dart';
 import '_engine.dart' show SingleMotionController, SpringMotion;
 
 /// The two faces of the cylinder wall.
@@ -53,6 +54,16 @@ const double _thetaClamp = 95 * math.pi / 180;
 /// After a wheel gesture goes quiet for this long, the roll settles/snaps
 /// (source `window.setTimeout(..., 140)`).
 const Duration _wheelSettleDelay = Duration(milliseconds: 140);
+
+/// English strings for [BeuiCylinderCarousel]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `cylinderCarousel`, the same keys as the source's
+/// `cylinderCarouselMessages`. `roleDescription` is the word the carousel is
+/// announced with (the source's `aria-roledescription`).
+const Map<String, String> beuiCylinderCarouselMessages = {
+  'roleDescription': 'carousel',
+};
 
 /// A 3D cylinder carousel — the Flutter port of beUI's `cylinder-carousel`.
 ///
@@ -105,6 +116,7 @@ class BeuiCylinderCarousel extends StatefulWidget {
     this.index,
     this.onIndexChange,
     this.height,
+    this.labels,
     super.key,
   });
 
@@ -157,6 +169,9 @@ class BeuiCylinderCarousel extends StatefulWidget {
   /// Stage height in px. Defaults to the resolved item size.
   final double? height;
 
+  /// Overrides any built-in string (see [beuiCylinderCarouselMessages]).
+  final BeuiMessages? labels;
+
   @override
   State<BeuiCylinderCarousel> createState() => _BeuiCylinderCarouselState();
 }
@@ -169,6 +184,10 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
   Duration _autoLast = Duration.zero;
 
   int _activeIndex = 0;
+
+  /// The index the owner asked for, until the roll gets there. The ones it
+  /// passes are not the user's choice, so they are not reported.
+  int? _asked;
   bool _dragging = false;
   bool _hovering = false;
   Timer? _wheelSettle;
@@ -202,6 +221,7 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
     );
     _activeIndex = _indexFrom(seed);
     _scroll.addListener(_onScroll);
+    _focusNode.addListener(_onFocus);
     _autoTicker = createTicker(_onAutoTick);
     if (widget.autoRotate) _autoTicker.start();
   }
@@ -216,7 +236,12 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
   void didUpdateWidget(BeuiCylinderCarousel old) {
     super.didUpdateWidget(old);
     // Controlled index change → glide to the nearest wrapped target.
-    if (widget.index != null && widget.index != old.index) {
+    // One the roll already reported is only the owner keeping up: answering it
+    // would take the roll out of the user's hand.
+    if (widget.index != null &&
+        widget.index != old.index &&
+        widget.index != _activeIndex) {
+      _asked = widget.index;
       _glideTo(_nearestTargetFor(widget.index!), _scroll.velocity);
     }
     if (widget.autoRotate != old.autoRotate) {
@@ -236,8 +261,15 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
-    _focusNode.dispose();
+    _focusNode
+      ..removeListener(_onFocus)
+      ..dispose();
     super.dispose();
+  }
+
+  // The semantics say whether it is focused.
+  void _onFocus() {
+    if (mounted) setState(() {});
   }
 
   int _indexFrom(double v) {
@@ -251,7 +283,20 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
     final idx = _indexFrom(_scroll.value);
     if (idx != _activeIndex) {
       _activeIndex = idx;
-      widget.onIndexChange?.call(idx);
+      final asked = _asked;
+      if (asked != null) {
+        if (idx != asked) return;
+        _asked = null;
+      }
+      // Without motion the roll lands while the owner is still building.
+      if (SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _activeIndex == idx) widget.onIndexChange?.call(idx);
+        });
+      } else {
+        widget.onIndexChange?.call(idx);
+      }
     }
   }
 
@@ -294,6 +339,7 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
   }
 
   void _rollBy(int dir) {
+    _asked = null;
     _glideTo(_scroll.value.roundToDouble() + dir, _scroll.velocity);
   }
 
@@ -301,6 +347,7 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
 
   void _onPointerDown(PointerDownEvent e) {
     if (_count == 0) return;
+    _asked = null;
     _stopGlide();
     _wheelSettle?.cancel();
     _dragging = true;
@@ -334,6 +381,7 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
 
   void _onPointerSignal(PointerSignalEvent e) {
     if (e is! PointerScrollEvent || _count == 0) return;
+    _asked = null;
     _stopGlide();
     final d = e.scrollDelta;
     final delta = d.dx.abs() > d.dy.abs() ? d.dx : d.dy;
@@ -380,6 +428,12 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
   Widget build(BuildContext context) {
     final convex = widget.curve == BeuiCylinderCurve.convex;
     final edgeOffset = (widget.visibleItems + 1) / 2;
+    final t = BeuiTranslator.of(
+      context,
+      'cylinderCarousel',
+      beuiCylinderCarouselMessages,
+      widget.labels,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -417,51 +471,67 @@ class _BeuiCylinderCarouselState extends State<BeuiCylinderCarousel>
 
         final stageHeight = widget.height ?? size;
 
-        return Focus(
-          focusNode: _focusNode,
-          onKeyEvent: _onKey,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.grab,
-            onEnter: (_) => _hovering = true,
-            onExit: (_) => _hovering = false,
-            child: Listener(
-              onPointerDown: (e) {
-                _focusNode.requestFocus();
-                _onPointerDown(e);
-              },
-              onPointerMove: _onPointerMove,
-              onPointerUp: _onPointerUp,
-              onPointerCancel: _onPointerUp,
-              onPointerSignal: _onPointerSignal,
-              behavior: HitTestBehavior.opaque,
-              // clip: also clips the transformed balls at the frame edge.
-              child: ClipRect(
-                child: SizedBox(
-                  width: double.infinity,
-                  height: stageHeight,
-                  child: AnimatedBuilder(
-                    animation: _scroll,
-                    builder: (context, _) => Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        for (var i = 0; i < _count; i++)
-                          _CarouselBall(
-                            scroll: _scroll.value,
-                            index: i,
-                            count: _count,
-                            alpha: alpha,
-                            k: k,
-                            projection: projection,
-                            gap: gap,
-                            edgeOffset: edgeOffset,
-                            minScale: widget.minScale,
-                            convex: convex,
-                            arc: arc,
-                            halfWidth: halfWidth,
-                            itemSize: size,
-                            child: widget.children[i],
-                          ),
-                      ],
+        // The source's role="application" region: focusable, and announced by
+        // its role word. Flutter 3.44 has no role description, so the word is
+        // the node's label.
+        return Semantics(
+          container: true,
+          // The slides keep their own names.
+          explicitChildNodes: true,
+          focusable: true,
+          focused: _focusNode.hasFocus,
+          onFocus: _focusNode.requestFocus,
+          label: t('roleDescription'),
+          child: Focus(
+            focusNode: _focusNode,
+            includeSemantics: false,
+            onKeyEvent: _onKey,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              onEnter: (_) => _hovering = true,
+              onExit: (_) => _hovering = false,
+              child: Listener(
+                onPointerDown: (e) {
+                  _focusNode.requestFocus();
+                  _onPointerDown(e);
+                },
+                onPointerMove: _onPointerMove,
+                onPointerUp: _onPointerUp,
+                onPointerCancel: _onPointerUp,
+                onPointerSignal: _onPointerSignal,
+                behavior: HitTestBehavior.opaque,
+                // clip: also clips the transformed balls at the frame edge.
+                child: ClipRect(
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: stageHeight,
+                    child: AnimatedBuilder(
+                      animation: _scroll,
+                      builder: (context, _) => Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          for (var i = 0; i < _count; i++)
+                            _CarouselBall(
+                              scroll: _scroll.value,
+                              index: i,
+                              count: _count,
+                              alpha: alpha,
+                              k: k,
+                              projection: projection,
+                              gap: gap,
+                              edgeOffset: edgeOffset,
+                              minScale: widget.minScale,
+                              convex: convex,
+                              arc: arc,
+                              halfWidth: halfWidth,
+                              itemSize: size,
+                              child: Semantics(
+                                container: true,
+                                child: widget.children[i],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -187,18 +187,36 @@ void main() {
       expect(_wheel(tester).overAndUnderCenterOpacity, 1.0);
     });
 
-    testWidgets('reduced motion flattens the drum', (tester) async {
+    // Upstream 2a02046 replaced the flattened drum under reduced motion with a
+    // plain list of buttons, the chosen one pressed (source `aria-pressed`).
+    testWidgets('reduced motion shows a plain list, not the drum', (
+      tester,
+    ) async {
       await tester.pumpWidget(_app(defaultValue: 'Apple', reduce: true));
       await tester.pumpAndSettle();
-      // Reduced motion drops the 3D rotation: a large diameter ratio makes each
-      // row's angle ~0, so the drum reads as a flat scrolling list.
-      expect(_wheel(tester).diameterRatio, greaterThanOrEqualTo(50));
+      expect(find.byType(ListWheelScrollView), findsNothing);
+      expect(find.bySemanticsLabel('Apple'), findsOneWidget);
+      expect(find.bySemanticsLabel('Cherry'), findsOneWidget);
     });
 
-    testWidgets('still scrollable under reduced motion', (tester) async {
+    testWidgets('reduced-motion list still scrolls', (tester) async {
       await tester.pumpWidget(_app(defaultValue: 'Apple', reduce: true));
       await tester.pumpAndSettle();
-      expect(_wheel(tester).physics, isA<FixedExtentScrollPhysics>());
+      final list = tester.widget<ListView>(find.byType(ListView));
+      expect(list.physics, isA<ClampingScrollPhysics>());
+    });
+
+    testWidgets('reduced motion: a tap on a row picks it', (tester) async {
+      String? picked;
+      await tester.pumpWidget(
+        _app(defaultValue: 'Apple', reduce: true, onChanged: (v) => picked = v),
+      );
+      await tester.pumpAndSettle();
+      // Banana sits fully inside the window; the drum's window is only about
+      // four rows tall, so a row two steps away is clipped at the edge.
+      await tester.tap(find.text('Banana'));
+      await tester.pumpAndSettle();
+      expect(picked, 'Banana');
     });
   });
 

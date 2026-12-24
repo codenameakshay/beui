@@ -10,8 +10,11 @@ import 'package:flutter/services.dart';
 import '../motion/_engine.dart';
 import '../motion/_scroll_geometry.dart';
 import '../motion/tooltip.dart';
+import '../motion/_focus_ring.dart';
+import '../motion/_input_modality.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '../locale/beui_locale.dart';
 import '_shared.dart';
 import 'sankey_chart/model.dart';
 import 'sankey_chart/hover_stub.dart'
@@ -64,7 +67,7 @@ class BeuiSankeyChart extends StatefulWidget {
     required this.nodes,
     required this.links,
     super.key,
-    this.label = 'Sankey chart',
+    this.label,
     this.formatValue,
     this.colors = beuiChartPalette,
     this.nodeWidth = 12,
@@ -73,6 +76,7 @@ class BeuiSankeyChart extends StatefulWidget {
     this.defaultActiveId,
     this.onActiveChange,
     this.controlled = false,
+    this.labels,
     this.child,
   });
 
@@ -82,8 +86,12 @@ class BeuiSankeyChart extends StatefulWidget {
   /// Directed positive flows. Invalid and cycle-closing edges are omitted.
   final List<BeuiSankeyLink> links;
 
-  /// Accessible chart name.
-  final String label;
+  /// Accessible chart name. Defaults to "Sankey chart".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `sankeyChart` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Value formatter, defaulting to en-US grouping with at most two decimals.
   final String Function(double)? formatValue;
@@ -133,7 +141,7 @@ class BeuiSankeyChartModel {
   bool get tooltipOpen => _state.tooltipOpen;
 
   /// Accessible chart name.
-  String get label => _state.widget.label;
+  String get label => _state.label(_state.context);
 
   /// Formats a value with the consumer's formatter.
   String formatValue(double value) => _state.format(value);
@@ -162,7 +170,40 @@ class _SankeyScope extends InheritedWidget {
   bool updateShouldNotify(_SankeyScope old) => true;
 }
 
+/// English defaults for [BeuiSankeyChart] (the source's `sankeyChart`
+/// namespace).
+const beuiSankeyChartMessages = <String, String>{
+  'label': 'Sankey chart',
+  'tableCaption': '{label} data',
+  'flow': 'Flow',
+  'value': 'Value',
+  'shareOfSource': 'Share of source',
+  'flowRow': '{source} to {target}',
+  'nodes': '{label} nodes',
+  'nodeFlows': 'in {in}, out {out}',
+  'tooltipFlows': 'In {in} · Out {out}',
+  'from': 'From',
+  'to': 'To',
+  'more': '{count} more',
+  'linkShare': '{share} of {source}',
+  'noFlows': 'No flows to show',
+  'empty': 'No sankey data',
+};
+
 class _SankeyState extends State<BeuiSankeyChart> {
+  /// The chart's translator: [BeuiSankeyChart.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'sankeyChart',
+    beuiSankeyChartMessages,
+    widget.labels,
+  );
+
+  /// The chart name, falling back to the translated default.
+  String label(BuildContext context) =>
+      widget.label ?? translate(context)('label');
+
   late BeuiSankeyData data;
   late BeuiSankeyLayout layout;
   Size size = const Size(640, 320);
@@ -278,7 +319,7 @@ class _SankeyState extends State<BeuiSankeyChart> {
     state: this,
     child: FocusTraversalGroup(
       child: BeuiChartFrame(
-        label: widget.label,
+        label: label(context),
         child: Stack(
           fit: StackFit.passthrough,
           children: [
@@ -308,6 +349,7 @@ class _SankeyDataTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = state;
+    final t = s.translate(context);
     Widget row(List<String> cells, {bool heading = false}) => Expanded(
       child: Semantics(
         container: true,
@@ -335,13 +377,20 @@ class _SankeyDataTable extends StatelessWidget {
       container: true,
       explicitChildNodes: true,
       role: SemanticsRole.table,
-      label: '${s.widget.label} data',
+      label: t('tableCaption', {'label': s.label(context)}),
       child: Column(
         children: [
-          row(['Flow', 'Value', 'Share of source'], heading: true),
+          row([t('flow'), t('value'), t('shareOfSource')], heading: true),
           for (final l in s.data.links)
             row([
-              '${s.data.nodes.firstWhere((n) => n.id == l.source).label} to ${s.data.nodes.firstWhere((n) => n.id == l.target).label}',
+              t('flowRow', {
+                'source': s.data.nodes
+                    .firstWhere((n) => n.id == l.source)
+                    .label,
+                'target': s.data.nodes
+                    .firstWhere((n) => n.id == l.target)
+                    .label,
+              }),
               s.format(l.value),
               beuiChartPercent(
                 l.value /
@@ -554,7 +603,6 @@ class _PlotState extends State<BeuiSankeyChartPlot> with ScrollGeometryMixin {
               },
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                clipBehavior: Clip.none,
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: Focus(
@@ -634,7 +682,9 @@ class _PlotState extends State<BeuiSankeyChartPlot> with ScrollGeometryMixin {
                           height: widget.height,
                           child: Semantics(
                             container: true,
-                            label: '${s.widget.label} nodes',
+                            label: s.translate(context)('nodes', {
+                              'label': s.label(context),
+                            }),
                             explicitChildNodes: true,
                             child: Stack(
                               clipBehavior: Clip.none,
@@ -711,8 +761,8 @@ class _PlotState extends State<BeuiSankeyChartPlot> with ScrollGeometryMixin {
                                   Center(
                                     child: Text(
                                       s.widget.nodes.isEmpty
-                                          ? 'No sankey data'
-                                          : 'No flows to show',
+                                          ? s.translate(context)('empty')
+                                          : s.translate(context)('noFlows'),
                                       style: TextStyle(
                                         fontSize: 14,
                                         color: colors.mutedForeground,
@@ -752,8 +802,14 @@ class _NodeTarget extends StatefulWidget {
   State<_NodeTarget> createState() => _NodeTargetState();
 }
 
-class _NodeTargetState extends State<_NodeTarget> {
+class _NodeTargetState extends State<_NodeTarget> with BeuiInputModalityAware {
   bool ring = false;
+
+  @override
+  void onModalityChanged() {
+    if (ring) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.state, n = widget.node;
@@ -761,7 +817,10 @@ class _NodeTargetState extends State<_NodeTarget> {
       n.label,
       s.format(n.value),
       if (n.inValue != 0 && n.outValue != 0)
-        'in ${s.format(n.inValue)}, out ${s.format(n.outValue)}',
+        s.translate(context)('nodeFlows', {
+          'in': s.format(n.inValue),
+          'out': s.format(n.outValue),
+        }),
       if (n.description != null) n.description!,
     ].join('. ');
     final focus = s.focusNode(n.id)..skipTraversal = s.tabStop != n.id;
@@ -807,22 +866,11 @@ class _NodeTargetState extends State<_NodeTarget> {
                   s.select(n.id, open: true, keyboard: s.pointer == null);
                 }
               : null,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(2),
-              boxShadow: ring
-                  ? [
-                      BoxShadow(
-                        color: BeuiColors.resolve(context).ring,
-                        spreadRadius: 4,
-                      ),
-                      BoxShadow(
-                        color: BeuiColors.resolve(context).background,
-                        spreadRadius: 2,
-                      ),
-                    ]
-                  : null,
-            ),
+          // An outline: the node's own bar is painted underneath.
+          child: BeuiFocusRing(
+            focused: ring && BeuiInputModality.keyboard.value,
+            offset: 2,
+            borderRadius: BorderRadius.circular(2),
             child: const SizedBox.expand(),
           ),
         ),
@@ -1176,7 +1224,7 @@ class _TooltipBody extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(incoming ? 'From' : 'To', style: muted),
+          Text(s.translate(context)(incoming ? 'from' : 'to'), style: muted),
           for (final f in own.take(4))
             Padding(
               padding: const EdgeInsets.only(top: 2),
@@ -1198,7 +1246,11 @@ class _TooltipBody extends StatelessWidget {
                 ],
               ),
             ),
-          if (own.length > 4) Text('${own.length - 4} more', style: muted),
+          if (own.length > 4)
+            Text(
+              s.translate(context)('more', {'count': own.length - 4}),
+              style: muted,
+            ),
         ],
       );
     }
@@ -1216,7 +1268,10 @@ class _TooltipBody extends StatelessWidget {
         ticker(n.value, s.format),
         if (n.inValue != 0 && n.outValue != 0)
           Text(
-            'In ${s.format(n.inValue)} · Out ${s.format(n.outValue)}',
+            s.translate(context)('tooltipFlows', {
+              'in': s.format(n.inValue),
+              'out': s.format(n.outValue),
+            }),
             style: muted.copyWith(fontFamily: 'Geist Mono'),
           ),
         if (s.layout.links.any((l) => l.target.id == n.id)) flows(true),
@@ -1234,15 +1289,25 @@ class _TooltipBody extends StatelessWidget {
             const SizedBox(width: 8),
             Text('·', style: muted.copyWith(fontFamily: 'Geist Mono')),
             const SizedBox(width: 8),
-            ticker(
-              l.share,
-              (v) => '${(v * 100).toStringAsFixed(1)}%',
-              color: colors.mutedForeground,
-            ),
-            Text(
-              ' of ${l.source.label}',
-              style: muted.copyWith(fontFamily: 'Geist Mono'),
-            ),
+            // The ticker sits wherever the translation puts {share}.
+            ...() {
+              final parts = s
+                  .translate(context)('linkShare', {'source': l.source.label})
+                  .split('{share}');
+              final before = parts.first;
+              final after = parts.length > 1 ? parts.sublist(1).join('') : '';
+              return [
+                if (before.isNotEmpty)
+                  Text(before, style: muted.copyWith(fontFamily: 'Geist Mono')),
+                ticker(
+                  l.share,
+                  (v) => '${(v * 100).toStringAsFixed(1)}%',
+                  color: colors.mutedForeground,
+                ),
+                if (after.isNotEmpty)
+                  Text(after, style: muted.copyWith(fontFamily: 'Geist Mono')),
+              ];
+            }(),
           ],
         ),
       ],

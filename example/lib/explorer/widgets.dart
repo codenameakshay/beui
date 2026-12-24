@@ -262,32 +262,36 @@ class _DemoPressableState extends State<DemoPressable> {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: widget.semanticLabel,
-      selected: widget.selected,
-      toggled: widget.toggled,
-      onTap: widget.onPressed,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
-        onShowHoverHighlight: widget.onHover,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onPressed();
-              return null;
-            },
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        label: widget.semanticLabel,
+        selected: widget.selected,
+        toggled: widget.toggled,
+        // iOS reads a toggle that does not say so as dimmed.
+        enabled: true,
+        onTap: widget.onPressed,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
+          onShowHoverHighlight: widget.onHover,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onPressed();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onPressed,
+            child: widget.builder(context, _focusVisible),
           ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          child: widget.builder(context, _focusVisible),
         ),
       ),
     );
@@ -320,7 +324,7 @@ class ReplayButton extends StatelessWidget {
       ),
       style: TextButton.styleFrom(
         foregroundColor: colors.mutedForeground,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),

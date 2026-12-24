@@ -218,24 +218,19 @@ void main() {
         _host(defaultExpandedIds: const ['platform'], activeId: 'docs'),
       );
       await tester.pumpAndSettle();
-      // Setting activeId (no tap) must still paint the "you are here" accent
-      // bar, not just render the label text.
+      // Setting activeId (no tap) must paint the selected leaf, not just render
+      // the label text. The source fills it `bg-muted`; there is no accent bar.
       final colors = BeuiColors.light();
-      final bars = tester
-          .widgetList<DecoratedBox>(
-            find.descendant(
-              of: find
-                  .ancestor(
-                    of: find.text('Read platform docs'),
-                    matching: find.byType(AnimatedContainer),
-                  )
-                  .first,
-              matching: find.byType(DecoratedBox),
+      final fills = tester
+          .widgetList<AnimatedContainer>(
+            find.ancestor(
+              of: find.text('Read platform docs'),
+              matching: find.byType(AnimatedContainer),
             ),
           )
-          .map((d) => (d.decoration as BoxDecoration).color)
+          .map((c) => (c.decoration! as BoxDecoration).color)
           .toList();
-      expect(bars, contains(colors.primary));
+      expect(fills, contains(colors.muted));
     });
 
     testWidgets('inline rename via F2 commits on submit', (tester) async {
@@ -411,12 +406,13 @@ void main() {
       return (container.decoration! as BoxDecoration).color;
     }
 
-    testWidgets('selection and hover are two different steps', (tester) async {
+    testWidgets('selection and hover share the source fill, bg-muted', (
+      tester,
+    ) async {
       await tester.pumpWidget(_host(activeId: 'notes'));
       await tester.pumpAndSettle();
-
-      final selected = fillBehind(tester, 'Release notes');
-      expect(selected, isNotNull);
+      final colors = BeuiColors.light();
+      expect(fillBehind(tester, 'Release notes'), colors.muted);
 
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await gesture.addPointer(location: Offset.zero);
@@ -424,44 +420,31 @@ void main() {
       await gesture.moveTo(tester.getCenter(find.text('Archive')));
       await tester.pumpAndSettle();
 
-      final hovered = fillBehind(tester, 'Archive');
-      expect(hovered, isNotNull);
-      // They used to be the same `muted`, so selection vanished under the
-      // pointer.
-      expect(hovered, isNot(selected));
-      expect(hovered!.a, closeTo(0.04, 0.005));
+      // Source: hover and the selected leaf both paint `bg-muted`.
+      expect(fillBehind(tester, 'Archive'), colors.muted);
     });
 
-    testWidgets('the selected row carries a leading accent bar too', (
+    testWidgets('the selected row has no accent bar, as in the source', (
       tester,
     ) async {
       await tester.pumpWidget(_host(activeId: 'notes'));
       await tester.pumpAndSettle();
       final colors = BeuiColors.light();
-      final bars = tester
+      final decorations = tester
           .widgetList<DecoratedBox>(
-            find
-                    .ancestor(
-                      of: find.text('Release notes'),
-                      matching: find.byType(Row),
-                    )
-                    .evaluate()
-                    .isEmpty
-                ? find.byType(DecoratedBox)
-                : find.descendant(
-                    of: find
-                        .ancestor(
-                          of: find.text('Release notes'),
-                          matching: find.byType(AnimatedContainer),
-                        )
-                        .first,
-                    matching: find.byType(DecoratedBox),
-                  ),
+            find.descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('Release notes'),
+                    matching: find.byType(AnimatedContainer),
+                  )
+                  .first,
+              matching: find.byType(DecoratedBox),
+            ),
           )
           .map((d) => (d.decoration as BoxDecoration).color)
           .toList();
-      // A fill a hover state can imitate is not, on its own, a "you are here".
-      expect(bars, contains(colors.primary));
+      expect(decorations, isNot(contains(colors.primary)));
     });
   });
 
@@ -493,9 +476,9 @@ void main() {
       expect(opacities, isEmpty);
 
       final style = tester.widget<Text>(find.text('Archived notes')).style!;
-      // 0.7, not 0.55 x 0.45 — "disabled" should read as unavailable, not
-      // invisible (it measured about 1.42:1).
-      expect(style.color!.a, closeTo(0.7, 0.01));
+      // The source's `opacity-45`, applied once to the text colour. The earlier
+      // 0.7 was a Dart-only choice; the source does not have it.
+      expect(style.color!.a, closeTo(0.45, 0.01));
     });
 
     testWidgets('and it is still announced as disabled', (tester) async {
@@ -524,19 +507,27 @@ void main() {
   });
 
   group('BeuiAiSidebar row actions on touch', () {
-    double menuOpacity(WidgetTester tester, String label) {
-      final row = find.ancestor(
-        of: find.text(label),
-        matching: find.byType(AnimatedContainer),
-      );
+    /// The alpha of the row's "…" glyph. The glyph's own colour fades, so the
+    /// row holds no Opacity layer at rest.
+    double menuAlpha(WidgetTester tester, String label) {
+      final row = find
+          .ancestor(
+            of: find.text(label),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first;
+      final more = const BeuiAgentIcons().more;
       return tester
-          .widget<AnimatedOpacity>(
+          .widget<Icon>(
             find.descendant(
-              of: row.first,
-              matching: find.byType(AnimatedOpacity),
+              of: row,
+              matching: find.byWidgetPredicate(
+                (w) => w is Icon && w.icon == more,
+              ),
             ),
           )
-          .opacity;
+          .color!
+          .a;
     }
 
     testWidgets('on a pointer platform it stays hidden until hover', (
@@ -544,7 +535,7 @@ void main() {
     ) async {
       await tester.pumpWidget(_host());
       await tester.pumpAndSettle();
-      expect(menuOpacity(tester, 'Release notes'), 0);
+      expect(menuAlpha(tester, 'Release notes'), 0);
     });
 
     testWidgets('on touch it is visible without a hover that never comes', (
@@ -552,9 +543,9 @@ void main() {
     ) async {
       await tester.pumpWidget(_host(platform: TargetPlatform.iOS));
       await tester.pumpAndSettle();
-      // Previously Opacity(0) yet hit-testable: a permanently invisible button
-      // at the end of every row.
-      expect(menuOpacity(tester, 'Release notes'), closeTo(0.45, 0.001));
+      // The source's `opacity-100` on touch: a finger never hovers, and this
+      // menu is the only path to rename and move.
+      expect(menuAlpha(tester, 'Release notes'), closeTo(1, 0.001));
     });
 
     testWidgets('an invisible control takes no pointers', (tester) async {
@@ -596,38 +587,54 @@ void main() {
       ),
     ];
 
-    Future<void> hoverRow(WidgetTester tester) async {
+    Future<TestGesture> hoverRow(WidgetTester tester) async {
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await gesture.addPointer(location: Offset.zero);
       addTearDown(gesture.removePointer);
-      await gesture.moveTo(tester.getCenter(find.text(longLabel).first));
+      // The row's centre, not the label's: the label is wider than the row, so
+      // its own centre lies outside the clipped row and no pointer reaches it.
+      await gesture.moveTo(
+        tester.getCenter(find.byKey(beuiAiSidebarRowKey('long'))),
+      );
       await tester.pump();
+      return gesture;
     }
 
-    testWidgets('a brushed-past row does not start travelling', (tester) async {
-      await tester.pumpWidget(_host(defaultItems: wide, width: 200));
-      await tester.pumpAndSettle();
-      await hoverRow(tester);
-      await tester.pump(const Duration(milliseconds: 200));
-      // Still the single static ellipsised label: the 400ms intent threshold
-      // has not elapsed.
-      expect(find.text(longLabel), findsOneWidget);
-    });
-
-    testWidgets('a deliberate hover starts one pass, and only one', (
+    testWidgets('a hovered row starts travelling at once, as the source does', (
       tester,
     ) async {
       await tester.pumpWidget(_host(defaultItems: wide, width: 200));
       await tester.pumpAndSettle();
-      await hoverRow(tester);
-
-      await tester.pump(const Duration(milliseconds: 500));
-      // The marquee track duplicates the label so the scroll reads as a loop.
+      final gesture = await hoverRow(tester);
+      // The source has no intent delay: the copy is there on the first frame.
+      await tester.pump(const Duration(milliseconds: 16));
       expect(find.text(longLabel), findsNWidgets(2));
 
-      // One pass, then it settles back to the static label — the source looped
-      // forever, so the label could never be finished.
-      await tester.pump(const Duration(seconds: 4));
+      // Leave the row so its loop stops before the test ends.
+      await gesture.moveTo(const Offset(1, 1));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a hovered row loops, and returns when the pointer leaves', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(defaultItems: wide, width: 200));
+      await tester.pumpAndSettle();
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await gesture.moveTo(
+        tester.getCenter(find.byKey(beuiAiSidebarRowKey('long'))),
+      );
+
+      // The source loops with a 2s rest at the end of each pass. Ten seconds
+      // covers a full pass, the rest, and a second pass: still travelling.
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.text(longLabel), findsNWidgets(2));
+
+      // Leaving the row removes the copy and settles back to the start.
+      await gesture.moveTo(const Offset(1, 1));
       await tester.pumpAndSettle();
       expect(find.text(longLabel), findsOneWidget);
     });

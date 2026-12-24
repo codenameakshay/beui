@@ -160,14 +160,144 @@ String label12(String v) {
 }
 
 /// Builds the selectable time options at [step]-minute intervals across a full
-/// day (source `buildOptions`). Default step 30 → 48 options.
-List<BeuiTimeOption> buildOptions(int step) {
+/// day (source `buildOptions`). Default step 30 → 48 options. [label] words
+/// each option (the locale's clock style); it defaults to [label12].
+List<BeuiTimeOption> buildOptions(
+  int step, {
+  String Function(String value)? label,
+}) {
+  final format = label ?? label12;
   final out = <BeuiTimeOption>[];
   for (var m = 0; m < 24 * 60; m += step) {
     final value = toValue(m);
-    out.add(BeuiTimeOption(value: value, label: label12(value)));
+    out.add(BeuiTimeOption(value: value, label: format(value)));
   }
   return out;
+}
+
+/// The option nearest [mins] among the sorted [slots].
+int _snapToSlot(int mins, List<int> slots) {
+  var best = slots.first;
+  for (final slot in slots) {
+    if ((slot - mins).abs() < (best - mins).abs()) best = slot;
+  }
+  return best;
+}
+
+/// Keeps a range on the same day with start before end (source `clampRange`).
+///
+/// A valid pair is left alone, so an off-grid persisted end is not rewritten.
+/// When the pair is inverted, the endpoint that was just chosen ([startChanged]
+/// says which) stays, and only the opposite side moves onto a neighbouring
+/// option.
+({String start, String end}) clampRange(
+  String start,
+  String end,
+  List<BeuiTimeOption> options, {
+  required bool startChanged,
+}) {
+  final slots = [for (final o in options) toMinutes(o.value)];
+  if (slots.isEmpty) return (start: start, end: end);
+
+  if (toMinutes(end) > toMinutes(start)) return (start: start, end: end);
+
+  int keepOrSnap(String value) {
+    final mins = toMinutes(value);
+    return slots.contains(mins) ? mins : _snapToSlot(mins, slots);
+  }
+
+  if (!startChanged) {
+    final e = keepOrSnap(end);
+    int? earlier;
+    for (final slot in slots.reversed) {
+      if (slot < e) {
+        earlier = slot;
+        break;
+      }
+    }
+    // Midnight cannot end a positive same-day range, so use the first pair.
+    if (earlier == null && slots.length > 1) {
+      return (start: toValue(slots[0]), end: toValue(slots[1]));
+    }
+    return (start: toValue(earlier ?? keepOrSnap(start)), end: toValue(e));
+  }
+
+  final s = keepOrSnap(start);
+  int? later;
+  for (final slot in slots) {
+    if (slot > s) {
+      later = slot;
+      break;
+    }
+  }
+  // The last slot cannot start a positive range, so use the final pair.
+  if (later == null && slots.length > 1) {
+    return (
+      start: toValue(slots[slots.length - 2]),
+      end: toValue(slots[slots.length - 1]),
+    );
+  }
+  return (start: toValue(s), end: toValue(later ?? keepOrSnap(end)));
+}
+
+/// The options a start field may take: those before [end] (source
+/// `startOptions`). [current] stays selectable even when it is off the grid.
+List<BeuiTimeOption> startOptions(
+  List<BeuiTimeOption> options,
+  String end, {
+  String? current,
+  required String Function(String value) label,
+}) {
+  final endMins = toMinutes(end);
+  final filtered = [
+    for (final o in options)
+      if (toMinutes(o.value) < endMins) o,
+  ];
+  // An invalid midnight end has no earlier option; expose midnight so choosing
+  // it can move the end forward through clampRange instead of trapping the row.
+  final recovery = filtered.isEmpty ? options.take(1).toList() : filtered;
+  return _withCurrent(recovery, options, current, label);
+}
+
+/// The options an end field may take: those after [start] (source
+/// `endOptions`). [current] stays selectable even when it is off the grid.
+List<BeuiTimeOption> endOptions(
+  List<BeuiTimeOption> options,
+  String start, {
+  String? current,
+  required String Function(String value) label,
+}) {
+  final startMins = toMinutes(start);
+  final filtered = [
+    for (final o in options)
+      if (toMinutes(o.value) > startMins) o,
+  ];
+  // An invalid last-slot start has no later option; expose the last slot so
+  // choosing it can move the start backward through clampRange.
+  final recovery = filtered.isEmpty
+      ? options.skip(options.length - 1).toList()
+      : filtered;
+  return _withCurrent(recovery, options, current, label);
+}
+
+List<BeuiTimeOption> _withCurrent(
+  List<BeuiTimeOption> filtered,
+  List<BeuiTimeOption> all,
+  String? current,
+  String Function(String value) label,
+) {
+  if (current == null || filtered.any((o) => o.value == current)) {
+    return filtered;
+  }
+  var extra = BeuiTimeOption(value: current, label: label(current));
+  for (final o in all) {
+    if (o.value == current) {
+      extra = o;
+      break;
+    }
+  }
+  return [...filtered, extra]
+    ..sort((a, b) => toMinutes(a.value).compareTo(toMinutes(b.value)));
 }
 
 /// The default week: Mon–Fri available 9:00–17:00, weekend off (source

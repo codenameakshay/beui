@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '_key_button.dart';
 import 'smooth_scroll.dart';
 
 /// A tappable wrapper that glides the page to a target — the Flutter port of
@@ -17,6 +18,7 @@ class BeuiScrollTo extends StatelessWidget {
     this.targetKey,
     this.offset = 0,
     this.duration,
+    this.semanticLabel,
     super.key,
   }) : assert(
          to != null || targetKey != null,
@@ -25,6 +27,9 @@ class BeuiScrollTo extends StatelessWidget {
 
   /// The trigger content (the source renders a `<button>`).
   final Widget child;
+
+  /// Accessible name, for a [child] without text of its own such as an arrow.
+  final String? semanticLabel;
 
   /// Absolute pixel offset to scroll to.
   final double? to;
@@ -50,17 +55,16 @@ class BeuiScrollTo extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _activate(context),
-          child: child,
-        ),
+  Widget build(BuildContext context) => BeuiKeyButton(
+    label: semanticLabel,
+    onPressed: () => _activate(context),
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _activate(context),
+        child: child,
       ),
-    );
-  }
+    ),
+  );
 }

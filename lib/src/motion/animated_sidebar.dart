@@ -1,12 +1,18 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+
+import '../locale/beui_locale.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_focusable_detector.dart';
+import 'shared_layout_bg.dart';
 
 // ---------------------------------------------------------------------------
 // Tokens (source `animated-sidebar.tsx`)
@@ -227,9 +233,13 @@ class BeuiAnimatedSidebarScope extends InheritedWidget {
     required this.setExpanded,
     required this.setOpenMobile,
     this.isExpandedControlled = false,
+    this.labels,
     required super.child,
     super.key,
   });
+
+  /// Overrides for [beuiAnimatedSidebarMessages], from the provider.
+  final Map<String, String>? labels;
 
   /// Desktop expanded (labels visible). Always true when collapsible is none.
   final bool expanded;
@@ -276,6 +286,7 @@ class BeuiAnimatedSidebarScope extends InheritedWidget {
         openMobile != old.openMobile ||
         isMobile != old.isMobile ||
         isExpandedControlled != old.isExpandedControlled ||
+        !identical(labels, old.labels) ||
         toggle != old.toggle ||
         setExpanded != old.setExpanded ||
         setOpenMobile != old.setOpenMobile;
@@ -299,11 +310,17 @@ class BeuiAnimatedSidebarProvider extends StatefulWidget {
     this.onOpenMobileChange,
     this.mobileBreakpoint = kBeuiAnimatedSidebarMobileBreakpoint,
     this.enableKeyboardShortcut = true,
+    this.labels,
     super.key,
   });
 
   /// Descendant composition that consumes the sidebar scope.
   final Widget child;
+
+  /// Overrides for any string in [beuiAnimatedSidebarMessages] (`label`,
+  /// `toggle`, `close`). Applies to every sidebar and trigger under this
+  /// provider.
+  final Map<String, String>? labels;
 
   /// Controlled desktop expansion; null leaves it uncontrolled.
   final bool? expanded;
@@ -395,6 +412,7 @@ class _BeuiAnimatedSidebarProviderState
       toggle: _model.toggle,
       setExpanded: _model.setExpanded,
       setOpenMobile: _model.setOpenMobile,
+      labels: widget.labels,
       child: child,
     );
     return Focus(
@@ -538,21 +556,26 @@ class _SidebarOwnerScope extends InheritedWidget {
 // Trigger (source `AnimatedSidebarTrigger`)
 // ---------------------------------------------------------------------------
 
+/// English strings for the animated sidebar. Override with `labels` on
+/// [BeuiAnimatedSidebarProvider] or [BeuiAnimatedSidebar].
+const Map<String, String> beuiAnimatedSidebarMessages = {
+  'label': 'Sidebar',
+  'toggle': 'Toggle sidebar',
+  'close': 'Close sidebar',
+};
+
 /// Icon button that toggles the nearest sidebar scope (desktop expand or
 /// mobile sheet). It can be used with a provider even without a panel.
 class BeuiAnimatedSidebarTrigger extends StatefulWidget {
   /// Creates a trigger. Defaults to a [LucideIcons.panel_left] glyph.
-  const BeuiAnimatedSidebarTrigger({
-    this.icon,
-    this.tooltip = 'Toggle sidebar',
-    super.key,
-  });
+  const BeuiAnimatedSidebarTrigger({this.icon, this.tooltip, super.key});
 
   /// Glyph override. Defaults to [LucideIcons.panel_left].
   final IconData? icon;
 
-  /// Tooltip / semantics label.
-  final String tooltip;
+  /// Tooltip / semantics label. Null uses the `toggle` string, which the
+  /// provider's `labels` can override.
+  final String? tooltip;
 
   @override
   State<BeuiAnimatedSidebarTrigger> createState() =>
@@ -593,27 +616,33 @@ class _BeuiAnimatedSidebarTriggerState
         ? true
         : (scope.isMobile ? scope.openMobile : scope.expanded);
 
-    return Tooltip(
-      message: widget.tooltip,
-      child: IconButton(
-        focusNode: _focusNode,
-        tooltip: widget.tooltip,
-        onPressed: scope?.toggle,
-        icon: Icon(
-          widget.icon ?? LucideIcons.panel_left,
-          size: 16,
-          color: colors.mutedForeground,
-        ),
-        style: IconButton.styleFrom(
-          minimumSize: const Size(40, 40),
-          maximumSize: const Size(40, 40),
-          padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        isSelected: open,
+    final t = BeuiTranslator.of(
+      context,
+      'animatedSidebar',
+      beuiAnimatedSidebarMessages,
+      scope?.labels,
+    );
+    final tooltip = widget.tooltip ?? t('toggle');
+
+    return IconButton(
+      focusNode: _focusNode,
+      tooltip: tooltip,
+      onPressed: scope?.toggle,
+      icon: Icon(
+        widget.icon ?? LucideIcons.panel_left,
+        size: 16,
+        color: colors.mutedForeground,
       ),
+      // Source `size-10 rounded-full`: a 40 circle.
+      style: IconButton.styleFrom(
+        minimumSize: const Size(40, 40),
+        maximumSize: const Size(40, 40),
+        padding: EdgeInsets.zero,
+        // Material grows a button to 48px on a phone; this is its real size.
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: const CircleBorder(),
+      ),
+      isSelected: open,
     );
   }
 }
@@ -680,7 +709,8 @@ class BeuiAnimatedSidebar extends StatefulWidget {
     this.iconWidth = kBeuiAnimatedSidebarIconWidth,
     this.mobileWidth = kBeuiAnimatedSidebarMobileWidth,
     this.mobileBreakpoint = kBeuiAnimatedSidebarMobileBreakpoint,
-    this.semanticLabel = 'Sidebar',
+    this.semanticLabel,
+    this.labels,
     this.enableKeyboardShortcut = true,
     super.key,
   });
@@ -758,8 +788,13 @@ class BeuiAnimatedSidebar extends StatefulWidget {
   /// Layout width below which mobile sheet mode activates.
   final double mobileBreakpoint;
 
-  /// Accessibility label for the nav region / mobile dialog.
-  final String semanticLabel;
+  /// Overrides for any string in [beuiAnimatedSidebarMessages]. Wins over the
+  /// provider's `labels`.
+  final Map<String, String>? labels;
+
+  /// Accessibility label for the nav region / mobile dialog. Wins over the
+  /// `label` string; null uses it (source `ariaLabel`, default "Sidebar").
+  final String? semanticLabel;
 
   /// Whether ⌘/Ctrl+B toggles the sidebar (source default).
   final bool enableKeyboardShortcut;
@@ -869,6 +904,15 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
     _mobileFocusScope.dispose();
     super.dispose();
   }
+
+  /// The sidebar's strings: its own `labels`, then the provider's, then the
+  /// English defaults.
+  BeuiTranslator _translator(BuildContext context) => BeuiTranslator.of(
+    context,
+    'animatedSidebar',
+    beuiAnimatedSidebarMessages,
+    widget.labels ?? BeuiAnimatedSidebarScope.maybeOf(context)?.labels,
+  );
 
   void _requestMobileFocus() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1073,6 +1117,7 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
       openMobile: _openMobile,
       isMobile: isMobile,
       isExpandedControlled: _model.isExpandedControlled,
+      labels: widget.labels,
       toggle: _toggle,
       setExpanded: _model.setExpanded,
       setOpenMobile: _setOpenMobile,
@@ -1104,8 +1149,12 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
     required bool expanded,
     required bool reduce,
   }) {
+    final t = _translator(context);
+    final resolvedLabel = widget.semanticLabel ?? t('label');
     final panel = _SidebarPanel(
       key: beuiAnimatedSidebarPanelKey,
+      closeLabel: t('close'),
+      onContentSizeChanged: _scheduleActiveMeasure,
       stackKey: _panelStackKey,
       itemKeys: _itemKeys,
       groups: widget.groups,
@@ -1118,7 +1167,7 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
       header: widget.header,
       footer: widget.footer,
       panelContent: widget.panelContent,
-      semanticLabel: widget.semanticLabel,
+      semanticLabel: resolvedLabel,
       onSelect: (id) => _select(id, isMobile: isMobile),
       onCloseMobile: isMobile ? () => _setOpenMobile(false) : null,
     );
@@ -1131,11 +1180,12 @@ class _BeuiAnimatedSidebarState extends State<BeuiAnimatedSidebar> {
           _MobileSheet(
             open: _openMobile,
             focusScopeNode: _mobileFocusScope,
+            closeLabel: t('close'),
             side: widget.side,
             width: widget.mobileWidth,
             colors: colors,
             reduce: reduce,
-            semanticLabel: widget.semanticLabel,
+            semanticLabel: resolvedLabel,
             onDismiss: () => _setOpenMobile(false),
             child: panel,
           ),
@@ -1266,16 +1316,19 @@ class _DesktopRail extends StatelessWidget {
       builder: (context, w, _) {
         // NoMotion holds its value; reduced motion snaps directly to the target.
         final width = reduce ? targetWidth : w.clamp(0.0, double.infinity);
-        final offcanvasHidden =
-            collapsible == BeuiAnimatedSidebarCollapsible.offcanvas &&
-            !expanded;
+        // Off canvas, the panel keeps its width and slides away behind the
+        // edge (source `w-[var(--sidebar-width)]` with x -100%). Only the icon
+        // rail narrows its content.
+        final offcanvas =
+            collapsible == BeuiAnimatedSidebarCollapsible.offcanvas;
+        final offcanvasHidden = offcanvas && !expanded;
         // The rail reserves `width` in the Row; a detached panel gives back
         // `m-2` on each side, so the card itself is 16 narrower (and, via the
         // same Padding, 16 shorter — the source's `h-[calc(100svh-1rem)]`).
         final margin = _detached
             ? const EdgeInsets.all(_detachedMargin)
             : EdgeInsets.zero;
-        final outer = width < 1 ? configuredWidth : width;
+        final outer = offcanvas || width < 1 ? configuredWidth : width;
         final inner = (outer - margin.horizontal).clamp(0.0, double.infinity);
         final radius = _detached
             ? BorderRadius.circular(_detachedRadius)
@@ -1285,52 +1338,64 @@ class _DesktopRail extends StatelessWidget {
           width: width,
           child: ClipRect(
             child: OverflowBox(
-              alignment: side == BeuiAnimatedSidebarSide.left
+              alignment: offcanvas || side == BeuiAnimatedSidebarSide.left
                   ? Alignment.centerLeft
                   : Alignment.centerRight,
               minWidth: 0,
-              maxWidth: targetWidth == 0
-                  ? configuredWidth
-                  : (width < 1 ? configuredWidth : null),
-              child: AnimatedOpacity(
+              maxWidth: offcanvas || width < 1 ? configuredWidth : null,
+              child: AnimatedSlide(
                 duration: reduce
-                    ? const Duration(milliseconds: 160)
+                    ? Duration.zero
                     : const Duration(milliseconds: 360),
                 curve: beuiEaseDrawer,
-                opacity: offcanvasHidden ? 0 : 1,
-                child: Padding(
-                  padding: margin,
-                  child: DecoratedBox(
-                    key: beuiAnimatedSidebarChromeKey,
-                    decoration: _decoration,
-                    child: ClipRRect(
-                      borderRadius: radius,
-                      child: SizedBox(
-                        width: inner,
-                        child: Stack(
-                          clipBehavior: Clip.hardEdge,
-                          children: [
-                            Positioned.fill(child: child),
-                            // Edge rail hit-target (source AnimatedSidebarRail).
-                            Positioned(
-                              top: 0,
-                              bottom: 0,
-                              right: side == BeuiAnimatedSidebarSide.left
-                                  ? 0
-                                  : null,
-                              left: side == BeuiAnimatedSidebarSide.right
-                                  ? 0
-                                  : null,
-                              width: 12,
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.resizeColumn,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  onTap: onRailTap,
+                offset: Offset(
+                  !offcanvasHidden
+                      ? 0
+                      : side == BeuiAnimatedSidebarSide.left
+                      ? -1
+                      : 1,
+                  0,
+                ),
+                child: AnimatedOpacity(
+                  duration: reduce
+                      ? const Duration(milliseconds: 160)
+                      : const Duration(milliseconds: 360),
+                  curve: beuiEaseDrawer,
+                  opacity: offcanvasHidden ? 0 : 1,
+                  child: Padding(
+                    padding: margin,
+                    child: DecoratedBox(
+                      key: beuiAnimatedSidebarChromeKey,
+                      decoration: _decoration,
+                      child: ClipRRect(
+                        borderRadius: radius,
+                        child: SizedBox(
+                          width: inner,
+                          child: Stack(
+                            clipBehavior: Clip.hardEdge,
+                            children: [
+                              Positioned.fill(child: child),
+                              // Edge rail hit-target (source AnimatedSidebarRail).
+                              Positioned(
+                                top: 0,
+                                bottom: 0,
+                                right: side == BeuiAnimatedSidebarSide.left
+                                    ? 0
+                                    : null,
+                                left: side == BeuiAnimatedSidebarSide.right
+                                    ? 0
+                                    : null,
+                                width: 12,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.resizeColumn,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.translucent,
+                                    onTap: onRailTap,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1408,6 +1473,7 @@ class _MobileSheet extends StatelessWidget {
     required this.colors,
     required this.reduce,
     required this.semanticLabel,
+    required this.closeLabel,
     required this.onDismiss,
     required this.child,
   });
@@ -1419,6 +1485,9 @@ class _MobileSheet extends StatelessWidget {
   final BeuiColors colors;
   final bool reduce;
   final String semanticLabel;
+
+  /// What a screen reader calls the scrim: a button that closes the sheet.
+  final String closeLabel;
   final VoidCallback onDismiss;
   final Widget child;
 
@@ -1476,11 +1545,18 @@ class _MobileSheet extends StatelessWidget {
               motion: slideMotion,
               builder: (context, t, _) {
                 if (t <= 0.001) return const SizedBox.shrink();
-                return GestureDetector(
+                // Source `bg-black/40`: black at 40%, fading in with the slide.
+                return Semantics(
+                  button: true,
+                  label: closeLabel,
                   onTap: onDismiss,
-                  behavior: HitTestBehavior.opaque,
-                  child: ColoredBox(
-                    color: const Color(0x66000000).withValues(alpha: 0.4 * t),
+                  child: GestureDetector(
+                    onTap: onDismiss,
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    child: ColoredBox(
+                      color: const Color(0xFF000000).withValues(alpha: 0.4 * t),
+                    ),
                   ),
                 );
               },
@@ -1568,6 +1644,8 @@ class _MobileSheet extends StatelessWidget {
 
 class _SidebarPanel extends StatelessWidget {
   const _SidebarPanel({
+    required this.closeLabel,
+    this.onContentSizeChanged,
     required this.stackKey,
     required this.itemKeys,
     required this.groups,
@@ -1596,6 +1674,12 @@ class _SidebarPanel extends StatelessWidget {
   final BeuiColors colors;
   final bool reduce;
   final String semanticLabel;
+
+  /// The header's close button label (source `close`).
+  final String closeLabel;
+
+  /// Called when the nav content changes size, such as a submenu opening.
+  final VoidCallback? onContentSizeChanged;
   final ValueChanged<String> onSelect;
   final Widget? header;
   final Widget? footer;
@@ -1618,7 +1702,7 @@ class _SidebarPanel extends StatelessWidget {
                   if (header != null) Expanded(child: header!),
                   if (onCloseMobile != null)
                     IconButton(
-                      tooltip: 'Close sidebar',
+                      tooltip: closeLabel,
                       onPressed: onCloseMobile,
                       icon: Icon(
                         LucideIcons.x,
@@ -1628,6 +1712,7 @@ class _SidebarPanel extends StatelessWidget {
                       style: IconButton.styleFrom(
                         minimumSize: const Size(40, 40),
                         padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
                 ],
@@ -1641,70 +1726,82 @@ class _SidebarPanel extends StatelessWidget {
             fit: panelContent == null ? FlexFit.tight : FlexFit.loose,
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Stack(
-                key: stackKey,
-                children: [
-                  if (activeRect != null)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: _ActivePill(
-                          rect: activeRect!,
-                          colors: colors,
-                          reduce: reduce,
+              // A submenu opening moves the rows below it without a rebuild of
+              // this widget, so the active pill is re-measured on every size
+              // change of the stack while it animates.
+              child: _SizeWatch(
+                onChanged: onContentSizeChanged,
+                child: Stack(
+                  key: stackKey,
+                  children: [
+                    if (activeRect != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: _ActivePill(
+                            rect: activeRect!,
+                            colors: colors,
+                            reduce: reduce,
+                          ),
                         ),
                       ),
-                    ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var gi = 0; gi < groups.length; gi++) ...[
-                        // Source `AnimatedSidebarContent` is `gap-2` — 8
-                        // *between* groups, never trailing the last one.
-                        if (gi > 0) const SizedBox(height: 8),
-                        Padding(
-                          // Source `AnimatedSidebarGroup`: `px-1 py-1.5`.
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 6,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (groups[gi].label != null)
-                                _GroupLabel(
-                                  label: groups[gi].label!,
-                                  expanded: expanded,
-                                  colors: colors,
-                                  reduce: reduce,
-                                ),
-                              for (
-                                var ii = 0;
-                                ii < groups[gi].items.length;
-                                ii++
-                              ) ...[
-                                // Source `AnimatedSidebarMenu`: `gap-0.5` — 2.
-                                if (ii > 0) const SizedBox(height: 2),
-                                _MenuItem(
-                                  item: groups[gi].items[ii],
-                                  itemKeys: itemKeys,
-                                  expanded: expanded,
-                                  selectedId: selectedId,
-                                  open: openSections.contains(
-                                    groups[gi].items[ii].id,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var gi = 0; gi < groups.length; gi++) ...[
+                          // Source `AnimatedSidebarContent` is `gap-2` — 8
+                          // *between* groups, never trailing the last one.
+                          if (gi > 0) const SizedBox(height: 8),
+                          Padding(
+                            // Source `AnimatedSidebarGroup`: `px-1 py-1.5`.
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 6,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (groups[gi].label != null)
+                                  _GroupLabel(
+                                    label: groups[gi].label!,
+                                    expanded: expanded,
+                                    colors: colors,
+                                    reduce: reduce,
                                   ),
-                                  colors: colors,
-                                  reduce: reduce,
-                                  onSelect: onSelect,
+                                // One pill glides between the rows under the
+                                // pointer or the keyboard (source
+                                // `AnimatedSidebarMenu`: `gap-0.5`, `h-9`,
+                                // `rounded-full bg-muted/70`).
+                                BeuiSharedLayoutBg(
+                                  inset: 0,
+                                  gap: 2,
+                                  pillHeight: 36,
+                                  pillRadius: 18,
+                                  pillColor: colors.muted.withValues(
+                                    alpha: colors.muted.a * 0.7,
+                                  ),
+                                  children: [
+                                    for (final item in groups[gi].items)
+                                      _MenuItem(
+                                        item: item,
+                                        itemKeys: itemKeys,
+                                        expanded: expanded,
+                                        selectedId: selectedId,
+                                        open: openSections.contains(item.id),
+                                        colors: colors,
+                                        reduce: reduce,
+                                        onSelect: onSelect,
+                                      ),
+                                  ],
                                 ),
                               ],
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1724,6 +1821,26 @@ class _SidebarPanel extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Active pill (source layoutId shared-layout indicator)
 // ---------------------------------------------------------------------------
+
+/// Reports every size change of [child] through [onChanged], after the frame
+/// it happened in. Package-internal.
+class _SizeWatch extends StatelessWidget {
+  const _SizeWatch({required this.child, this.onChanged});
+
+  final Widget child;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (_) {
+        onChanged?.call();
+        return false;
+      },
+      child: SizeChangedLayoutNotifier(child: child),
+    );
+  }
+}
 
 class _ActivePill extends StatelessWidget {
   const _ActivePill({
@@ -1749,7 +1866,8 @@ class _ActivePill extends StatelessWidget {
       key: beuiAnimatedSidebarActiveKey,
       decoration: BoxDecoration(
         color: colors.muted,
-        borderRadius: BorderRadius.circular(12),
+        // Source: the active highlight inherits its button's `rounded-full`.
+        borderRadius: BorderRadius.circular(999),
       ),
     );
 
@@ -1814,7 +1932,7 @@ class _GroupLabel extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.clip,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w500,
                 letterSpacing: 1.4,
                 color: colors.mutedForeground,
@@ -1979,6 +2097,8 @@ class _MenuButtonState extends State<_MenuButton> {
                           padding: const EdgeInsets.only(left: 10),
                           child: Text(
                             item.label,
+                            // The row is named by its label, shown or not.
+                            semanticsLabel: '',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -2102,7 +2222,7 @@ class _MenuButtonState extends State<_MenuButton> {
         selected: widget.isActive,
         expanded: widget.isSectionOpen,
         label: item.label,
-        child: button,
+        child: _RowKeys(onPressed: widget.onTap, child: button),
       ),
     );
   }
@@ -2154,6 +2274,45 @@ class _CollapsingLabel extends StatelessWidget {
   }
 }
 
+/// Puts a row in the tab order: Enter and Space press it, and it shows a ring.
+class _RowKeys extends StatefulWidget {
+  const _RowKeys({required this.onPressed, required this.child});
+
+  /// Null for a disabled row, which is not a stop.
+  final VoidCallback? onPressed;
+  final Widget child;
+
+  @override
+  State<_RowKeys> createState() => _RowKeysState();
+}
+
+class _RowKeysState extends State<_RowKeys> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => BeuiFocusableDetector(
+    enabled: widget.onPressed != null,
+    onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+    shortcuts: const {
+      SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+      SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+    },
+    actions: {
+      ActivateIntent: CallbackAction<ActivateIntent>(
+        onInvoke: (_) {
+          widget.onPressed?.call();
+          return null;
+        },
+      ),
+    },
+    child: BeuiFocusRing(
+      focused: _focused,
+      borderRadius: BorderRadius.circular(999),
+      child: widget.child,
+    ),
+  );
+}
+
 class _Submenu extends StatelessWidget {
   const _Submenu({
     required this.open,
@@ -2187,14 +2346,19 @@ class _Submenu extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final child in children)
-                _SubButton(
-                  key: itemKeys[child.id],
-                  item: child,
-                  isActive: selectedId == child.id,
-                  colors: colors,
+              for (final (index, child) in children.indexed)
+                _SubReveal(
+                  key: ValueKey(child.id),
+                  index: index,
                   reduce: reduce,
-                  onTap: child.disabled ? null : () => onSelect(child.id),
+                  child: _SubButton(
+                    key: itemKeys[child.id],
+                    item: child,
+                    isActive: selectedId == child.id,
+                    colors: colors,
+                    reduce: reduce,
+                    onTap: child.disabled ? null : () => onSelect(child.id),
+                  ),
                 ),
             ],
           ),
@@ -2205,10 +2369,20 @@ class _Submenu extends StatelessWidget {
     if (reduce) {
       // Movement (the height collapse below) drops under reduced motion;
       // opacity stays, so the list stays mounted and only fades.
-      return AnimatedOpacity(
-        duration: const Duration(milliseconds: 120),
-        opacity: open ? 1 : 0,
-        child: list,
+      return ExcludeFocus(
+        excluding: !open,
+        child: ClipRect(
+          // Closed it takes no room, so nothing unseen can be pressed.
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: open ? 1 : 0,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 120),
+              opacity: open ? 1 : 0,
+              child: list,
+            ),
+          ),
+        ),
       );
     }
 
@@ -2221,6 +2395,79 @@ class _Submenu extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A submenu row's way in (source `SUBMENU_ITEM_VARIANTS`): it drops 6px and
+/// clears a 3px blur over 180ms, 45ms after the row above it.
+class _SubReveal extends StatefulWidget {
+  const _SubReveal({
+    required this.index,
+    required this.reduce,
+    required this.child,
+    super.key,
+  });
+
+  final int index;
+  final bool reduce;
+  final Widget child;
+
+  @override
+  State<_SubReveal> createState() => _SubRevealState();
+}
+
+class _SubRevealState extends State<_SubReveal>
+    with SingleTickerProviderStateMixin {
+  static const int _moveMs = 180;
+  late final int _delayMs = 35 + 45 * widget.index;
+  late final AnimationController _enter;
+
+  @override
+  void initState() {
+    super.initState();
+    _enter = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: _delayMs + _moveMs),
+      value: widget.reduce ? 1 : 0,
+    );
+    if (!widget.reduce) _enter.forward();
+  }
+
+  @override
+  void dispose() {
+    _enter.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _enter,
+    child: widget.child,
+    builder: (context, child) {
+      // In place, the row needs no layer of its own. Its GlobalKey keeps its
+      // state as the wrappers go.
+      if (_enter.isCompleted) return child!;
+      final elapsed = _enter.value * (_delayMs + _moveMs) - _delayMs;
+      final p = widget.reduce
+          ? 1.0
+          : beuiEaseOut.transform((elapsed / _moveMs).clamp(0.0, 1.0));
+      final sigma = beuiBlurSigma(3) * (1 - p);
+      return Opacity(
+        opacity: p,
+        child: Transform.translate(
+          offset: Offset(0, -6 * (1 - p)),
+          child: ImageFiltered(
+            enabled: sigma > 0.05,
+            imageFilter: ImageFilter.blur(
+              sigmaX: sigma,
+              sigmaY: sigma,
+              tileMode: TileMode.decal,
+            ),
+            child: child,
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _SubButton extends StatefulWidget {
@@ -2257,7 +2504,8 @@ class _SubButtonState extends State<_SubButton> {
     Widget body = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 32),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        // Source `min-h-8 rounded-full px-3`.
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(
           children: [
             // Dot / optional icon
@@ -2273,6 +2521,7 @@ class _SubButtonState extends State<_SubButton> {
             Expanded(
               child: Text(
                 widget.item.label,
+                semanticsLabel: '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -2291,7 +2540,7 @@ class _SubButtonState extends State<_SubButton> {
       body = DecoratedBox(
         decoration: BoxDecoration(
           color: colors.muted.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(999),
         ),
         child: body,
       );
@@ -2307,31 +2556,34 @@ class _SubButtonState extends State<_SubButton> {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        cursor: widget.item.disabled
-            ? SystemMouseCursors.forbidden
-            : SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: widget.onTap == null
-              ? null
-              : (_) => setState(() => _pressed = true),
-          onTapUp: widget.onTap == null
-              ? null
-              : (_) => setState(() => _pressed = false),
-          onTapCancel: widget.onTap == null
-              ? null
-              : () => setState(() => _pressed = false),
-          onTap: widget.onTap,
-          child: Opacity(
-            opacity: widget.item.disabled ? 0.4 : 1,
-            child: Semantics(
-              button: true,
-              selected: widget.isActive,
-              label: widget.item.label,
-              child: body,
+      child: _RowKeys(
+        onPressed: widget.onTap,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          cursor: widget.item.disabled
+              ? SystemMouseCursors.forbidden
+              : SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: widget.onTap == null
+                ? null
+                : (_) => setState(() => _pressed = true),
+            onTapUp: widget.onTap == null
+                ? null
+                : (_) => setState(() => _pressed = false),
+            onTapCancel: widget.onTap == null
+                ? null
+                : () => setState(() => _pressed = false),
+            onTap: widget.onTap,
+            child: Opacity(
+              opacity: widget.item.disabled ? 0.4 : 1,
+              child: Semantics(
+                button: true,
+                selected: widget.isActive,
+                label: widget.item.label,
+                child: body,
+              ),
             ),
           ),
         ),

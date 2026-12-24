@@ -1,17 +1,30 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
+import '../theme/beui_text_theme.dart';
+import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
+import '_clip_resize_frame.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import 'button/base.dart';
-import 'select.dart';
+import 'menu/_menu_highlight.dart';
+import 'menu/dropdown_menu.dart';
+import 'tooltip.dart';
+
+part '_prompt_commands.dart';
+part '_prompt_footer.dart';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -71,6 +84,35 @@ class BeuiPromptAction {
 
   /// Whether the action can be chosen.
   final bool enabled;
+}
+
+/// One slash command in a [BeuiPromptInput] list.
+///
+/// Mirrors the source's `PromptCommand`. Typing `/` at the start of a word
+/// lists the commands whose [value] or [label] contains what follows it;
+/// picking one writes `/value ` into the prompt.
+@immutable
+class BeuiPromptCommand {
+  /// Creates a slash command.
+  const BeuiPromptCommand({
+    required this.value,
+    required this.label,
+    this.description,
+    this.icon,
+  });
+
+  /// What follows the slash. Typing `/value` finds it, and picking it writes
+  /// `/value ` into the prompt. Reported through [BeuiPromptInput.onCommand].
+  final String value;
+
+  /// Name shown in the list. Also matched while typing.
+  final String label;
+
+  /// Muted text beside the label.
+  final String? description;
+
+  /// Optional leading glyph. Framework-native, so it can come from any icon set.
+  final Widget? icon;
 }
 
 /// Delivery state of one composer attachment.
@@ -178,11 +220,53 @@ enum BeuiPromptBlockedReason {
 /// Source `leading-6` line height used by the auto-grow min/max clamp.
 const double _lineHeight = 24;
 
+/// Space above the field's first line (source `pt-1.5`).
+const double _fieldTopPad = 6;
+
+/// From the bottom of a one-line prompt's text to the bottom of the box: the
+/// empty part of its second row, the gap, the buttons, the padding, the border.
+const double _belowCursor = 18 + 4 + 32 + 8 + 1;
+
 /// Source `text-sm` for the composer.
 const double _fontSize = 14;
 
 /// Source footer `min-h-8` / icon buttons `size-8`.
 const double _footerMinH = 32;
+
+/// English strings for [BeuiPromptInput]. Override per instance with `labels`.
+///
+/// Namespace `promptInput`, the same keys as the source's `promptInputMessages`.
+/// Order: per-instance `labels`, the app's provider, the themed
+/// [BeuiAgentStrings] where the component has one, then these English defaults.
+const Map<String, String> beuiPromptInputMessages = {
+  'placeholder': 'Ask the agent to do something…',
+  'label': 'Prompt',
+  'addToPrompt': 'Add to prompt',
+  'chooseModel': 'Choose model',
+  'send': 'Send prompt',
+  'stop': 'Stop generating',
+  'commands': 'Commands',
+};
+
+/// One string. A key the caller or the app overrides wins; otherwise the themed
+/// value is used when there is one, and the English default when there is not.
+String _promptText(BeuiTranslator t, String key, [String? themed]) {
+  final overridden =
+      (t.labels?.containsKey(key) ?? false) ||
+      (t.provided?.containsKey(key) ?? false);
+  if (themed != null && !overridden) return themed;
+  return t(key);
+}
+
+/// The composer's corner: source `rounded-3xl` (24px). A themed card radius
+/// that has been changed from its default still wins, so the shapes knob keeps
+/// working.
+BorderRadius _composerRadius(BeuiAgentTheme agent) {
+  const defaultCard = BorderRadius.all(Radius.circular(16));
+  return agent.shapes.card == defaultCard
+      ? const BorderRadius.all(Radius.circular(24))
+      : agent.shapes.card;
+}
 
 // ---------------------------------------------------------------------------
 // BeuiPromptInput
@@ -195,13 +279,18 @@ const double _footerMinH = 32;
 /// **Composer**: a multi-line field that grows between [minRows] and [maxRows]
 /// (source defaults 2…8). Enter submits; Shift+Enter inserts a newline.
 ///
-/// **Actions**: a ghost + button opens an overlay menu of [actions]; the plus
-/// rotates 45° on open via [beuiSpringSwap]. Choosing an action calls
-/// [onAction] and closes the menu.
+/// **Slash commands**: typing `/` at the start of a word opens the list of
+/// [commands] above the composer. Arrow keys move the highlight, Enter or Tab
+/// picks it, and Escape closes the list for that slash. Picking writes
+/// `/value ` over the typed word and calls [onCommand].
 ///
-/// **Model**: when [models] is non-empty a compact [BeuiSelect]-style trigger
-/// shows the current model (optional icon + label). Selection is controlled
-/// (`model` + [onModelChange]) or uncontrolled ([defaultModel]).
+/// **Actions**: a ghost + button opens the library's dropdown menu of
+/// [actions] above it; the plus turns into a cross while the menu is open.
+/// Choosing an action calls [onAction] and closes the menu.
+///
+/// **Model**: when [models] is non-empty a pill shows the current model, and
+/// its chevron turns as the menu opens. Selection is controlled (`model` +
+/// [onModelChange]) or uncontrolled ([defaultModel]).
 ///
 /// **Attachments**: pass [attachments] to render a chip rail above the field,
 /// with per-chip remove, upload progress and a retry on failure. Submissions
@@ -237,6 +326,8 @@ class BeuiPromptInput extends StatefulWidget {
     this.onModelChange,
     this.actions = const [],
     this.onAction,
+    this.commands = const [],
+    this.onCommand,
     this.onSubmit,
     this.onSubmitFull,
     this.onSubmitBlocked,
@@ -256,6 +347,7 @@ class BeuiPromptInput extends StatefulWidget {
     this.autofocus = false,
     this.surfaceColor,
     this.bordered = true,
+    this.labels,
     super.key,
   }) : assert(minRows >= 1),
        assert(maxRows >= minRows),
@@ -291,6 +383,14 @@ class BeuiPromptInput extends StatefulWidget {
 
   /// Called with an action's [BeuiPromptAction.value] when chosen.
   final ValueChanged<String>? onAction;
+
+  /// Slash commands. Typing `/` at the start of a word lists them above the
+  /// input. Hidden when empty.
+  final List<BeuiPromptCommand> commands;
+
+  /// Called with the command's [BeuiPromptCommand.value] when a slash command
+  /// is picked, after the prompt has been updated.
+  final ValueChanged<String>? onCommand;
 
   /// Called with the trimmed prompt and optional current model on submit.
   ///
@@ -367,6 +467,10 @@ class BeuiPromptInput extends StatefulWidget {
   /// `border-0 focus-within:border-transparent` embedded variant.
   final bool bordered;
 
+  /// Overrides any built-in string, keyed as [beuiPromptInputMessages]. A
+  /// [placeholder] or [semanticLabel] given directly still wins over it.
+  final Map<String, String>? labels;
+
   @override
   State<BeuiPromptInput> createState() => _BeuiPromptInputState();
 }
@@ -379,7 +483,32 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
 
   String? _internalModel;
   bool _actionsOpen = false;
+  bool _modelsOpen = false;
   bool _focused = false;
+
+  // Slash commands. Escape closes the list for the slash it was opened by.
+  int _dismissedAt = -1;
+  // The highlighted row, by id, stamped with the query it was placed under.
+  String? _cursorId;
+  String? _cursorQuery;
+  // Whether the highlight glides (a pointer moved it) or jumps (the keyboard).
+  bool _glide = false;
+  // The last list shown, kept while its panel leaves.
+  _SlashState? _commandsView;
+  // One tap group for the list and the field, so a press on the list keeps
+  // focus in the field.
+  final Object _tapGroup = Object();
+  // The text as of the last edit, to see whether a slash was just typed.
+  String _lastText = '';
+
+  // The caller's own handler on a focus node it passed in. It runs first, and
+  // goes back on the node when the composer lets go of it.
+  FocusOnKeyEventCallback? _callerKeys;
+  // Enter was taken on the way down, so its repeats must not type newlines.
+  bool _enterTaken = false;
+  // Escape already closed the list through the overlay, before the key
+  // reached the field. The field still has to keep it from what is around.
+  bool _escapeTaken = false;
 
   /// Bumped each time Enter is swallowed mid-stream, to flash the stop button.
   int _stopPulse = 0;
@@ -387,14 +516,10 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   // Auto-grow measurement cache — see [_composerHeight].
   String? _measuredText;
   double? _measuredWidth;
-  double? _measuredFontSize;
-  double? _measuredLineHeight;
+  TextStyle? _measuredStyle;
+  TextScaler? _measuredScaler;
   int? _measuredMaxRows;
-  int _measuredRows = 0;
-
-  // First-line leading cache — see [_firstLineLeading].
-  double? _leadingForFontSize;
-  double _cachedLeading = 0;
+  double _measuredHeight = 0;
 
   String get _text => widget.value ?? _controller.text;
 
@@ -429,9 +554,8 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       _ownsFocus = true;
       _focusNode = FocusNode(debugLabel: 'BeuiPromptInput');
     }
-    _focusNode
-      ..addListener(_onFocusChange)
-      ..onKeyEvent = _onFieldKey;
+    _attachFocus();
+    _lastText = _controller.text;
     _controller.addListener(_onTextTick);
     _internalModel =
         widget.defaultModel ??
@@ -454,20 +578,26 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
         );
       }
       _controller.addListener(_onTextTick);
-    } else if (widget.value != null &&
-        widget.value != oldWidget.value &&
-        widget.value != _controller.text) {
-      // Controlled external update.
-      _controller.value = TextEditingValue(
-        text: widget.value!,
-        selection: TextSelection.collapsed(offset: widget.value!.length),
-      );
+      _lastText = _controller.text;
+    } else if (widget.value != null) {
+      // Compared with the field, not with the last value: a parent that caps
+      // an edit passes the same value again.
+      _showValue();
+    } else if (oldWidget.value != null && widget.controller == null) {
+      // Controlled back to null: the field starts again from its default.
+      _controller.text = widget.defaultValue;
+    }
+
+    // A controlled model going back to null hands the picker back to its own
+    // state, which starts again from the default rather than a stale pick.
+    if (oldWidget.model != null && widget.model == null) {
+      _internalModel =
+          widget.defaultModel ??
+          (widget.models.isNotEmpty ? widget.models.first.value : null);
     }
 
     if (widget.focusNode != oldWidget.focusNode) {
-      _focusNode
-        ..removeListener(_onFocusChange)
-        ..onKeyEvent = null;
+      _detachFocus();
       if (_ownsFocus) _focusNode.dispose();
       if (widget.focusNode != null) {
         _ownsFocus = false;
@@ -476,21 +606,52 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
         _ownsFocus = true;
         _focusNode = FocusNode(debugLabel: 'BeuiPromptInput');
       }
-      _focusNode
-        ..addListener(_onFocusChange)
-        ..onKeyEvent = _onFieldKey;
+      _attachFocus();
+      _focused = _focusNode.hasFocus;
     }
   }
 
   @override
   void dispose() {
     _controller.removeListener(_onTextTick);
-    _focusNode
-      ..removeListener(_onFocusChange)
-      ..onKeyEvent = null;
+    _detachFocus();
     if (_ownsController) _controller.dispose();
     if (_ownsFocus) _focusNode.dispose();
     super.dispose();
+  }
+
+  void _attachFocus() {
+    _callerKeys = _focusNode.onKeyEvent;
+    _focusNode
+      ..addListener(_onFocusChange)
+      ..onKeyEvent = _onFieldKey;
+  }
+
+  void _detachFocus() {
+    _focusNode
+      ..removeListener(_onFocusChange)
+      ..onKeyEvent = _callerKeys;
+    _callerKeys = null;
+  }
+
+  /// Puts the controlled value back in the field when the two differ.
+  void _showValue() {
+    final value = widget.value;
+    if (value == null || value == _controller.text) return;
+    _controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  /// Reports an edit. A parent that has not taken it by the next frame keeps
+  /// its own text in the field, as a controlled textarea does.
+  void _report(String text) {
+    widget.onValueChange?.call(text);
+    if (widget.value == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showValue();
+    });
   }
 
   void _onFocusChange() {
@@ -499,8 +660,31 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   }
 
   void _onTextTick() {
-    // Rebuild so canSubmit / border state stay in sync when uncontrolled.
-    if (widget.value == null) setState(() {});
+    if (!mounted) return;
+    final text = _controller.text;
+    final selection = _controller.selection;
+    final caret = selection.isValid ? selection.start : text.length;
+    // A slash typed again reopens the list that Escape closed.
+    if (text.length > _lastText.length &&
+        caret > 0 &&
+        caret <= text.length &&
+        text[caret - 1] == '/') {
+      _dismissedAt = -1;
+    }
+    _lastText = text;
+    // A highlight whose row has left the list, or whose query has moved on,
+    // is dropped rather than left to revive when the row comes back.
+    if (_cursorId != null) {
+      final slash = _resolveSlash();
+      if (slash.query != _cursorQuery ||
+          slash.matches.every((command) => command.value != _cursorId)) {
+        _cursorId = null;
+        _cursorQuery = null;
+      }
+    }
+    // Rebuilds for the caret too, so the list follows a caller who moves the
+    // selection, not only one who edits the text.
+    setState(() {});
   }
 
   void _setModel(String next) {
@@ -528,20 +712,55 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   }
 
   KeyEventResult _onFieldKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final caller = _callerKeys?.call(node, event) ?? KeyEventResult.ignored;
+    if (caller != KeyEventResult.ignored) return caller;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) _enterTaken = false;
+    final escapeTaken = _escapeTaken;
+    _escapeTaken = false;
+    final key = event.logicalKey;
     final isEnter =
-        event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    if (key == LogicalKeyboardKey.escape && escapeTaken) {
+      return KeyEventResult.handled;
+    }
+    if (isEnter && _enterTaken) return KeyEventResult.handled;
+    // Nothing is captured while an IME composition is active.
+    final composing = _controller.value.composing;
+    final isComposing = composing.isValid && !composing.isCollapsed;
+
+    if (!isComposing && widget.enabled) {
+      final slash = _resolveSlash();
+      if (slash.open) {
+        // Repeats count too, so holding an arrow key keeps moving.
+        if (key == LogicalKeyboardKey.arrowDown) {
+          _stepCommand(1);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.arrowUp) {
+          _stepCommand(-1);
+          return KeyEventResult.handled;
+        }
+        if ((isEnter && !shift) || key == LogicalKeyboardKey.tab) {
+          final active = slash.active;
+          if (active != null) _pickCommand(active);
+          _enterTaken = isEnter;
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.escape) {
+          _dismissCommands();
+          return KeyEventResult.handled;
+        }
+      }
+    }
+
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (!isEnter) return KeyEventResult.ignored;
     // Shift+Enter → newline (let the field handle it).
-    if (HardwareKeyboard.instance.isShiftPressed) {
-      return KeyEventResult.ignored;
-    }
-    // Skip while an IME composition is active when possible.
-    final composing = _controller.value.composing;
-    if (composing.isValid && !composing.isCollapsed) {
-      return KeyEventResult.ignored;
-    }
+    if (shift) return KeyEventResult.ignored;
+    if (isComposing) return KeyEventResult.ignored;
     if (!widget.enabled) return KeyEventResult.ignored;
 
     // Blocked sends return `ignored` rather than swallowing the keystroke, so
@@ -558,6 +777,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       widget.onSubmitBlocked?.call(BeuiPromptBlockedReason.empty);
       return KeyEventResult.ignored;
     }
+    _enterTaken = true;
     _submit();
     return KeyEventResult.handled;
   }
@@ -590,14 +810,14 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
     );
   }
 
-  TextStyle _hiddenComposerStyle(BeuiAgentTheme agent) {
-    final m = _composerMetrics(agent);
-    return TextStyle(
-      fontSize: m.fontSize,
-      height: m.height,
-      leadingDistribution: TextLeadingDistribution.even,
-      letterSpacing: 0,
-    );
+  /// The style the field draws with: [_composerStyle] over the theme's own
+  /// input style, which is where the font family comes from.
+  TextStyle _drawnStyle(BuildContext context, TextStyle style) {
+    final theme = Theme.of(context);
+    final base = theme.useMaterial3
+        ? theme.textTheme.bodyLarge
+        : theme.textTheme.titleMedium;
+    return base?.merge(style) ?? style;
   }
 
   StrutStyle _composerStrut(BeuiAgentTheme agent) {
@@ -606,99 +826,184 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       fontSize: m.fontSize,
       height: m.height,
       leadingDistribution: TextLeadingDistribution.even,
+      // The empty field reports its baseline from this. Without it the
+      // placeholder sits lower than the text that replaces it.
+      forceStrutHeight: true,
     );
   }
 
-  double _resolvedLineHeight(BeuiAgentTheme agent) {
-    final m = _composerMetrics(agent);
-    return m.height * m.fontSize;
-  }
-
-  double _resolvedFontSize(BeuiAgentTheme agent) =>
-      _composerMetrics(agent).fontSize;
-
   /// The source's `resizeTextarea`: measure the wrapped text in a mirror of the
-  /// field's content box, then clamp the row count to [minRows]…[maxRows].
+  /// field's content box, then clamp its height to [minRows]…[maxRows].
   ///
   /// This runs in `build`, so laying out the *entire* prompt on every keystroke
   /// would jank on every character after pasting a long document. Two guards
   /// keep it cheap:
   ///
   ///  * The result is memoised on everything it depends on (text, available
-  ///    width, resolved font size and line height), so a rebuild that changes
+  ///    width, drawn style and text scale), so a rebuild that changes
   ///    none of them — a focus change, a hover, an animation tick — reuses it.
-  ///  * The painter is capped at [maxRows] lines. Past that the row count is
+  ///  * The painter is capped at [maxRows] lines. Past that the height is
   ///    clamped anyway, so laying out the remaining thousands of lines only to
   ///    throw the number away is pure waste; `maxLines` makes it stop.
   double _composerHeight(BuildContext context, double maxWidth) {
     final agent = BeuiAgentTheme.of(context);
-    final lineHeight = _resolvedLineHeight(agent);
-    final fontSize = _resolvedFontSize(agent);
-    // The field's content box is inset by the source's `px-2`.
-    final textWidth = maxWidth.isFinite ? maxWidth - 16 : double.infinity;
+    final metrics = _composerMetrics(agent);
+    final scaler = MediaQuery.textScalerOf(context);
+    final lineHeight = scaler.scale(metrics.fontSize) * metrics.height;
+    final style = _drawnStyle(
+      context,
+      _composerStyle(BeuiColors.resolve(context), agent),
+    );
+    // The field's content box is inset by the source's `px-2`, and an editable
+    // keeps room for its 2px caret and a 1px gap at the end of the line.
+    final textWidth = maxWidth.isFinite ? maxWidth - 16 - 3 : double.infinity;
     final text = _controller.text;
 
     final cacheHit =
         _measuredText == text &&
         _measuredWidth == textWidth &&
-        _measuredFontSize == fontSize &&
-        _measuredLineHeight == lineHeight &&
+        _measuredStyle == style &&
+        _measuredScaler == scaler &&
         _measuredMaxRows == widget.maxRows;
 
     if (!cacheHit) {
-      var rows = widget.minRows;
+      var height = lineHeight;
       if (textWidth.isFinite && textWidth > 0) {
         final painter = TextPainter(
           // The source appends a zero-width space so a trailing newline counts.
-          text: TextSpan(text: '$text​', style: _hiddenComposerStyle(agent)),
+          text: TextSpan(text: '$text​', style: style),
+          textScaler: scaler,
           strutStyle: _composerStrut(agent),
           textDirection: Directionality.of(context),
           maxLines: widget.maxRows,
         )..layout(maxWidth: textWidth);
-        rows = painter.computeLineMetrics().length;
+        // Not rows times [lineHeight]: the engine rounds each line, so at some
+        // text scales that falls short and a prompt that fits would scroll.
+        height = painter.height;
         painter.dispose();
       }
       _measuredText = text;
       _measuredWidth = textWidth;
-      _measuredFontSize = fontSize;
-      _measuredLineHeight = lineHeight;
+      _measuredStyle = style;
+      _measuredScaler = scaler;
       _measuredMaxRows = widget.maxRows;
-      _measuredRows = rows;
+      _measuredHeight = height;
     }
 
-    return _measuredRows.clamp(widget.minRows, widget.maxRows) * lineHeight;
+    // The source's height holds only the lines, so its `pt-1.5` pushes the last
+    // one 6px out of the box and cuts the tails off its letters. Room for it is
+    // added once the lines fill the box; a shorter prompt is the source's size.
+    return math.max(
+      _measuredHeight + _fieldTopPad,
+      widget.minRows * lineHeight,
+    );
   }
 
-  /// Half of `leading-6`'s extra leading, in logical pixels.
-  ///
-  /// CSS centres a line's leading around the glyphs, so the first baseline sits
-  /// half a leading below the content box. Flutter's `EditableText` leaves the
-  /// first line's ascent at the font's natural value, so the composer renders
-  /// ~4px high against the site. Derived from the resolved font's own metrics
-  /// (never a hardcoded offset) and folded into the field's top padding.
-  /// Cached on the font size: this depends only on the resolved font metrics,
-  /// so laying a painter out for it on every build was a second per-keystroke
-  /// measurement doing no work.
-  double _firstLineLeading(BuildContext context) {
-    final agent = BeuiAgentTheme.of(context);
-    final fontSize = _resolvedFontSize(agent);
-    if (_leadingForFontSize == fontSize) return _cachedLeading;
+  // ---------------------------------------------------------------------------
+  // Slash commands
+  // ---------------------------------------------------------------------------
 
-    final painter = TextPainter(
-      // Height unset → the painter reports the font's natural line height.
-      text: TextSpan(
-        text: 'x',
-        style: TextStyle(fontSize: fontSize),
-      ),
-      textDirection: Directionality.of(context),
-    )..layout();
-    final natural = painter.preferredLineHeight;
-    painter.dispose();
-    final leading = (_resolvedLineHeight(agent) - natural) / 2;
-    _leadingForFontSize = fontSize;
-    _cachedLeading = leading > 0 ? leading : 0;
-    return _cachedLeading;
+  /// What the slash list shows for the text and caret as they are right now.
+  /// Read from the controller, so a caller that edits the text or selection
+  /// through it is followed.
+  _SlashState _resolveSlash() {
+    if (!widget.enabled || widget.commands.isEmpty) return _SlashState.none;
+    final text = _controller.text;
+    final selection = _controller.selection;
+    final caret = selection.isValid
+        ? math.min(selection.start, text.length)
+        : text.length;
+    final slash = _slashPattern.firstMatch(text.substring(0, caret));
+    if (slash == null) return _SlashState.none;
+    final typed = slash.group(1)!;
+    final query = typed.toLowerCase();
+    final slashAt = caret - typed.length - 1;
+    final matches = [
+      for (final command in widget.commands)
+        if (command.value.toLowerCase().contains(query) ||
+            command.label.toLowerCase().contains(query))
+          command,
+    ];
+    var index = -1;
+    if (_cursorId != null && _cursorQuery == query) {
+      index = matches.indexWhere((command) => command.value == _cursorId);
+    }
+    return _SlashState(
+      slashAt: slashAt,
+      caret: caret,
+      query: query,
+      matches: matches,
+      open: matches.isNotEmpty && slashAt != _dismissedAt,
+      activeIndex: index < 0 ? 0 : index,
+    );
   }
+
+  /// A pointer moved onto [command]: the highlight glides there.
+  void _hoverCommand(BeuiPromptCommand command) {
+    final slash = _resolveSlash();
+    if (!slash.open || slash.active?.value == command.value) return;
+    setState(() {
+      _glide = true;
+      _cursorId = command.value;
+      _cursorQuery = slash.query;
+    });
+  }
+
+  /// An arrow key moved the highlight one row. It jumps, and stops at the ends.
+  void _stepCommand(int direction) {
+    final slash = _resolveSlash();
+    if (!slash.open) return;
+    final last = slash.matches.length - 1;
+    final next = math.min(math.max(slash.activeIndex + direction, 0), last);
+    setState(() {
+      _glide = false;
+      _cursorId = slash.matches[next].value;
+      _cursorQuery = slash.query;
+    });
+  }
+
+  /// Writes `/value ` over the typed word, keeps the text after the caret, and
+  /// puts the caret after the space.
+  void _pickCommand(BeuiPromptCommand command) {
+    final slash = _resolveSlash();
+    if (slash.slashAt < 0) return;
+    final text = _controller.text;
+    final inserted = '/${command.value} ';
+    final next =
+        text.substring(0, slash.slashAt) +
+        inserted +
+        text.substring(slash.caret);
+    final nextCaret = slash.slashAt + inserted.length;
+    _controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: nextCaret),
+    );
+    setState(() {
+      _cursorId = null;
+      _cursorQuery = null;
+      _glide = false;
+    });
+    _report(next);
+    widget.onCommand?.call(command.value);
+    _focusNode.requestFocus();
+  }
+
+  /// Escape: closes the list for this slash. Another slash reopens it.
+  void _dismissCommands() {
+    final slash = _resolveSlash();
+    if (slash.slashAt < 0) return;
+    setState(() => _dismissedAt = slash.slashAt);
+  }
+
+  /// Escape, heard by the overlay before the key reaches the field.
+  void _dismissFromOverlay() {
+    _escapeTaken = _focusNode.hasPrimaryFocus;
+    _dismissCommands();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -706,12 +1011,26 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
     final agent = BeuiAgentTheme.of(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final swapMotion = motionFor(context, beuiSpringSwap, isMovement: true);
+    final t = BeuiTranslator.of(
+      context,
+      'promptInput',
+      beuiPromptInputMessages,
+      widget.labels,
+    );
+
+    final slash = _resolveSlash();
+    // The panel keeps the last list it showed while it leaves, so it does not
+    // collapse to nothing during its exit.
+    if (slash.open) _commandsView = slash;
+    final view = slash.open ? slash : (_commandsView ?? _SlashState.none);
+    final active = slash.active;
+    final announcement = active == null ? '' : _announce(active);
 
     final borderColor = _focused
         ? colors.foreground.withValues(alpha: 0.25)
         : colors.border.withValues(alpha: colors.border.a * 0.8);
 
-    return Opacity(
+    final composer = Opacity(
       opacity: widget.enabled ? 1 : 0.6,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
@@ -727,7 +1046,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                   width: agent.structure.borderWidth,
                 )
               : null,
-          borderRadius: agent.shapes.card,
+          borderRadius: _composerRadius(agent),
         ),
         padding: const EdgeInsets.all(8),
         child: Column(
@@ -750,7 +1069,8 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
             MergeSemantics(
               child: Semantics(
                 label:
-                    widget.semanticLabel ?? agent.strings.promptSemanticLabel,
+                    widget.semanticLabel ??
+                    _promptText(t, 'label', agent.strings.promptSemanticLabel),
                 child: DefaultTextHeightBehavior(
                   // CSS puts half of `leading-6`'s extra leading above the first
                   // line; Flutter's paragraph default leaves the first ascent at
@@ -763,12 +1083,13 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                       // The source sizes the textarea's *border box* to
                       // `clamp(scrollHeight, minRows*24, maxRows*24)` off an
                       // invisible mirror div, so the `pt-1.5` lives inside that
-                      // height. Flutter's minLines/maxLines would add the padding
-                      // on top and make the shell 6px taller than the site's.
+                      // height. Flutter's minLines/maxLines would always add the
+                      // padding on top; this does so only when it is needed.
                       height: _composerHeight(context, constraints.maxWidth),
                       child: TextField(
                         controller: _controller,
                         focusNode: _focusNode,
+                        groupId: _tapGroup,
                         enabled: widget.enabled,
                         autofocus: widget.autofocus,
                         expands: true,
@@ -780,20 +1101,37 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                         style: _composerStyle(colors, agent),
                         strutStyle: _composerStrut(agent),
                         cursorColor: colors.foreground,
+                        // Flutter keeps the text cursor clear of the keyboard.
+                        // The buttons under it have to be, too.
+                        scrollPadding: const EdgeInsets.fromLTRB(
+                          20,
+                          20,
+                          20,
+                          _belowCursor + 20,
+                        ),
                         decoration: InputDecoration(
                           isDense: true,
+                          // Desktop's compact density would move the text up
+                          // and let its last line out of the box.
+                          visualDensity: VisualDensity.standard,
                           border: InputBorder.none,
-                          // source `px-2 pt-1.5`, plus the half-leading CSS puts
-                          // above the first line and Flutter's field does not.
-                          contentPadding: EdgeInsets.fromLTRB(
+                          // A placeholder that wraps must not push up the text
+                          // that replaced it.
+                          maintainHintSize: false,
+                          // source `px-2 pt-1.5`
+                          contentPadding: const EdgeInsets.fromLTRB(
                             8,
-                            6 + _firstLineLeading(context),
+                            _fieldTopPad,
                             8,
                             0,
                           ),
                           hintText:
                               widget.placeholder ??
-                              agent.strings.promptPlaceholder,
+                              _promptText(
+                                t,
+                                'placeholder',
+                                agent.strings.promptPlaceholder,
+                              ),
                           hintStyle: _composerStyle(colors, agent).copyWith(
                             // Full-strength `mutedForeground` (5.9:1) keeps the
                             // composer's only label above the AA floor.
@@ -801,7 +1139,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                           ),
                         ),
                         onChanged: (v) {
-                          widget.onValueChange?.call(v);
+                          _report(v);
                           if (widget.value == null) setState(() {});
                         },
                       ),
@@ -824,1114 +1162,68 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
               onActionsOpenChange: (v) => setState(() => _actionsOpen = v),
               onAction: (v) {
                 widget.onAction?.call(v);
+                if (!mounted) return;
                 setState(() => _actionsOpen = false);
               },
               leadingAction: widget.leadingAction,
               models: widget.models,
               modelValue: _modelValue,
+              modelsOpen: _modelsOpen,
+              onModelsOpenChange: (v) => setState(() => _modelsOpen = v),
               onModelChange: _setModel,
               onSubmit: _submit,
               onStop: widget.onStop,
+              strings: _FooterStrings(
+                addToPrompt: t('addToPrompt'),
+                chooseModel: t('chooseModel'),
+                send: t('send'),
+                stop: _promptText(t, 'stop', agent.strings.stopGenerating),
+              ),
             ),
           ],
         ),
       ),
     );
-  }
-}
 
-// ---------------------------------------------------------------------------
-// Footer — actions + model + send/stop
-// ---------------------------------------------------------------------------
-
-class _Footer extends StatelessWidget {
-  const _Footer({
-    required this.colors,
-    required this.reduce,
-    required this.swapMotion,
-    required this.enabled,
-    required this.loading,
-    required this.canSubmit,
-    required this.stopPulse,
-    required this.actions,
-    required this.actionsOpen,
-    required this.onActionsOpenChange,
-    required this.onAction,
-    required this.leadingAction,
-    required this.models,
-    required this.modelValue,
-    required this.onModelChange,
-    required this.onSubmit,
-    required this.onStop,
-  });
-
-  final BeuiColors colors;
-  final bool reduce;
-  final Motion swapMotion;
-  final bool enabled;
-  final bool loading;
-  final bool canSubmit;
-  final int stopPulse;
-  final List<BeuiPromptAction> actions;
-  final bool actionsOpen;
-  final ValueChanged<bool> onActionsOpenChange;
-  final ValueChanged<String> onAction;
-  final Widget? leadingAction;
-  final List<BeuiPromptModel> models;
-  final String? modelValue;
-  final ValueChanged<String> onModelChange;
-  final VoidCallback onSubmit;
-  final VoidCallback? onStop;
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: _footerMinH),
-      child: Row(
-        // source: `mt-1 flex min-h-8 items-center gap-1`
-        spacing: 4,
-        children: [
-          if (actions.isNotEmpty)
-            _ActionsButton(
-              colors: colors,
-              reduce: reduce,
-              swapMotion: swapMotion,
-              // Attaching a file while the agent is still answering is table
-              // stakes, and so is lining up the next model. Neither has
-              // anything to do with the stream, so neither goes dead for it.
-              enabled: enabled,
-              open: actionsOpen,
-              onOpenChange: onActionsOpenChange,
-              actions: actions,
-              onAction: onAction,
-            ),
-          ?leadingAction,
-          if (models.isNotEmpty) ...[
-            Flexible(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _ModelPicker(
-                  enabled: enabled,
-                  models: models,
-                  value: modelValue,
-                  onChanged: onModelChange,
-                ),
-              ),
-            ),
-          ] else
-            const Spacer(),
-          _SendStopButton(
-            colors: colors,
-            reduce: reduce,
-            swapMotion: swapMotion,
-            loading: loading,
-            canSubmit: canSubmit,
-            pulse: stopPulse,
-            onSubmit: onSubmit,
-            onStop: onStop,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Actions (+ overlay menu)
-//
-// Source uses MorphPopover; the Flutter MorphPopover lays out in-tree and
-// cannot escape the footer Row's height, so the panel is measured / clipped
-// wrong. Actions open through [BeuiOverlay] (root overlay) with a
-// spring panel entrance that matches SPRING_PANEL scale+opacity feel.
-// ---------------------------------------------------------------------------
-
-class _ActionsButton extends StatefulWidget {
-  const _ActionsButton({
-    required this.colors,
-    required this.reduce,
-    required this.swapMotion,
-    required this.enabled,
-    required this.open,
-    required this.onOpenChange,
-    required this.actions,
-    required this.onAction,
-  });
-
-  final BeuiColors colors;
-  final bool reduce;
-  final Motion swapMotion;
-  final bool enabled;
-  final bool open;
-  final ValueChanged<bool> onOpenChange;
-  final List<BeuiPromptAction> actions;
-  final ValueChanged<String> onAction;
-
-  @override
-  State<_ActionsButton> createState() => _ActionsButtonState();
-}
-
-class _ActionsButtonState extends State<_ActionsButton> {
-  final GlobalKey _triggerKey = GlobalKey();
-  final FocusNode _triggerFocus = FocusNode(debugLabel: 'BeuiPromptActions');
-  bool _focusVisible = false;
-
-  @override
-  void dispose() {
-    _triggerFocus.dispose();
-    super.dispose();
-  }
-
-  void _toggle() => widget.onOpenChange(!widget.open);
-
-  /// Closes and puts focus back where it came from.
-  ///
-  /// Without this a keyboard user who opens the menu and dismisses it is left
-  /// with focus on nothing at all — the standard menu contract, and the thing
-  /// that makes the keyboard path usable rather than merely present.
-  void _closeAndReturnFocus() {
-    widget.onOpenChange(false);
-    _triggerFocus.requestFocus();
-  }
-
-  /// The trigger's rect in global coordinates, for the menu's flip/clamp.
-  Rect? get _triggerRect {
-    final box = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = widget.colors;
-    final enabled = widget.enabled;
-    final plus = SingleMotionBuilder(
-      value: widget.open ? 45.0 : 0.0,
-      // [swapMotion] is already resolved through `motionFor` by the caller
-      // (isMovement: true), so it is NoMotion under reduced motion already.
-      motion: widget.swapMotion,
-      builder: (context, deg, child) {
-        // Reduced motion snaps (bypass NoMotion freeze-at-source).
-        final angle = (widget.swapMotion is NoMotion || widget.reduce)
-            ? (widget.open ? 45.0 : 0.0)
-            : deg;
-        return Transform.rotate(angle: angle * math.pi / 180, child: child);
-      },
-      child: Icon(
-        BeuiAgentTheme.of(context).icons.add,
-        size: 16,
-        color: colors.mutedForeground,
-      ),
-    );
-
-    return BeuiOverlay(
-      open: widget.open,
-      barrier: true,
-      barrierColor: const Color(0x00000000),
-      barrierDismissible: true,
-      // The menu takes focus itself (see [_ActionsMenu]); the overlay's own
-      // trap would fight the roving focus inside it. Esc still works — the
-      // overlay listens for it without needing the trap.
-      trapFocus: false,
-      onDismiss: _closeAndReturnFocus,
-      enterDuration: Duration(milliseconds: widget.reduce ? 120 : 280),
-      exitDuration: Duration(milliseconds: widget.reduce ? 100 : 160),
-      overlayBuilder: (context, animation, link) => _AnchoredMenu(
-        anchor: _triggerRect,
-        animation: animation,
-        reduce: widget.reduce,
-        colors: colors,
-        width: 224,
-        child: _ActionsMenu(
-          colors: colors,
-          actions: widget.actions,
-          onAction: widget.onAction,
-          onDismiss: _closeAndReturnFocus,
-        ),
-      ),
-      // The slop is the outermost wrapper on purpose: RenderProxyBox.hitTest
-      // rejects positions outside its own size before descending, so a
-      // Semantics above it would swallow the very pointers it exists to catch.
-      child: BeuiMinHitTarget(
-        child: Semantics(
-          button: true,
-          enabled: enabled,
-          expanded: widget.open,
-          label: 'Add to prompt',
-          onTap: enabled ? _toggle : null,
-          child: FocusableActionDetector(
-            focusNode: _triggerFocus,
-            enabled: enabled,
-            mouseCursor: enabled
-                ? SystemMouseCursors.click
-                : SystemMouseCursors.basic,
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-              // Down opens the menu straight onto its first row, the way a
-              // native menu button behaves.
-              SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
-            },
-            actions: <Type, Action<Intent>>{
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  _toggle();
-                  return null;
-                },
-              ),
-            },
-            onShowFocusHighlight: (value) =>
-                setState(() => _focusVisible = value),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: enabled ? _toggle : null,
-              child: BeuiFocusRing(
-                focused: _focusVisible,
-                borderRadius: BorderRadius.circular(10),
-                child: KeyedSubtree(
-                  key: _triggerKey,
-                  child: SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: Center(child: plus),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Floating menu anchored to the trigger — above it by preference (source
-/// `side=top, align=start, offset 8`), flipped below and clamped horizontally
-/// when there is no room.
-///
-/// The previous implementation pinned a fixed-width panel to the trigger at a
-/// fixed offset with no awareness of the viewport at all, so a composer near
-/// the top of the window rendered its menu off-screen and one near an edge
-/// rendered it past that edge. [_MenuLayoutDelegate] measures instead.
-class _AnchoredMenu extends StatelessWidget {
-  const _AnchoredMenu({
-    required this.anchor,
-    required this.animation,
-    required this.reduce,
-    required this.colors,
-    required this.width,
-    required this.child,
-  });
-
-  /// The trigger's global rect, or null if it could not be measured (in which
-  /// case the menu falls back to the top-left safe area).
-  final Rect? anchor;
-  final Animation<double> animation;
-  final bool reduce;
-  final BeuiColors colors;
-  final double width;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final rect =
-        anchor ??
-        Rect.fromLTWH(media.padding.left + 8, media.padding.top, 0, 0);
-
-    return Positioned.fill(
-      child: CustomSingleChildLayout(
-        delegate: _MenuLayoutDelegate(
-          anchor: rect,
-          // Keep clear of notches, rounded corners and the soft keyboard.
-          safeArea: media.padding + media.viewInsets,
-        ),
-        child: AnimatedBuilder(
+    // The composer is the anchor. The list floats above it through the
+    // overlay, so it never takes layout room from the composer.
+    return LayoutBuilder(
+      builder: (context, constraints) => BeuiOverlay(
+        open: slash.open,
+        barrier: false,
+        trapFocus: false,
+        onDismiss: _dismissFromOverlay,
+        enterDuration: const Duration(milliseconds: 180),
+        exitDuration: const Duration(milliseconds: 120),
+        overlayBuilder: (context, animation, link) => _CommandsOverlay(
           animation: animation,
-          builder: (context, _) {
-            final t = animation.value.clamp(0.0, 1.0);
-            final scale = reduce ? 1.0 : 0.96 + 0.04 * t;
-            return Opacity(
-              opacity: t,
-              child: Transform.scale(
-                scale: scale,
-                alignment: Alignment.bottomLeft,
-                child: Material(
-                  color: Colors.transparent,
-                  elevation: 0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.background,
-                      border: Border.all(color: colors.border),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x24000000),
-                          blurRadius: 18,
-                          offset: Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: SizedBox(width: width, child: child),
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-/// Places a menu panel against an anchor, flipping and clamping to stay on
-/// screen.
-///
-/// Preference order matches the source: above the trigger, start-aligned, 8px
-/// clear. If the panel is taller than the space above it flips below; if it
-/// fits neither it takes the roomier side and is capped to it, so a very long
-/// menu is bounded rather than overflowing. Horizontal position is clamped into
-/// the safe area regardless.
-class _MenuLayoutDelegate extends SingleChildLayoutDelegate {
-  const _MenuLayoutDelegate({required this.anchor, required this.safeArea});
-
-  final Rect anchor;
-  final EdgeInsets safeArea;
-
-  /// Source `sideOffset` — the gap between trigger and panel.
-  static const double _gap = 8;
-
-  /// Breathing room kept against the viewport edge.
-  static const double _margin = 8;
-
-  double _spaceAbove() => anchor.top - safeArea.top - _gap - _margin;
-  double _spaceBelow(Size size) =>
-      size.height - safeArea.bottom - anchor.bottom - _gap - _margin;
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    final size = constraints.biggest;
-    // Never demand more height than the roomier side can give.
-    final maxHeight = math.max(math.max(_spaceAbove(), _spaceBelow(size)), 0.0);
-    return BoxConstraints(
-      maxWidth: math.max(size.width - safeArea.horizontal - _margin * 2, 0.0),
-      maxHeight: maxHeight,
-    );
-  }
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final above = _spaceAbove();
-    final below = _spaceBelow(size);
-    // Above unless it does not fit and below is roomier — the source's
-    // preferred side wins every tie.
-    final placeAbove = childSize.height <= above || above >= below;
-
-    final dy = placeAbove
-        ? anchor.top - _gap - childSize.height
-        : anchor.bottom + _gap;
-
-    final minX = safeArea.left + _margin;
-    final maxX = math.max(
-      size.width - safeArea.right - _margin - childSize.width,
-      minX,
-    );
-    final minY = safeArea.top + _margin;
-    final maxY = math.max(
-      size.height - safeArea.bottom - _margin - childSize.height,
-      minY,
-    );
-    return Offset(anchor.left.clamp(minX, maxX), dy.clamp(minY, maxY));
-  }
-
-  @override
-  bool shouldRelayout(_MenuLayoutDelegate old) =>
-      old.anchor != anchor || old.safeArea != safeArea;
-}
-
-/// The `+` popover's rows, with the roving-focus model a menu is expected to
-/// have: the first choosable row takes focus on open, Up/Down move between rows
-/// (wrapping, skipping disabled ones), Home/End jump to the ends, Enter/Space
-/// choose, and Esc closes with focus returning to the trigger.
-class _ActionsMenu extends StatefulWidget {
-  const _ActionsMenu({
-    required this.colors,
-    required this.actions,
-    required this.onAction,
-    required this.onDismiss,
-  });
-
-  final BeuiColors colors;
-  final List<BeuiPromptAction> actions;
-  final ValueChanged<String> onAction;
-  final VoidCallback onDismiss;
-
-  @override
-  State<_ActionsMenu> createState() => _ActionsMenuState();
-}
-
-class _ActionsMenuState extends State<_ActionsMenu> {
-  late List<FocusNode> _nodes;
-  int _active = -1;
-
-  @override
-  void initState() {
-    super.initState();
-    _buildNodes();
-    // Focus the first choosable row once the overlay is on screen, so the menu
-    // is immediately drivable from the keyboard that opened it.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final first = widget.actions.indexWhere((a) => a.enabled);
-      if (first >= 0) _focus(first);
-    });
-  }
-
-  void _buildNodes() {
-    _nodes = [
-      for (var i = 0; i < widget.actions.length; i++)
-        FocusNode(debugLabel: 'BeuiPromptAction $i'),
-    ];
-  }
-
-  @override
-  void didUpdateWidget(_ActionsMenu old) {
-    super.didUpdateWidget(old);
-    if (widget.actions.length != old.actions.length) {
-      for (final n in _nodes) {
-        n.dispose();
-      }
-      _buildNodes();
-    }
-  }
-
-  @override
-  void dispose() {
-    for (final n in _nodes) {
-      n.dispose();
-    }
-    super.dispose();
-  }
-
-  void _focus(int i) {
-    if (i < 0 || i >= _nodes.length) return;
-    setState(() => _active = i);
-    _nodes[i].requestFocus();
-  }
-
-  /// Steps [delta] rows, skipping disabled entries and wrapping at the ends.
-  void _move(int delta) {
-    final n = widget.actions.length;
-    if (n == 0) return;
-    var i = _active < 0 ? (delta > 0 ? -1 : 0) : _active;
-    for (var step = 0; step < n; step++) {
-      i = (i + delta) % n;
-      if (i < 0) i += n;
-      if (widget.actions[i].enabled) {
-        _focus(i);
-        return;
-      }
-    }
-  }
-
-  void _edge({required bool last}) {
-    final i = last
-        ? widget.actions.lastIndexWhere((a) => a.enabled)
-        : widget.actions.indexWhere((a) => a.enabled);
-    if (i >= 0) _focus(i);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Shortcuts(
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(
-          TraversalDirection.down,
-        ),
-        SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
-          TraversalDirection.up,
-        ),
-        SingleActivator(LogicalKeyboardKey.home): _MenuEdgeIntent(last: false),
-        SingleActivator(LogicalKeyboardKey.end): _MenuEdgeIntent(last: true),
-      },
-      child: Actions(
-        actions: <Type, Action<Intent>>{
-          // Handled here rather than by default traversal so the ring wraps and
-          // disabled rows are skipped — a menu, not a tab order.
-          DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
-            onInvoke: (intent) {
-              switch (intent.direction) {
-                case TraversalDirection.down:
-                  _move(1);
-                case TraversalDirection.up:
-                  _move(-1);
-                case TraversalDirection.left:
-                case TraversalDirection.right:
-                  break;
-              }
-              return null;
-            },
-          ),
-          _MenuEdgeIntent: CallbackAction<_MenuEdgeIntent>(
-            onInvoke: (intent) {
-              _edge(last: intent.last);
-              return null;
-            },
-          ),
-          DismissIntent: CallbackAction<DismissIntent>(
-            onInvoke: (_) {
-              widget.onDismiss();
-              return null;
-            },
-          ),
-        },
-        child: Semantics(
-          container: true,
-          explicitChildNodes: true,
-          label: 'Prompt actions',
-          child: Padding(
-            padding: const EdgeInsets.all(6), // p-1.5
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < widget.actions.length; i++)
-                  _ActionRow(
-                    colors: widget.colors,
-                    action: widget.actions[i],
-                    focusNode: _nodes[i],
-                    onFocused: () => setState(() => _active = i),
-                    onTap: widget.actions[i].enabled
-                        ? () => widget.onAction(widget.actions[i].value)
-                        : null,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Home/End inside a menu.
-class _MenuEdgeIntent extends Intent {
-  const _MenuEdgeIntent({required this.last});
-
-  /// True for End (last row), false for Home (first row).
-  final bool last;
-}
-
-class _ActionRow extends StatefulWidget {
-  const _ActionRow({
-    required this.colors,
-    required this.action,
-    required this.focusNode,
-    required this.onFocused,
-    required this.onTap,
-  });
-
-  final BeuiColors colors;
-  final BeuiPromptAction action;
-  final FocusNode focusNode;
-  final VoidCallback onFocused;
-  final VoidCallback? onTap;
-
-  @override
-  State<_ActionRow> createState() => _ActionRowState();
-}
-
-class _ActionRowState extends State<_ActionRow> {
-  bool _hovered = false;
-  bool _focusVisible = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onTap != null;
-    // Keyboard focus and pointer hover land on the same highlight, so the row
-    // under the caret reads identically however you got there.
-    final highlight = enabled && (_hovered || _focusVisible);
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: widget.action.label,
-      hint: widget.action.description,
-      onTap: widget.onTap,
-      child: FocusableActionDetector(
-        focusNode: widget.focusNode,
-        enabled: enabled,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap?.call();
-              return null;
-            },
-          ),
-        },
-        onFocusChange: (value) {
-          if (value) widget.onFocused();
-        },
-        onShowFocusHighlight: (value) => setState(() => _focusVisible = value),
-        onShowHoverHighlight: (value) => setState(() => _hovered = value),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.ease,
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            decoration: BoxDecoration(
-              color: highlight ? widget.colors.muted : null,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Opacity(
-              opacity: enabled ? 1 : 0.5,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (widget.action.icon != null) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: Center(
-                          child: IconTheme(
-                            data: IconThemeData(
-                              size: 16,
-                              color: widget.colors.mutedForeground,
-                            ),
-                            child: widget.action.icon!,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.action.label,
-                          style: TextStyle(
-                            fontSize: 14,
-                            letterSpacing: 0, // tracking-normal
-                            color: widget.colors.foreground,
-                          ),
-                        ),
-                        if (widget.action.description != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.action.description!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 16 / 12,
-                              letterSpacing: 0, // tracking-normal
-                              color: widget.colors.mutedForeground,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Model picker
-//
-// One implementation, always: the gooey, keyboard-navigable [BeuiSelect],
-// whether or not a model carries an icon — [BeuiSelectOption]'s `icon` slot
-// covers that case, so a glyph is never a reason to swap to a different,
-// pointer-only picker.
-// ---------------------------------------------------------------------------
-
-class _ModelPicker extends StatelessWidget {
-  const _ModelPicker({
-    required this.enabled,
-    required this.models,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final bool enabled;
-  final List<BeuiPromptModel> models;
-  final String? value;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 208),
-      child: BeuiSelect(
-        options: [
-          for (final m in models)
-            BeuiSelectOption(
-              value: m.value,
-              label: m.label,
-              icon: m.icon,
-              enabled: m.enabled,
-            ),
-        ],
-        value: value,
-        onChanged: onChanged,
-        enabled: enabled,
-        variant: BeuiSelectVariant.compact,
-        placeholder: 'Choose model',
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Send / stop
-// ---------------------------------------------------------------------------
-
-class _SendStopButton extends StatelessWidget {
-  const _SendStopButton({
-    required this.colors,
-    required this.reduce,
-    required this.swapMotion,
-    required this.loading,
-    required this.canSubmit,
-    required this.pulse,
-    required this.onSubmit,
-    required this.onStop,
-  });
-
-  final BeuiColors colors;
-  final bool reduce;
-  final Motion swapMotion;
-  final bool loading;
-  final bool canSubmit;
-
-  /// Increments each time Enter was pressed mid-stream. See [_StopPulse].
-  final int pulse;
-  final VoidCallback onSubmit;
-  final VoidCallback? onStop;
-
-  @override
-  Widget build(BuildContext context) {
-    // A stop square you cannot press is a lie: it looks like the one control
-    // that could interrupt the stream, and does nothing. Without an `onStop`
-    // it becomes a plain busy indicator, which is what it actually is.
-    final stoppable = onStop != null;
-    final enabled = loading ? stoppable : canSubmit;
-
-    return BeuiMinHitTarget(
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: loading
-            ? (stoppable
-                  ? BeuiAgentTheme.of(context).strings.stopGenerating
-                  : 'Generating')
-            : 'Send prompt',
-        child: _StopPulse(
-          pulse: pulse,
-          active: loading,
+          link: link,
+          width: constraints.hasBoundedWidth ? constraints.maxWidth : null,
           reduce: reduce,
-          child: BeuiButton(
-            variant: BeuiButtonVariant.primary,
-            size: BeuiButtonSize.icon,
-            onPressed: !enabled
-                ? null
-                : loading
-                ? onStop
-                : onSubmit,
-            child: _SwapIcon(
-              loading: loading,
-              stoppable: stoppable,
-              reduce: reduce,
-              swapMotion: swapMotion,
-              color: colors.primaryForeground,
-            ),
-          ),
+          borderWidth: agent.structure.borderWidth,
+          commands: view.matches,
+          activeValue: view.active?.value,
+          glide: _glide,
+          label: t('commands'),
+          announcement: announcement,
+          tapGroup: _tapGroup,
+          onPick: _pickCommand,
+          onHover: _hoverCommand,
         ),
+        child: composer,
       ),
     );
   }
-}
-
-/// A one-shot flash when [pulse] changes — the visible answer to "I pressed
-/// Enter and nothing happened".
-///
-/// Enter cannot send mid-stream, so it draws the eye to the control that *can*
-/// act instead. Under reduced motion the scale is dropped and only the dip in
-/// opacity remains: movement out, opacity kept, per the project's per-channel
-/// rule.
-class _StopPulse extends StatefulWidget {
-  const _StopPulse({
-    required this.pulse,
-    required this.active,
-    required this.reduce,
-    required this.child,
-  });
-
-  final int pulse;
-  final bool active;
-  final bool reduce;
-  final Widget child;
-
-  @override
-  State<_StopPulse> createState() => _StopPulseState();
-}
-
-class _StopPulseState extends State<_StopPulse>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _flash;
-
-  @override
-  void initState() {
-    super.initState();
-    // Constructed here, never lazily: a `late final` initialiser that only the
-    // guarded paths touch ends up running inside dispose(), building a Ticker
-    // on an element that is already unmounting.
-    _flash = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 180),
-    );
-  }
-
-  @override
-  void didUpdateWidget(_StopPulse old) {
-    super.didUpdateWidget(old);
-    if (widget.pulse != old.pulse && widget.active) _flash.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _flash.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _flash,
-      builder: (context, child) {
-        if (_flash.value == 0) return child!;
-        // One symmetric out-and-back across the flash.
-        final t = math.sin(_flash.value * math.pi);
-        Widget body = Opacity(opacity: 1 - 0.35 * t, child: child);
-        if (!widget.reduce) {
-          body = Transform.scale(scale: 1 + 0.12 * t, child: body);
-        }
-        return body;
-      },
-      child: widget.child,
-    );
-  }
-}
-
-/// AnimatePresence-style send <-> stop icon swap on [beuiSpringSwap].
-///
-/// Source: opacity 0->1, y 3->0, scale 0.8->1 enter; exit y -3 / scale 0.8.
-/// Reduced motion: opacity only (snap position/scale).
-class _SwapIcon extends StatelessWidget {
-  const _SwapIcon({
-    required this.loading,
-    required this.stoppable,
-    required this.reduce,
-    required this.swapMotion,
-    required this.color,
-  });
-
-  final bool loading;
-  final bool stoppable;
-  final bool reduce;
-  final Motion swapMotion;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final String key;
-    final Widget icon;
-    if (loading && stoppable) {
-      key = 'stop';
-      icon = SizedBox.square(
-        dimension: 12,
-        child: CustomPaint(painter: _StopSquarePainter(color: color)),
-      );
-    } else if (loading) {
-      // Nothing to stop — say "busy", not "press me".
-      key = 'busy';
-      icon = _BusySpinner(color: color, reduce: reduce);
-    } else {
-      key = 'send';
-      icon = Icon(
-        BeuiAgentTheme.of(context).icons.send,
-        size: 16,
-        color: color,
-      );
-    }
-
-    if (reduce || swapMotion is NoMotion) {
-      return KeyedSubtree(key: ValueKey(key), child: icon);
-    }
-
-    // The source's swap has a documented *exit* (y -3, scale 0.8, fade) that
-    // never ran: the outgoing icon was replaced outright and only the incoming
-    // one animated, so the swap read as a hard cut into a spring.
-    // AnimatedSwitcher keeps the outgoing child alive long enough to play it,
-    // and the exit is the faster half of the pair — the house rule.
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 260),
-      reverseDuration: const Duration(milliseconds: 140),
-      switchInCurve: beuiEaseOut,
-      switchOutCurve: beuiEaseOut,
-      layoutBuilder: (current, previous) =>
-          Stack(alignment: Alignment.center, children: [...previous, ?current]),
-      transitionBuilder: (child, animation) =>
-          _SwapTransition(animation: animation, child: child),
-      child: KeyedSubtree(key: ValueKey(key), child: icon),
-    );
-  }
-}
-
-/// Source enter `opacity 0->1, y 3->0, scale 0.8->1`; the exit mirrors it
-/// upward (`y -> -3`), so the outgoing glyph leaves the way the incoming one
-/// arrives.
-class _SwapTransition extends StatelessWidget {
-  const _SwapTransition({required this.animation, required this.child});
-
-  final Animation<double> animation;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (context, inner) {
-        final exiting = animation.status == AnimationStatus.reverse;
-        final t = animation.value.clamp(0.0, 1.0);
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, (exiting ? -3 : 3) * (1 - t)),
-            child: Transform.scale(scale: 0.8 + 0.2 * t, child: inner),
-          ),
-        );
-      },
-      child: child,
-    );
-  }
-}
-
-/// The busy mark shown while loading with no `onStop` — a rotating spinner,
-/// static under reduced motion.
-class _BusySpinner extends StatefulWidget {
-  const _BusySpinner({required this.color, required this.reduce});
-
-  final Color color;
-  final bool reduce;
-
-  @override
-  State<_BusySpinner> createState() => _BusySpinnerState();
-}
-
-class _BusySpinnerState extends State<_BusySpinner>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _spin;
-
-  @override
-  void initState() {
-    super.initState();
-    _spin = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    );
-    if (!widget.reduce) _spin.repeat();
-  }
-
-  @override
-  void didUpdateWidget(_BusySpinner old) {
-    super.didUpdateWidget(old);
-    if (widget.reduce && _spin.isAnimating) {
-      _spin
-        ..stop()
-        ..value = 0;
-    } else if (!widget.reduce && !_spin.isAnimating) {
-      _spin.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _spin.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final glyph = Icon(
-      BeuiAgentTheme.of(context).icons.spinner,
-      size: 16,
-      color: widget.color,
-    );
-    if (widget.reduce) return glyph;
-    return RepaintBoundary(
-      child: RotationTransition(turns: _spin, child: glyph),
-    );
-  }
-}
-
-/// The stop mark — source `<Square className="size-3 fill-current" />`.
-///
-/// An [Icon] can only draw the icon font's stroked outline, which reads as a
-/// hollow box against the white disc. Lucide authors `square` as an 18×18 rect
-/// with `rx=2` in a 24-unit box, stroked 2 units wide; `fill-current` fills and
-/// strokes the same path (spec §3: paint it, never bundle an asset).
-class _StopSquarePainter extends CustomPainter {
-  const _StopSquarePainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width / 24;
-    final rect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(3 * s, 3 * s, 18 * s, 18 * s),
-      Radius.circular(2 * s),
-    );
-    final paint = Paint()..color = color;
-    canvas
-      ..drawRRect(rect, paint)
-      ..drawRRect(
-        rect,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2 * s
-          ..strokeJoin = StrokeJoin.round,
-      );
-  }
-
-  @override
-  bool shouldRepaint(_StopSquarePainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 // ---------------------------------------------------------------------------
 // Attachment rail
 // ---------------------------------------------------------------------------
 
-/// Chip height — sized so a 20px thumbnail clears its 4px inset on both sides.
-const double _chipHeight = 28;
+/// Chip height: 28px, so a 20px thumbnail clears its 4px inset on both sides,
+/// and taller when large text needs it.
+double _chipHeight(BuildContext context) =>
+    math.max(28, MediaQuery.textScalerOf(context).scale(12) * 1.5 + 8);
 
 /// The horizontal chip rail above the field.
 ///
@@ -1963,7 +1255,7 @@ class _AttachmentRail extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: SizedBox(
-        height: _chipHeight,
+        height: _chipHeight(context),
         child: Semantics(
           container: true,
           explicitChildNodes: true,
@@ -2142,7 +1434,7 @@ class _AttachmentChip extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: SizedBox(height: _chipHeight, child: body),
+        child: SizedBox(height: _chipHeight(context), child: body),
       ),
     );
   }
@@ -2179,7 +1471,24 @@ class _UploadWashState extends State<_UploadWash>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     );
-    if (widget.progress == null && !widget.reduce) _sweep.repeat();
+    _syncSweep();
+  }
+
+  @override
+  void didUpdateWidget(_UploadWash old) {
+    super.didUpdateWidget(old);
+    _syncSweep();
+  }
+
+  /// Runs only while there is no progress to show.
+  void _syncSweep() {
+    final sweeping = widget.progress == null && !widget.reduce;
+    if (sweeping == _sweep.isAnimating) return;
+    if (sweeping) {
+      _sweep.repeat();
+    } else {
+      _sweep.stop();
+    }
   }
 
   @override
@@ -2261,7 +1570,7 @@ class _ChipActionState extends State<_ChipAction> {
         enabled: enabled,
         label: widget.label,
         onTap: widget.onPressed,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           enabled: enabled,
           mouseCursor: enabled
               ? SystemMouseCursors.click

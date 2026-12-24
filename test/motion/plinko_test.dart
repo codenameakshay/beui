@@ -7,7 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 Widget _app(Widget child, {bool reducedMotion = false}) => MaterialApp(
   theme: ThemeData(extensions: [BeuiColors.dark()]),
   home: MediaQuery(
-    data: MediaQueryData(disableAnimations: reducedMotion),
+    // A real size: the tooltip caps its width at the screen width less 16px.
+    data: MediaQueryData(
+      size: const Size(800, 600),
+      disableAnimations: reducedMotion,
+    ),
     child: Scaffold(
       body: SingleChildScrollView(child: Center(child: child)),
     ),
@@ -244,5 +248,24 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
 
     expect(landingCount, 0);
+  });
+
+  testWidgets('reduced motion still fades the slot pulse out', (tester) async {
+    await tester.pumpWidget(
+      _app(const BeuiPlinko(rows: 8), reducedMotion: true),
+    );
+    await tester.tap(find.text('Drop ball'));
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    // One rounded rectangle per slot: a pulse would draw one more.
+    final board = find.byWidgetPredicate(
+      (widget) =>
+          widget is CustomPaint &&
+          widget.painter.runtimeType.toString() == '_PlinkoPainter',
+    );
+    expect(tester.renderObject(board), paintsExactlyCountTimes(#drawRRect, 9));
   });
 }

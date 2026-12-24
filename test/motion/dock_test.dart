@@ -50,15 +50,17 @@ double? _scaleOf(WidgetTester tester, IconData icon) {
   return tester.widget<Transform>(transforms.first).transform.storage[0];
 }
 
-/// The active pill — the rounded-xl (r=12) highlight behind the active item.
+/// The active pill: the one round box in the dock with no border and no shadow.
 Finder _pillFinder() => find.descendant(
   of: find.byType(BeuiDock),
   matching: find.byWidgetPredicate(
     (w) =>
         w is DecoratedBox &&
         w.decoration is BoxDecoration &&
+        (w.decoration as BoxDecoration).border == null &&
+        (w.decoration as BoxDecoration).boxShadow == null &&
         (w.decoration as BoxDecoration).borderRadius ==
-            BorderRadius.circular(12),
+            BorderRadius.circular(999),
   ),
 );
 
@@ -99,7 +101,7 @@ void main() {
       expect(_pillCount(tester), 1);
     });
 
-    testWidgets('bar is frosted glass: one backdrop blur at sigma 12', (
+    testWidgets('bar is frosted glass: one backdrop blur of 24px', (
       tester,
     ) async {
       await tester.pumpWidget(_app());
@@ -112,10 +114,10 @@ void main() {
       // Exactly one frosted surface (backdrop-blur-xl) behind the bar.
       expect(filters, findsOneWidget);
 
-      // backdrop-blur-xl = 24px CSS blur → sigma 24/2 = 12.
+      // backdrop-blur-xl is 24px, and a CSS blur length is the sigma.
       final filter = tester.widget<BackdropFilter>(filters).filter;
       expect(filter, isA<ImageFilter>());
-      expect(filter.toString(), contains('12.0'));
+      expect(filter.toString(), contains('24.0'));
     });
 
     testWidgets('active pill glides to the newly active item', (tester) async {

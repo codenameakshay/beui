@@ -92,9 +92,9 @@ void main() {
 
       expect(find.byIcon(LucideIcons.circle_alert), findsOneWidget);
       expect(find.text('Generation failed'), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
 
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Try again'));
       await tester.pump();
       expect(retried, isTrue);
     });
@@ -103,7 +103,7 @@ void main() {
       await tester.pumpWidget(_host(status: BeuiImageGenerationStatus.error));
       await tester.pump();
 
-      expect(find.text('Retry'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
     });
 
     testWidgets('renders prompt under status', (tester) async {
@@ -457,7 +457,7 @@ void main() {
         ),
       );
       await pumpFrames(tester, 30);
-      await tester.tap(find.text('Retry'), warnIfMissed: false);
+      await tester.tap(find.text('Try again'), warnIfMissed: false);
       await tester.pump();
       expect(retries, 0);
     });
@@ -473,7 +473,7 @@ void main() {
         ),
       );
       await pumpFrames(tester, 30);
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Try again'));
       await tester.pump();
       expect(retries, 1);
     });

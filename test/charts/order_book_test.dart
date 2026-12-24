@@ -78,7 +78,9 @@ void main() {
       expect(find.textContaining('Spread 2.00'), findsOneWidget);
       expect(find.textContaining('Avg 98.40'), findsOneWidget);
       expect(
-        tester.getSemantics(find.bySemanticsLabel(RegExp('bid, 98.00'))),
+        tester.getSemantics(
+          find.bySemanticsLabel(RegExp('^Price 98.00, Size ')),
+        ),
         isNotNull,
       );
       semantics.dispose();
@@ -121,7 +123,10 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(_surface());
-    expect(find.text('Hover a level to inspect depth'), findsOneWidget);
+    expect(
+      find.text('Hover a level to see the cost of filling up to it'),
+      findsOneWidget,
+    );
 
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer();

@@ -1,21 +1,53 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show FontFeature, ImageFilter;
+import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '../tokens/shadows.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import '_transcript.dart';
 import 'message.dart';
+import 'tooltip.dart';
+
+/// English strings for [BeuiMessageScroller]. Override per instance with
+/// `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `messageScroller`, the same keys as the source's
+/// `messageScrollerMessages`. `{index}` and `{total}` fill the rail's labels.
+/// Order: per-instance `labels`, the app's provider, then the themed
+/// [BeuiAgentStrings] for the keys it covers, then these English defaults.
+const Map<String, String> beuiMessageScrollerMessages = {
+  'label': 'Conversation',
+  'jumpToLatest': 'Jump to latest',
+  'navigationLabel': 'Message navigation',
+  'preview': 'Message',
+  'goToUser': 'Go to user message {index} of {total}',
+  'goToAssistant': 'Go to assistant message {index} of {total}',
+  'goToMessage': 'Go to conversation message {index} of {total}',
+};
+
+/// A translated string. A key the caller or the app overrides wins; otherwise
+/// the themed [BeuiAgentStrings] value is used, so a theme keeps working.
+String _themedOr(BeuiTranslator t, String key, String themed) {
+  final overridden =
+      (t.labels?.containsKey(key) ?? false) ||
+      (t.provided?.containsKey(key) ?? false);
+  return overridden ? t(key) : themed;
+}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -64,6 +96,16 @@ class BeuiMessageScrollerRailItem {
 // Anchor registration (Flutter stand-in for DOM `[data-slot="message"]` scan)
 // ---------------------------------------------------------------------------
 
+/// The index of a lazy row, so prepended rows can be told from new ones.
+class _RowIndex extends InheritedWidget {
+  const _RowIndex({required this.index, required super.child});
+
+  final int index;
+
+  @override
+  bool updateShouldNotify(_RowIndex oldWidget) => index != oldWidget.index;
+}
+
 class _AnchorEntry {
   _AnchorEntry({
     required this.id,
@@ -75,6 +117,17 @@ class _AnchorEntry {
 
   final String id;
   final GlobalKey key;
+
+  /// The lazy row the anchor sits in, or null in an eager transcript.
+  int? get index =>
+      key.currentContext?.getInheritedWidgetOfExactType<_RowIndex>()?.index;
+
+  /// The anchor's laid-out box, or null while it has none.
+  RenderBox? get box {
+    final box = key.currentContext?.findRenderObject();
+    return box is RenderBox && box.attached && box.hasSize ? box : null;
+  }
+
   String? label;
   String? description;
   BeuiMessageFrom? from;
@@ -267,6 +320,7 @@ class BeuiMessageScroller extends StatefulWidget {
     this.showJumpToLatest = true,
     this.jumpToLatestLabel,
     this.onUnreadCountChange,
+    this.labels,
     super.key,
   }) : itemCount = null,
        itemBuilder = null;
@@ -306,6 +360,7 @@ class BeuiMessageScroller extends StatefulWidget {
     this.showJumpToLatest = true,
     this.jumpToLatestLabel,
     this.onUnreadCountChange,
+    this.labels,
     super.key,
   }) : child = null,
        assert(itemCount >= 0);
@@ -383,21 +438,28 @@ class BeuiMessageScroller extends StatefulWidget {
   /// Scroll physics for the viewport. Defaults to platform clamping physics.
   final ScrollPhysics? scrollPhysics;
 
-  /// Shows the built-in "jump to latest" pill when the reader has scrolled
-  /// away from the live edge (default true).
+  /// Shows the built-in "jump to latest" button when the reader has scrolled
+  /// away from the live edge while following output (source `jumpButton`,
+  /// default true).
   ///
-  /// The pill carries an unread count of messages that arrived while detached.
-  /// Set false to render nothing and drive your own affordance from
-  /// [onFollowChange] / [onUnreadCountChange] + [BeuiMessageScrollerState.scrollToEnd].
+  /// The button is an icon-only circle with a tooltip. Set false to render
+  /// nothing and drive your own affordance from [onFollowChange] /
+  /// [onUnreadCountChange] + [BeuiMessageScrollerState.scrollToEnd].
   final bool showJumpToLatest;
 
-  /// Accessible label and tooltip for the jump-to-latest pill. Overrides
+  /// Accessible label and tooltip for the jump-to-latest button. Overrides
   /// [BeuiAgentStrings.jumpToLatest] for this scroller.
   final String? jumpToLatestLabel;
 
   /// Reports the number of messages that have arrived since the reader left
-  /// the live edge. Fires with 0 when the reader returns.
+  /// the live edge. Fires with 0 when the reader returns. The jump
+  /// button says the count to screen readers but does not draw it, as the
+  /// source.
   final ValueChanged<int>? onUnreadCountChange;
+
+  /// Per-instance strings, keyed as [beuiMessageScrollerMessages]. They win
+  /// over the app's provider and the themed defaults.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiMessageScroller> createState() => BeuiMessageScrollerState();
@@ -430,8 +492,23 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
   /// animation, and the next follow jumps instead.
   bool _animatingFollow = false;
 
-  /// Messages registered since the reader left the live edge.
+  /// The frame time of the last growth that was followed.
+  Duration _lastGrowth = const Duration(days: -1);
+
+  /// Messages that arrived since the reader left the live edge.
   int _unread = 0;
+
+  /// Anchors registered in this frame, not yet counted.
+  final Set<String> _arrived = <String>{};
+
+  /// The reader has a finger on the transcript, or its fling is still running.
+  /// A follow in that time would take the scroll out of their hand.
+  bool _userScrolling = false;
+
+  /// Jumping to the end of a transcript that has just opened.
+  bool _landing = false;
+
+  final FocusNode _focus = FocusNode(debugLabel: 'BeuiMessageScroller');
 
   final GlobalKey<BeuiTranscriptLiveRegionState> _liveRegionKey =
       GlobalKey<BeuiTranscriptLiveRegionState>();
@@ -447,11 +524,30 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
   void initState() {
     super.initState();
     _following = widget.followOutput;
-    if (widget.followOutput) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) scrollToEnd(smooth: false);
-      });
-    }
+    if (widget.followOutput) _landAfterFrame();
+  }
+
+  /// Opens at the end. A lazy list learns its real length only as its last
+  /// rows are built, so it may take a few jumps.
+  void _landAfterFrame([int tries = 20]) {
+    _landing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final lost = !isFollowing || !_controller.hasClients;
+      if (lost || (tries < 20 && _atEnd) || tries == 0) {
+        _landing = false;
+        return;
+      }
+      scrollToEnd(smooth: false);
+      _landAfterFrame(tries - 1);
+      // The jump may not have asked for one.
+      WidgetsBinding.instance.scheduleFrame();
+    });
+  }
+
+  bool get _atEnd {
+    final position = _controller.position;
+    return (position.maxScrollExtent - position.pixels).abs() <= 0.5;
   }
 
   @override
@@ -464,20 +560,23 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     }
     if (widget.followOutput && !oldWidget.followOutput) {
       _following = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) scrollToEnd(smooth: false);
-      });
+      _landAfterFrame();
     } else if (!widget.followOutput && oldWidget.followOutput) {
       _following = false;
     }
     // Content rebuild (streaming / append) — re-pin when following.
-    if (isFollowing) _scheduleFollowIfNeeded();
+    if (isFollowing) {
+      _scheduleFollowIfNeeded();
+    } else if ((widget.itemCount ?? 0) > (oldWidget.itemCount ?? 0)) {
+      _countLazyRows(widget.itemCount! - (oldWidget.itemCount ?? 0));
+    }
   }
 
   @override
   void dispose() {
     _programmaticClear?.cancel();
     _internalController?.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -495,18 +594,70 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     widget.onFollowChange?.call(next);
   }
 
-  /// Counts one newly registered message toward the unread badge.
+  void _addUnread(int count) {
+    if (count <= 0) return;
+    setState(() => _unread += count);
+    widget.onUnreadCountChange?.call(_unread);
+  }
+
+  /// Counts one newly registered message toward the unread count.
   ///
   /// Anchors register from `didChangeDependencies`, i.e. inside the build
   /// phase, so the state change is deferred to the next frame rather than
-  /// calling `setState` mid-build.
-  void _bumpUnread() {
-    if (isFollowing) return;
+  /// calling `setState` mid-build. By then the message has a place: one with an
+  /// older message below it is history loaded above, not news. A lazy
+  /// transcript registers rows as they scroll in, so it counts by
+  /// [BeuiMessageScroller.itemCount] instead.
+  void _bumpUnread(String id) {
+    if (isFollowing || widget.itemBuilder != null) return;
+    _arrived.add(id);
+    if (_arrived.length > 1) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final arrived = {..._arrived};
+      _arrived.clear();
+      if (!mounted || isFollowing) return;
+      var newest = double.negativeInfinity;
+      for (final entry in _anchors.values) {
+        if (arrived.contains(entry.id)) continue;
+        newest = math.max(newest, _topOf(entry));
+      }
+      _addUnread(
+        arrived
+            .map((id) => _anchors[id])
+            .nonNulls
+            .where((entry) => _topOf(entry) > newest)
+            .length,
+      );
+    });
+  }
+
+  /// Counts [added] lazy rows, less the ones that went in above the reader:
+  /// those move the rows on screen to a higher index.
+  void _countLazyRows(int added) {
+    final before = {for (final entry in _anchors.values) entry.id: entry.index};
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || isFollowing) return;
-      setState(() => _unread++);
-      widget.onUnreadCountChange?.call(_unread);
+      int? above;
+      for (final MapEntry(key: id, value: index) in before.entries) {
+        final now = _anchors[id]?.index;
+        if (index == null || now == null) continue;
+        above = math.max(above ?? 0, now - index);
+      }
+      // Rows that all left the screen at once were pushed off by the new ones.
+      above ??= before.isEmpty ? 0 : added;
+      _addUnread(added - above);
     });
+  }
+
+  double _topOf(_AnchorEntry entry) =>
+      entry.box?.localToGlobal(Offset.zero).dy ?? double.negativeInfinity;
+
+  /// Puts the anchors in the order they are on screen. They register as they
+  /// are built, so history loaded above arrives last.
+  void _sortAnchors() {
+    if (_anchors.values.any((entry) => entry.box == null)) return;
+    final tops = {for (final entry in _anchors.values) entry.id: _topOf(entry)};
+    mergeSort(_anchorOrder, compare: (a, b) => tops[a]!.compareTo(tops[b]!));
   }
 
   void _register(_AnchorEntry entry) {
@@ -520,7 +671,7 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
         _anchors[entry.id] = entry;
       }
     } else {
-      _bumpUnread();
+      _bumpUnread(entry.id);
       _anchors[entry.id] = entry;
       _anchorOrder.add(entry.id);
     }
@@ -555,22 +706,49 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _postFramePending = false;
       if (!mounted) return;
+      _sortAnchors();
       _updateActiveRailItem();
       setState(() {});
     });
   }
 
   void _scheduleFollowIfNeeded() {
-    if (!isFollowing) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !isFollowing) return;
-      if (!_controller.hasClients) return;
-      final max = _controller.position.maxScrollExtent;
-      if ((max - _controller.offset).abs() > 0.5 || max != _lastMaxExtent) {
-        _lastMaxExtent = max;
-        scrollToEnd(smooth: widget.smooth);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _followIfNeeded());
+  }
+
+  void _followIfNeeded() {
+    if (!mounted || !isFollowing || _userScrolling || _landing) return;
+    if (!_controller.hasClients) return;
+    final max = _controller.position.maxScrollExtent;
+    // Already there, or a glide is on its way to this very end.
+    if (max == _lastMaxExtent && (_animatingFollow || _atEnd)) return;
+    // Growth close behind the last is a stream, and jumps. A glide for every
+    // token would trail the end for as long as the stream runs.
+    final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    final streaming = now - _lastGrowth < _followDuration;
+    _lastGrowth = now;
+    scrollToEnd(smooth: widget.smooth && !streaming);
+  }
+
+  /// The content or the viewport changed size: a row grew by itself, a lazy
+  /// list learned its length, the keyboard opened, the conversation was
+  /// cleared. Runs after the frame.
+  bool _onMetrics(ScrollMetricsNotification notification) {
+    if (notification.depth != 0 || !mounted || !widget.followOutput) {
+      return false;
+    }
+    if (_following) {
+      // A lazy list's length wavers as a glide builds its rows. The glide
+      // checks where it landed when it is done.
+      if (!_animatingFollow || widget.itemBuilder == null) _followIfNeeded();
+    } else if (!_programmatic && !_userScrolling) {
+      final metrics = notification.metrics;
+      // Content that shrank left the reader at the end without a scroll.
+      if (metrics.maxScrollExtent - metrics.pixels <= widget.followThreshold) {
+        _setFollowing(true);
       }
-    });
+    }
+    return false;
   }
 
   /// Scrolls to the live edge. Public for hosts/tests.
@@ -595,14 +773,21 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
 
     if (useSmooth) {
       _animatingFollow = true;
-      _controller
-          .animateTo(max, duration: _followDuration, curve: Curves.easeOut)
-          .whenComplete(() => _clearProgrammatic(token));
-      // Source clears the guard after ~320ms even if animation is interrupted.
+      // The guard holds until this glide has actually finished, however long
+      // the frames take. A 320ms timer used to release it first under load, and
+      // the rest of a long glide then read as the reader scrolling away. The
+      // timer below is only a fallback for a glide that never reports back.
       // Token-gated so a *later* follow's guard is never cleared by an earlier
       // timer — the re-arm loop the audit found.
+      _controller
+          .animateTo(max, duration: _followDuration, curve: Curves.easeOut)
+          .whenComplete(() {
+            if (token != _scrollToken) return;
+            _clearProgrammatic(token);
+            _followIfNeeded();
+          });
       _programmaticClear = Timer(
-        _followDuration,
+        _programmaticFallback,
         () => _clearProgrammatic(token),
       );
     } else {
@@ -616,6 +801,10 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
   /// Live-edge glide duration, matching the source's programmatic-scroll lock.
   static const Duration _followDuration = Duration(milliseconds: 320);
 
+  /// Longest a programmatic scroll may hold the guard if it never reports its
+  /// end (source: 1200ms with `scrollend`, 320ms without).
+  static const Duration _programmaticFallback = Duration(milliseconds: 1200);
+
   /// Releases the programmatic guard if [token] is still the current scroll.
   void _clearProgrammatic(int token) {
     if (token != _scrollToken) return;
@@ -628,6 +817,7 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
   /// Scrolls so the anchor with [id] is centered in the viewport.
   /// Selecting the last item re-attaches follow (source rail last-item path).
   void scrollToId(String id) {
+    _sortAnchors();
     final items = _resolvedRailItems();
     if (items.isEmpty) return;
     final lastId = items.last.id;
@@ -658,7 +848,7 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     ).whenComplete(() => _clearProgrammatic(token));
     if (useSmooth) {
       _programmaticClear = Timer(
-        _followDuration,
+        _programmaticFallback,
         () => _clearProgrammatic(token),
       );
     } else {
@@ -666,10 +856,35 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     }
   }
 
+  /// This scroller's strings: `labels`, then the app's provider, then English.
+  BeuiTranslator _translator() => BeuiTranslator.of(
+    context,
+    'messageScroller',
+    beuiMessageScrollerMessages,
+    widget.labels,
+  );
+
+  /// The rail tick's accessible name, through the translator (source
+  /// `goToUser` / `goToAssistant` / `goToMessage`, with the position and total).
+  String _tickLabel(
+    BeuiTranslator t,
+    BeuiMessageFrom? from,
+    int index,
+    int total,
+  ) {
+    final key = from == BeuiMessageFrom.user
+        ? 'goToUser'
+        : from == BeuiMessageFrom.assistant
+        ? 'goToAssistant'
+        : 'goToMessage';
+    return t(key, {'index': index, 'total': total});
+  }
+
   List<BeuiMessageScrollerRailItem> _resolvedRailItems() {
     final explicit = widget.railItems;
     if (explicit != null) return explicit;
 
+    final preview = _translator()('preview');
     final out = <BeuiMessageScrollerRailItem>[];
     for (final id in _anchorOrder) {
       final a = _anchors[id];
@@ -677,7 +892,7 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
       out.add(
         BeuiMessageScrollerRailItem(
           id: a.id,
-          label: a.label ?? 'Message',
+          label: a.label ?? preview,
           description: a.description,
           from: a.from,
         ),
@@ -749,8 +964,12 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     if (notification.depth != 0) return false;
 
     if (notification is UserScrollNotification) {
-      if (notification.direction != ScrollDirection.idle) {
+      _userScrolling = notification.direction != ScrollDirection.idle;
+      if (_userScrolling) {
         _leaveLiveEdge();
+      } else {
+        // Growth that waited for the reader's hand to let go.
+        _scheduleFollowIfNeeded();
       }
     }
 
@@ -769,15 +988,53 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     return false;
   }
 
+  /// The scroll keys of a focused scroll container in a browser. A control
+  /// inside the transcript keeps its own.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowUp ||
-        key == LogicalKeyboardKey.pageUp ||
-        key == LogicalKeyboardKey.home) {
-      _leaveLiveEdge();
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (!node.hasPrimaryFocus || !_controller.hasClients) {
+      return KeyEventResult.ignored;
     }
-    return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    final position = _controller.position;
+    final page = position.viewportDimension * 0.8;
+    final key = event.logicalKey;
+    final double target;
+    if (key == LogicalKeyboardKey.arrowUp) {
+      target = position.pixels - 50;
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      target = position.pixels + 50;
+    } else if (key == LogicalKeyboardKey.pageUp ||
+        (key == LogicalKeyboardKey.space && keys.isShiftPressed)) {
+      target = position.pixels - page;
+    } else if (key == LogicalKeyboardKey.pageDown ||
+        key == LogicalKeyboardKey.space) {
+      target = position.pixels + page;
+    } else if (key == LogicalKeyboardKey.home) {
+      target = position.minScrollExtent;
+    } else if (key == LogicalKeyboardKey.end) {
+      if (widget.followOutput) _setFollowing(true);
+      scrollToEnd();
+      return KeyEventResult.handled;
+    } else {
+      return KeyEventResult.ignored;
+    }
+    _leaveLiveEdge();
+    final to = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.jumpTo(to);
+    } else {
+      // As Flutter's own scroll keys move.
+      _controller.animateTo(
+        to,
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.easeInOut,
+      );
+    }
+    return KeyEventResult.handled;
   }
 
   /// The viewport padding, with a real default.
@@ -811,7 +1068,8 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
           physics: widget.scrollPhysics,
           padding: padding,
           itemCount: widget.itemCount ?? 0,
-          itemBuilder: itemBuilder,
+          itemBuilder: (context, index) =>
+              _RowIndex(index: index, child: itemBuilder(context, index)),
         ),
       );
     }
@@ -824,27 +1082,13 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
         padding: padding,
         // Source `[overflow-anchor:none]` — Flutter has no CSS overflow
         // anchor; programmatic follow replaces browser anchoring.
-        child: _ContentSizeReporter(
-          onSize: (size) {
-            if (!isFollowing) return;
-            if ((size.height - _lastMaxExtent).abs() < 0.5 &&
-                _controller.hasClients &&
-                (_controller.position.maxScrollExtent - _controller.offset)
-                        .abs() <
-                    0.5) {
-              return;
-            }
-            _scheduleFollowIfNeeded();
-          },
-          child: widget.child ?? const SizedBox.shrink(),
-        ),
+        child: widget.child ?? const SizedBox.shrink(),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = BeuiColors.resolve(context);
     final railItems = _resolvedRailItems();
     final isOverflowing =
         _controller.hasClients && _controller.position.maxScrollExtent > 1;
@@ -861,14 +1105,20 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
     // role, so a non-English app relabels the transcript once instead of at
     // every call site.
     final strings = BeuiAgentTheme.of(context).strings;
-    final transcriptLabel = widget.label ?? strings.conversation;
+    final t = _translator();
+    final transcriptLabel =
+        widget.label ?? _themedOr(t, 'label', strings.conversation);
 
     final viewport = _ScrollerFocus(
+      node: _focus,
       onKey: _onKey,
       label: transcriptLabel,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _onScrollNotification,
-        child: _buildScrollable(context, showRail: showRail),
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onMetrics,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScrollNotification,
+          child: _buildScrollable(context, showRail: showRail),
+        ),
       ),
     );
 
@@ -907,13 +1157,16 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
             child: Align(
               child: _JumpToLatest(
                 visible: widget.followOutput && !isFollowing,
-                label: widget.jumpToLatestLabel ?? strings.jumpToLatest,
+                label:
+                    widget.jumpToLatestLabel ??
+                    _themedOr(t, 'jumpToLatest', strings.jumpToLatest),
                 unread: _unread,
-                colors: colors,
                 onTap: () {
                   _setFollowing(true);
                   scrollToEnd(smooth: true);
                 },
+                // The button is about to go, and focus with it.
+                onKeyboardTap: _focus.requestFocus,
               ),
             ),
           ),
@@ -950,9 +1203,17 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
                 end: 4,
                 width: 28,
                 child: _MessageRail(
-                  label: widget.navigationLabel ?? strings.messageNavigation,
+                  label:
+                      widget.navigationLabel ??
+                      _themedOr(
+                        t,
+                        'navigationLabel',
+                        strings.messageNavigation,
+                      ),
                   items: railItems,
                   maxPreviewWidth: hostWidth,
+                  tickLabel: (from, index, total) =>
+                      _tickLabel(t, from, index, total),
                   activeId: _activeRailId.isEmpty
                       ? (railItems.isNotEmpty ? railItems.last.id : '')
                       : _activeRailId,
@@ -973,11 +1234,13 @@ class BeuiMessageScrollerState extends State<BeuiMessageScroller> {
 /// layout so taking focus does not reflow the conversation.
 class _ScrollerFocus extends StatefulWidget {
   const _ScrollerFocus({
+    required this.node,
     required this.onKey,
     required this.label,
     required this.child,
   });
 
+  final FocusNode node;
   final KeyEventResult Function(FocusNode, KeyEvent) onKey;
   final String label;
   final Widget child;
@@ -990,17 +1253,33 @@ class _ScrollerFocusState extends State<_ScrollerFocus> {
   bool _focused = false;
 
   @override
+  void initState() {
+    super.initState();
+    widget.node.addListener(_sync);
+  }
+
+  @override
+  void dispose() {
+    widget.node.removeListener(_sync);
+    super.dispose();
+  }
+
+  /// Its own focus only: a focused control inside shows its own ring.
+  void _sync() {
+    final next = widget.node.hasPrimaryFocus;
+    if (mounted && _focused != next) setState(() => _focused = next);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Semantics(
       label: widget.label,
       focusable: true,
       focused: _focused,
       child: Focus(
+        focusNode: widget.node,
+        includeSemantics: false,
         onKeyEvent: widget.onKey,
-        onFocusChange: (v) {
-          if (_focused == v) return;
-          setState(() => _focused = v);
-        },
         child: BeuiFocusRing(
           focused: _focused,
           borderRadius: BorderRadius.circular(
@@ -1017,40 +1296,49 @@ class _ScrollerFocusState extends State<_ScrollerFocus> {
 // Jump-to-latest pill
 // ---------------------------------------------------------------------------
 
-/// Pill exit — deliberately faster than the spring entrance, per the repo
-/// motion rules.
-const _jumpExitMotion = CurvedMotion(Duration(milliseconds: 140), beuiEaseOut);
+/// Enter: 200ms EASE_OUT, rising 8px while it scales up from 0.95 (source
+/// `JUMP_IN`). Exit: 140ms, faster, per the repo motion rules (source
+/// `JUMP_OUT`).
+const _jumpInMotion = CurvedMotion(Duration(milliseconds: 200), beuiEaseOut);
+const _jumpOutMotion = CurvedMotion(Duration(milliseconds: 140), beuiEaseOut);
 
-/// Reduced-motion cross-fade for the pill: no travel, no scale, keep opacity.
-const _jumpReduceMotion = CurvedMotion(
-  Duration(milliseconds: 120),
-  beuiEaseOut,
-);
+/// The distance the button rises over on entrance (source `y: 8`).
+const double _jumpRise = 8;
 
-/// "Jump to latest" affordance shown while the reader is away from the live
-/// edge.
+/// The scale the button enters from (source `scale: 0.95`).
+const double _jumpStartScale = 0.95;
+
+/// "Jump to latest": an icon-only circle shown while the reader is away from the
+/// live edge (source `size-8 rounded-full border-(--color-border-strong)
+/// bg-card text-muted-foreground`, shadow `0 8px 24px -8px rgb(0 0 0 / 0.16)`,
+/// with an `ArrowDown` at `size-4`).
 ///
-/// The scroller already computed everything this needs — `_following`,
-/// `onFollowChange`, `scrollToEnd()` — and rendered nothing, so a reader who
-/// scrolled up during a stream had no way back other than dragging.
-///
-/// Visual language: a muted pill with a hairline edge, matching
-/// [BeuiMessageMarker]. It springs in (opacity + 8px rise + 0.92→1 scale) and
-/// leaves on a 140ms fade.
+/// Hover moves the glyph to `foreground`. Press scales to 0.97 on the press
+/// spring. A tooltip names it, and the accessible name is the same label. Enter
+/// and Space activate it, and it takes focus like any control.
 class _JumpToLatest extends StatefulWidget {
   const _JumpToLatest({
     required this.visible,
-    required this.label,
     required this.unread,
-    required this.colors,
+    required this.label,
     required this.onTap,
+    required this.onKeyboardTap,
   });
 
+  /// Whether the button is shown. False animates it out and unmounts it.
   final bool visible;
-  final String label;
+
+  /// Messages that arrived while the reader was away. Said, not drawn: the
+  /// source's button is an icon alone.
   final int unread;
-  final BeuiColors colors;
+
+  /// The accessible name and tooltip text.
+  final String label;
+
   final VoidCallback onTap;
+
+  /// Called after [onTap] when a key pressed it.
+  final VoidCallback onKeyboardTap;
 
   @override
   State<_JumpToLatest> createState() => _JumpToLatestState();
@@ -1061,105 +1349,91 @@ class _JumpToLatestState extends State<_JumpToLatest> {
   bool _pressed = false;
   bool _focused = false;
 
+  /// Keeps the button's element when its entrance transform comes and goes, so
+  /// a focused button keeps its focus when the entrance settles.
+  final GlobalKey _buttonKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     final agent = BeuiAgentTheme.of(context);
-    final colors = widget.colors;
+    final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final unread = widget.unread;
-    final label = unread > 0
-        ? '${widget.label}, $unread new ${unread == 1 ? 'message' : 'messages'}'
-        : widget.label;
 
-    // The slop wrapper is outermost, and that placement is
-    // load-bearing — an ancestor RenderBox rejects a pointer outside
-    // its own box before any child's hitTest runs, so a nested
-    // BeuiMinHitTarget is dead weight.
-    final pill = BeuiMinHitTarget(
-      child: Semantics(
-        button: true,
-        label: label,
-        child: Tooltip(
-          message: widget.label,
-          // The Semantics label above already names this control; a
-          // Tooltip that also contributes semantics makes a reader say it twice.
-          excludeFromSemantics: true,
-          child: FocusableActionDetector(
-            mouseCursor: SystemMouseCursors.click,
-            onShowHoverHighlight: (v) => setState(() => _hovered = v),
-            onShowFocusHighlight: (v) => setState(() => _focused = v),
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-            },
-            actions: <Type, Action<Intent>>{
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  widget.onTap();
-                  return null;
-                },
-              ),
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => setState(() => _pressed = true),
-              onTapUp: (_) => setState(() => _pressed = false),
-              onTapCancel: () => setState(() => _pressed = false),
-              onTap: widget.onTap,
-              child: BeuiFocusRing(
-                focused: _focused,
-                borderRadius: BorderRadius.circular(999),
-                child: SingleMotionBuilder(
-                  // 0.97 is this library's press scale.
-                  value: (_pressed && !reduce) ? 0.97 : 1.0,
-                  motion: motionFor(context, beuiSpringPress, isMovement: true),
-                  builder: (context, scale, child) =>
-                      Transform.scale(scale: scale, child: child),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: _hovered ? colors.secondary : colors.muted,
-                      borderRadius: agent.shapes.pill,
-                      border: Border.all(
-                        color: colors.borderStrong,
-                        width: agent.structure.borderWidth,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: colors.foreground.withValues(alpha: 0.10),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
+    final disc = Container(
+      width: 32, // size-8
+      height: 32,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: colors.card,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: colors.borderStrong,
+          width: agent.structure.borderWidth,
+        ),
+        boxShadow: beuiPanelShadow,
+      ),
+      child: Icon(
+        LucideIcons.arrow_down,
+        size: 16, // size-4
+        color: _hovered ? colors.foreground : colors.mutedForeground,
+      ),
+    );
+
+    // The slop wrapper is outermost, and that placement is load-bearing: an
+    // ancestor RenderBox rejects a pointer outside its own box before any
+    // child's hitTest runs.
+    final button = BeuiMinHitTarget(
+      // One node: name, role, action, and the long press the tooltip adds.
+      child: MergeSemantics(
+        child: BeuiTooltip(
+          content: ExcludeSemantics(child: Text(widget.label)),
+          semanticLabel: widget.label,
+          child: Semantics(
+            button: true,
+            label: widget.unread > 0
+                ? '${widget.label}, ${widget.unread} new '
+                      '${widget.unread == 1 ? 'message' : 'messages'}'
+                : widget.label,
+            child: BeuiFocusableDetector(
+              mouseCursor: SystemMouseCursors.click,
+              onShowHoverHighlight: (v) => setState(() {
+                _hovered = v;
+                if (!v) _pressed = false;
+              }),
+              onShowFocusHighlight: (v) => setState(() => _focused = v),
+              shortcuts: const <ShortcutActivator, Intent>{
+                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+              },
+              actions: <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    widget.onTap();
+                    widget.onKeyboardTap();
+                    return null;
+                  },
+                ),
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) => setState(() => _pressed = true),
+                onTapUp: (_) => setState(() => _pressed = false),
+                onTapCancel: () => setState(() => _pressed = false),
+                onTap: widget.onTap,
+                child: BeuiFocusRing(
+                  focused: _focused,
+                  borderRadius: BorderRadius.circular(16),
+                  child: SingleMotionBuilder(
+                    // 0.97 is this library's press scale.
+                    value: (_pressed && !reduce) ? 0.97 : 1.0,
+                    motion: motionFor(
+                      context,
+                      beuiSpringPress,
+                      isMovement: true,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        10,
-                        6,
-                        12,
-                        6,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.arrow_down,
-                            size: 14,
-                            color: colors.foreground,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            widget.label,
-                            style: agent.typography.action.copyWith(
-                              color: colors.foreground,
-                            ),
-                          ),
-                          if (unread > 0) ...[
-                            const SizedBox(width: 6),
-                            _UnreadBadge(count: unread, colors: colors),
-                          ],
-                        ],
-                      ),
-                    ),
+                    builder: (context, scale, child) =>
+                        Transform.scale(scale: scale, child: child),
+                    child: disc,
                   ),
                 ),
               ),
@@ -1169,128 +1443,37 @@ class _JumpToLatestState extends State<_JumpToLatest> {
       ),
     );
 
-    final target = widget.visible ? 1.0 : 0.0;
-    final base = widget.visible ? beuiSpringSwap : _jumpExitMotion;
-
-    if (reduce) {
-      // Movement dropped, opacity kept — per channel, per the project rule.
-      return SingleMotionBuilder(
-        value: target,
-        motion: motionFor(context, _jumpReduceMotion, isMovement: false),
-        builder: (context, t, child) {
-          final v = t.clamp(0.0, 1.0);
-          if (v <= 0.001) return const SizedBox.shrink();
-          return IgnorePointer(
-            ignoring: !widget.visible,
-            child: ExcludeSemantics(
-              excluding: !widget.visible,
-              child: Opacity(opacity: v, child: child),
-            ),
-          );
-        },
-        child: pill,
-      );
-    }
-
     return SingleMotionBuilder(
-      value: target,
-      motion: motionFor(context, base, isMovement: true),
+      value: widget.visible ? 1.0 : 0.0,
+      motion: widget.visible ? _jumpInMotion : _jumpOutMotion,
       builder: (context, t, child) {
         final v = t.clamp(0.0, 1.0);
         if (v <= 0.001) return const SizedBox.shrink();
+        // Settled: the button is returned bare, with no `Opacity` or `Transform`
+        // left in the tree to hold a layer.
+        final settled = widget.visible && v >= 0.999;
+        Widget out = child!;
+        if (!settled) {
+          // Movement (the rise and the scale) drops under reduced motion. The
+          // fade keeps its timing.
+          if (!reduce) {
+            out = Transform.translate(
+              offset: Offset(0, _jumpRise * (1 - v)),
+              child: Transform.scale(
+                scale: _jumpStartScale + (1 - _jumpStartScale) * v,
+                child: out,
+              ),
+            );
+          }
+          out = Opacity(opacity: v, child: out);
+        }
         return IgnorePointer(
           ignoring: !widget.visible,
-          child: ExcludeSemantics(
-            excluding: !widget.visible,
-            child: Opacity(
-              opacity: v,
-              child: Transform.translate(
-                offset: Offset(0, 8 * (1 - v)),
-                child: Transform.scale(scale: 0.92 + 0.08 * v, child: child),
-              ),
-            ),
-          ),
+          child: ExcludeSemantics(excluding: !widget.visible, child: out),
         );
       },
-      child: pill,
+      child: KeyedSubtree(key: _buttonKey, child: button),
     );
-  }
-}
-
-/// Count of messages that landed while the reader was away.
-class _UnreadBadge extends StatelessWidget {
-  const _UnreadBadge({required this.count, required this.colors});
-
-  final int count;
-  final BeuiColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 18),
-        height: 18,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 5),
-        decoration: BoxDecoration(
-          color: colors.foreground,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          count > 99 ? '99+' : '$count',
-          style: TextStyle(
-            fontSize: 11,
-            height: 1,
-            letterSpacing: 0,
-            fontWeight: FontWeight.w600,
-            color: colors.background,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Content size reporter (source ResizeObserver on content)
-// ---------------------------------------------------------------------------
-
-class _ContentSizeReporter extends SingleChildRenderObjectWidget {
-  const _ContentSizeReporter({required this.onSize, required super.child});
-
-  final ValueChanged<Size> onSize;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderContentSizeReporter(onSize);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    covariant _RenderContentSizeReporter renderObject,
-  ) {
-    renderObject.onSize = onSize;
-  }
-}
-
-class _RenderContentSizeReporter extends RenderProxyBox {
-  _RenderContentSizeReporter(this.onSize);
-
-  ValueChanged<Size> onSize;
-  Size? _last;
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    final s = size;
-    if (_last != s) {
-      _last = s;
-      // Defer so callers can safely touch scroll positions.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        onSize(s);
-      });
-    }
   }
 }
 
@@ -1327,12 +1510,16 @@ class _MessageRail extends StatefulWidget {
     required this.activeId,
     required this.onSelect,
     required this.maxPreviewWidth,
+    required this.tickLabel,
   });
 
   final String label;
   final List<BeuiMessageScrollerRailItem> items;
   final String activeId;
   final ValueChanged<String> onSelect;
+
+  /// The accessible name of the tick at `index` (1-based) of `total`.
+  final String Function(BeuiMessageFrom? from, int index, int total) tickLabel;
 
   /// Width of the transcript the rail overlays — the ceiling for the preview
   /// card.
@@ -1420,6 +1607,7 @@ class _MessageRailState extends State<_MessageRail> {
             for (var i = 0; i < n; i++)
               _MessageRailTick(
                 item: items[i],
+                label: widget.tickLabel(items[i].from, i + 1, n),
                 selected: items[i].id == widget.activeId,
                 highlighted: i == highlightedIndex,
                 scale: _scaleFor(i, highlightedIndex),
@@ -1562,6 +1750,7 @@ class _MessageRailState extends State<_MessageRail> {
 class _MessageRailTick extends StatelessWidget {
   const _MessageRailTick({
     required this.item,
+    required this.label,
     required this.selected,
     required this.highlighted,
     required this.scale,
@@ -1575,6 +1764,9 @@ class _MessageRailTick extends StatelessWidget {
   });
 
   final BeuiMessageScrollerRailItem item;
+
+  /// The tick's accessible name (source `ariaLabel`).
+  final String label;
   final bool selected;
   final bool highlighted;
   final double scale;
@@ -1616,20 +1808,14 @@ class _MessageRailTick extends StatelessWidget {
             builder: (context, value, _) => scaled(value),
           );
 
-    final sender = item.from == BeuiMessageFrom.user
-        ? 'user'
-        : item.from == BeuiMessageFrom.assistant
-        ? 'assistant'
-        : 'conversation';
-
     return Semantics(
       button: true,
       selected: selected,
-      label: 'Go to $sender message: ${item.label}',
+      label: label,
       child: MouseRegion(
         onEnter: (_) => onHover(true),
         cursor: SystemMouseCursors.click,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           shortcuts: const <ShortcutActivator, Intent>{
             SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -1730,7 +1916,7 @@ class _MessageRailPreview extends StatelessWidget {
       ),
     );
 
-    // Source preview enter: opacity + 4px rise + σ3 unblur over 180ms EASE_OUT.
+    // Source preview enter: opacity + 4px rise + blur(6px) → 0 over 180ms EASE_OUT.
     return IgnorePointer(
       child: TweenAnimationBuilder<double>(
         key: ValueKey(item.id),

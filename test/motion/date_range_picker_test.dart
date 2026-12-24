@@ -3,6 +3,7 @@ import 'package:beui/src/theme/beui_colors.dart';
 import 'package:beui/src/theme/beui_text_theme.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,7 +24,7 @@ Widget _app(Widget child, {bool reduce = false}) => MaterialApp(
 );
 
 void main() {
-  testWidgets('trigger keeps the source 36px height and 13px type', (
+  testWidgets('trigger keeps the source 40px height and 14px type', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -33,10 +34,14 @@ void main() {
         ),
       ),
     );
-    final trigger = find.byType(OutlinedButton);
-    expect(tester.getSize(trigger).height, 36);
-    final button = tester.widget<OutlinedButton>(trigger);
-    expect(button.style!.textStyle!.resolve({})!.fontSize, 13);
+    final trigger = find.bySemanticsLabel(
+      'Choose a date range: Oct 17 – Oct 23, 2026',
+    );
+    expect(tester.getSize(trigger).height, 40);
+    final text = tester.renderObject<RenderParagraph>(
+      find.text('Oct 17 – Oct 23, 2026'),
+    );
+    expect(text.text.style!.fontSize, 14);
     expect(find.text('Oct 17 – Oct 23, 2026'), findsOneWidget);
   });
   testWidgets(
@@ -75,11 +80,19 @@ void main() {
       await mouse.moveTo(tester.getCenter(day));
       await tester.pumpAndSettle();
 
-      final dayContainer = tester.widget<AnimatedContainer>(
-        find.ancestor(of: day, matching: find.byType(AnimatedContainer)).first,
+      // The day circle is the 32px container around the number.
+      final dayCircle = tester.widget<Container>(
+        find
+            .ancestor(
+              of: day,
+              matching: find.byWidgetPredicate(
+                (w) => w is Container && w.decoration is BoxDecoration,
+              ),
+            )
+            .first,
       );
       expect(
-        (dayContainer.decoration! as BoxDecoration).color,
+        (dayCircle.decoration! as BoxDecoration).color,
         BeuiColors.light().muted,
       );
       await mouse.removePointer();
@@ -222,13 +235,17 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byType(OutlinedButton).first);
+    await tester.tap(
+      find.bySemanticsLabel('Choose a date range: Jan 15 – Jan 20, 2026'),
+    );
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Calendar, January 2026'), findsOneWidget);
+    // The panel is named by the label; the grid by its month.
+    expect(find.semantics.byLabel('Choose a date range'), findsOneWidget);
+    expect(find.semantics.byLabel('January 2026'), findsWidgets);
 
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Calendar, January 2026'), findsNothing);
+    expect(find.bySemanticsLabel('January 2026'), findsNothing);
   });
 
   testWidgets('preset selection and Clear update the uncontrolled range', (
@@ -267,7 +284,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
     await tester.pumpAndSettle();
 
-    expect(find.bySemanticsLabel('Calendar, February 2026'), findsOneWidget);
+    expect(find.bySemanticsLabel('February 2026'), findsWidgets);
   });
 
   testWidgets(
@@ -285,22 +302,36 @@ void main() {
           await tester.pump();
         }
         await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-        await tester.pump(const Duration(milliseconds: 40));
+        // Step 16ms frames: the first frame starts the transition.
+        for (var t = 0; t < 40; t += 16) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
       }
 
+      // A Page Down moves forward, so the new month enters from the right,
+      // 12px out, as the source's `x: direction * 12`.
+      bool translated(Widget w) =>
+          w is Transform && w.transform.getTranslation().x != 0;
       await pageDown(reduce: false);
-      final calendarSlides = find.descendant(
+      final slides = find.descendant(
         of: find.byType(BeuiDateRangePickerCalendar),
-        matching: find.byType(SlideTransition),
+        matching: find.byWidgetPredicate(translated),
       );
-      expect(calendarSlides, findsWidgets);
+      expect(slides, findsWidgets);
+      // The leaving month moves 8px left; the entering one is still on its way
+      // in from 12px right.
+      final xs = [
+        for (final w in tester.widgetList<Transform>(slides))
+          w.transform.getTranslation().x,
+      ];
+      expect(xs.any((x) => x > 0 && x < 12), isTrue, reason: '$xs');
       await tester.pumpAndSettle();
 
       await pageDown(reduce: true);
       expect(
         find.descendant(
           of: find.byType(BeuiDateRangePickerCalendar),
-          matching: find.byType(SlideTransition),
+          matching: find.byWidgetPredicate(translated),
         ),
         findsNothing,
       );

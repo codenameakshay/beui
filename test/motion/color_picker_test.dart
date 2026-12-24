@@ -74,7 +74,7 @@ void main() {
       },
     );
   }
-  testWidgets('default trigger preserves the source lowercase hex text', (
+  testWidgets('the default trigger shows the hex in capitals, as the source', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -85,7 +85,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('#3478f6'), findsOneWidget);
+    expect(find.text('#3478F6'), findsOneWidget);
   });
   testWidgets(
     'hex previews full entries and restores rejected drafts on blur',
@@ -381,7 +381,9 @@ void main() {
 
     updateColor(() => color = '#000000');
     await tester.pump();
-    expect(thumbOffset(), const Offset(-8, 152));
+    // Black keeps the saturation it had (source `rgbaToHsva`), so the thumb
+    // drops straight down.
+    expect(thumbOffset(), const Offset(192, 152));
   });
 
   testWidgets('uncontrolled area tap retains and commits the requested color', (
@@ -420,7 +422,8 @@ void main() {
     expect(tester.getSize(area), const Size(200, 160));
     final offset = tester.getTopLeft(thumb) - tester.getTopLeft(area);
     expect(offset.dx, 92);
-    expect(offset.dy, closeTo(71.686275, 0.001));
+    // Where the tap was, not where an 8-bit color rounds it to.
+    expect(offset.dy, closeTo(72, 0.001));
     final container = tester.widget<Positioned>(thumb).child as Container;
     final decoration = container.decoration! as BoxDecoration;
     expect(beuiColorToHex(decoration.color!), '#804040');

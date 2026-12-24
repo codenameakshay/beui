@@ -212,7 +212,10 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       trigger = _triggerContainer(tester);
-      expect((trigger.decoration! as BoxDecoration).boxShadow, isNotEmpty);
+      expect(
+        (trigger.foregroundDecoration! as BoxDecoration).border?.top.width,
+        2,
+      );
       await tester.pumpAndSettle();
     });
 
@@ -227,7 +230,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        (_triggerContainer(tester).decoration! as BoxDecoration).boxShadow,
+        (_triggerContainer(tester).foregroundDecoration! as BoxDecoration)
+            .border,
         isNull,
       );
     });
@@ -558,13 +562,36 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('keyboard Escape closes at once with no row exit', (
+      tester,
+    ) async {
+      // Upstream select.tsx: Escape is `close(false, true)`, the instant flag.
+      // "Escape hands focus back to the trigger and closes at once".
+      await tester.pumpWidget(_app(_select()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pick'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(Duration.zero);
+      // The overlay keeps the panel mounted for its exit, but the panel is
+      // already fully faded: no fade or reveal is left to play.
+      expect(
+        find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0),
+        findsWidgets,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Apple'), findsNothing);
+    });
+
     testWidgets('rows exit together over 80ms', (tester) async {
       await tester.pumpWidget(_app(_select()));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pick'));
       await tester.pump(Duration.zero);
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      // A pointer close keeps the animated exit; only a keyboard close is
+      // instant (upstream `setOpen(false)` vs `close(false, true)`).
+      await tester.tap(find.text('Pick'));
       await tester.pump(Duration.zero);
       await tester.pump(const Duration(milliseconds: 40));
       const easeOut = Cubic(0.16, 1, 0.3, 1);

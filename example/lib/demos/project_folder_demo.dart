@@ -8,11 +8,11 @@ class _ProjectFolderDemo extends StatelessWidget {
   const _ProjectFolderDemo();
 
   static const _previewColors = [
-    Color(0xffa7f3d0),
-    Color(0xfffed7aa),
-    Color(0xffbae6fd),
-    Color(0xffddd6fe),
-    Color(0xfffef3c7),
+    Color(0xFFA4F4CF), // emerald-200
+    Color(0xFFFFD6A7), // orange-200
+    Color(0xFFB8E6FE), // sky-200
+    Color(0xFFFFCCD3), // rose-200
+    Color(0xFFFEF3C6), // amber-100
   ];
 
   @override

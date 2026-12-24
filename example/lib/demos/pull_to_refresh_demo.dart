@@ -1,4 +1,5 @@
 import 'package:beui/beui.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 
 /// Gallery route for [BeuiPullToRefresh] — phone-like activity feed that
@@ -123,7 +124,7 @@ class _PullToRefreshDemoState extends State<_PullToRefreshDemo> {
                     if (!mounted) return;
                     setState(() {
                       _refreshCount += 1;
-                      _latestUpdate = DateTime.now().millisecondsSinceEpoch;
+                      _latestUpdate = clock.now().millisecondsSinceEpoch;
                     });
                   },
                   child: Column(

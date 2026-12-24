@@ -5,9 +5,34 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../locale/beui_locale.dart';
 import '../motion/tooltip.dart';
 import '../theme/beui_colors.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiVolumeProfile] (the source's `volumeProfile`
+/// namespace).
+const beuiVolumeProfileMessages = <String, String>{
+  'label': 'Volume profile',
+  'unit': 'units',
+  'empty': 'No volume data',
+  'inspect': '{label}: inspect price level',
+  'caption': '{label} data',
+  'priceRange': 'Price range',
+  'volume': 'Volume ({unit})',
+  'share': 'Share',
+  'level': 'Level',
+  'range': '{low} to {high}',
+  'amount': '{volume} {unit}',
+  'shareOfTotal': '{share} of total volume',
+  'poc': 'Point of control',
+  'pocBadge': 'POC',
+  'inside': 'Inside value area',
+  'outside': 'Outside value area',
+  'totalVolume': 'Total volume',
+  'valueArea': 'Value area · {target}% target',
+  'shareOfVolume': '{share} of volume',
+};
 
 /// One pre-aggregated price bin.
 @immutable
@@ -61,8 +86,8 @@ class BeuiVolumeProfile extends StatefulWidget {
   const BeuiVolumeProfile({
     required this.data,
     super.key,
-    this.label = 'Volume profile',
-    this.unit = 'units',
+    this.label,
+    this.unit,
     this.formatPrice,
     this.formatVolume,
     this.valueArea = .7,
@@ -71,17 +96,22 @@ class BeuiVolumeProfile extends StatefulWidget {
     this.activeId,
     this.defaultActiveId,
     this.onActiveChange,
+    this.labels,
     this.child,
   });
 
   /// Already-aggregated bins, in price order.
   final List<BeuiVolumeProfileBin> data;
 
-  /// Accessible chart name.
-  final String label;
+  /// Accessible chart name. Defaults to "Volume profile".
+  final String? label;
 
-  /// Unit displayed in the summary.
-  final String unit;
+  /// Unit displayed in the summary. Defaults to "units".
+  final String? unit;
+
+  /// Overrides built-in strings, keyed by the `volumeProfile` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Price formatter.
   final String Function(double price)? formatPrice;
@@ -161,14 +191,31 @@ class _BeuiVolumeProfileState extends State<BeuiVolumeProfile>
   ValueChanged<String?>? get widgetOnActiveChange => widget.onActiveChange;
   @override
   Iterable<String> get knownIds => bins.map((b) => b.id);
+
+  /// The chart's translator: [BeuiVolumeProfile.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'volumeProfile',
+    beuiVolumeProfileMessages,
+    widget.labels,
+  );
+
+  String unit(BuildContext context) =>
+      widget.unit ?? translate(context)('unit');
+
+  String label(BuildContext context) =>
+      widget.label ?? translate(context)('label');
+
   String describe(int index) {
+    final t = translate(context);
     final bin = bins[index].bin;
     final level = index == pocIndex
-        ? '. Point of control'
+        ? '. ${t('poc')}'
         : lowArea >= 0 && index >= lowArea && index <= highArea
-        ? '. Inside value area'
+        ? '. ${t('inside')}'
         : '';
-    return '${price(bin.priceLow)} to ${price(bin.priceHigh)}. ${volume(bin.volume)} ${widget.unit}. ${(total > 0 ? bin.volume / total * 100 : 0).toStringAsFixed(1)}% of total volume$level';
+    return '${t('range', {'low': price(bin.priceLow), 'high': price(bin.priceHigh)})}. ${t('amount', {'volume': volume(bin.volume), 'unit': unit(context)})}. ${t('shareOfTotal', {'share': '${(total > 0 ? bin.volume / total * 100 : 0).toStringAsFixed(1)}%'})}$level';
   }
 
   bool handleInspectorKey(KeyEvent event) {
@@ -317,7 +364,7 @@ class _BeuiVolumeProfileState extends State<BeuiVolumeProfile>
   Widget build(BuildContext context) => _ProfileScope(
     state: this,
     child: BeuiChartFrame(
-      label: widget.label,
+      label: label(context),
       child:
           widget.child ??
           Column(
@@ -380,7 +427,7 @@ class BeuiVolumeProfilePlot extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 48),
         child: Center(
           child: Text(
-            'No volume data',
+            _ProfileScope.of(context).translate(context)('empty'),
             style: TextStyle(
               fontSize: 14,
               height: 20 / 14,
@@ -430,7 +477,7 @@ class BeuiVolumeProfilePlot extends StatelessWidget {
     final barColor = beuiChartColor(
       state.widget.color,
       colors,
-      fallback: const Color(0xff6366f1),
+      fallback: const Color(0xff0285f7),
     );
     final pocColor = beuiChartColor(
       state.widget.pocColor,
@@ -599,7 +646,7 @@ class BeuiVolumeProfilePlot extends StatelessWidget {
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
                                       color: colors.background,
-                                      borderRadius: BorderRadius.circular(4),
+                                      borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
@@ -607,11 +654,13 @@ class BeuiVolumeProfilePlot extends StatelessWidget {
                                         vertical: 2,
                                       ),
                                       child: Text(
-                                        'POC',
+                                        _ProfileScope.of(
+                                          context,
+                                        ).translate(context)('pocBadge'),
                                         style: TextStyle(
                                           fontFamily: 'monospace',
                                           fontWeight: FontWeight.w500,
-                                          fontSize: 10,
+                                          fontSize: 11,
                                           height: 1.4,
                                           color: colors.foreground,
                                         ),
@@ -675,8 +724,9 @@ class BeuiVolumeProfilePlot extends StatelessWidget {
                                   );
                                   state.setTooltipOpen(true);
                                 },
-                                label:
-                                    '${state.widget.label}: inspect price level',
+                                label: state.translate(context)('inspect', {
+                                  'label': state.label(context),
+                                }),
                                 value: state.describe(index),
                                 child: MouseRegion(
                                   cursor: SystemMouseCursors.precise,
@@ -857,7 +907,7 @@ class BeuiVolumeProfileSummary extends StatelessWidget {
               .sublist(s.lowArea, s.highArea + 1)
               .fold<double>(0, (a, b) => a + b.bin.volume);
     final pocText = s.pocIndex < 0
-        ? '—'
+        ? '–'
         : s.price(s.bins[s.pocIndex].bin.price);
     Widget cell(String label, String value, {Color? dot, String? detail}) =>
         Column(
@@ -931,14 +981,17 @@ class BeuiVolumeProfileSummary extends StatelessWidget {
                 SizedBox(
                   width: width,
                   child: cell(
-                    'Total volume',
-                    '${s.volume(s.total)} ${s.widget.unit}',
+                    s.translate(context)('totalVolume'),
+                    s.translate(context)('amount', {
+                      'volume': s.volume(s.total),
+                      'unit': s.unit(context),
+                    }),
                   ),
                 ),
                 SizedBox(
                   width: width,
                   child: cell(
-                    'Point of control',
+                    s.translate(context)('poc'),
                     pocText,
                     dot: beuiChartColor(
                       s.widget.pocColor,
@@ -951,15 +1004,19 @@ class BeuiVolumeProfileSummary extends StatelessWidget {
                   SizedBox(
                     width: narrow ? box.maxWidth : width,
                     child: cell(
-                      'Value area · ${((s.widget.valueArea as num) * 100).round()}% target',
+                      s.translate(context)('valueArea', {
+                        'target': ((s.widget.valueArea as num) * 100).round(),
+                      }),
                       '${s.price(s.bins[s.lowArea].bin.priceLow)} – ${s.price(s.bins[s.highArea].bin.priceHigh)}',
                       dot: beuiChartColor(
                         s.widget.color,
                         colors,
-                        fallback: const Color(0xff6366f1),
+                        fallback: const Color(0xff0285f7),
                       ),
-                      detail:
-                          '${(s.total <= 0 ? 0 : areaVolume / s.total * 100).toStringAsFixed(1)}% of volume',
+                      detail: s.translate(context)('shareOfVolume', {
+                        'share':
+                            '${(s.total <= 0 ? 0 : areaVolume / s.total * 100).toStringAsFixed(1)}%',
+                      }),
                     ),
                   ),
               ],
@@ -1043,7 +1100,7 @@ class BeuiVolumeProfileTooltip extends StatelessWidget {
                         children: [
                           number(bin.volume, s.volume),
                           const SizedBox(width: 4),
-                          Text(s.widget.unit),
+                          Text(s.unit(context)),
                           const SizedBox(width: 4),
                           DefaultTextStyle.merge(
                             style: TextStyle(color: colors.mutedForeground),
@@ -1068,8 +1125,8 @@ class BeuiVolumeProfileTooltip extends StatelessWidget {
                         const SizedBox(height: 6),
                         Text(
                           index == s.pocIndex
-                              ? 'Point of control'
-                              : 'Inside value area',
+                              ? s.translate(context)('poc')
+                              : s.translate(context)('inside'),
                           style: TextStyle(color: colors.mutedForeground),
                         ),
                       ],

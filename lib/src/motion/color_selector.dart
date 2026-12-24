@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 
 /// A composable color radio group with a shared, spring-gliding selection ring.
 class BeuiColorSelector extends StatefulWidget {
@@ -56,6 +57,16 @@ class _BeuiColorSelectorState extends State<BeuiColorSelector> {
   void initState() {
     super.initState();
     _internal = widget.defaultValue;
+  }
+
+  @override
+  void didUpdateWidget(BeuiColorSelector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Controlled back to null: restart from defaultValue, since taps while
+    // controlled never wrote _internal.
+    if (oldWidget.value != null && widget.value == null) {
+      _internal = widget.defaultValue;
+    }
   }
 
   void _register(
@@ -231,7 +242,8 @@ class BeuiColorSelectorLabel extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 12),
     child: Semantics(
       header: true,
-      child: DefaultTextStyle(
+      // merge, not replace: a bare DefaultTextStyle would drop the theme's font.
+      child: DefaultTextStyle.merge(
         style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w500,
@@ -285,17 +297,41 @@ class _BeuiColorSelectorItemState extends State<BeuiColorSelectorItem> {
   final _focus = FocusNode(debugLabel: 'Color selector option');
   final _itemKey = GlobalKey();
   bool _pressed = false;
-  bool _focusVisible = false;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocusChange);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
   @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    _focus.removeListener(_onFocusChange);
     _focus.dispose();
     super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (mounted && _focused != _focus.hasFocus) {
+      setState(() => _focused = _focus.hasFocus);
+    }
+  }
+
+  // Focus-visible: the ring shows for keyboard focus only.
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final scope = _ColorSelectorScope.of(context);
     final selected = scope.selected == widget.value;
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
     final state = scope.state;
     state._register(
       widget.value,
@@ -348,8 +384,6 @@ class _BeuiColorSelectorItemState extends State<BeuiColorSelectorItem> {
             child: FocusableActionDetector(
               focusNode: _focus,
               enabled: !unavailable,
-              onShowFocusHighlight: (value) =>
-                  setState(() => _focusVisible = value),
               shortcuts: const {
                 SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
                 SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -419,7 +453,7 @@ class _BeuiColorSelectorItemState extends State<BeuiColorSelectorItem> {
                             ),
                           ),
                         ),
-                        if (_focusVisible)
+                        if (focusVisible)
                           Container(
                             width: 50,
                             height: 50,

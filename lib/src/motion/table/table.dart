@@ -22,12 +22,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 
+import '../../locale/beui_locale.dart';
 import '../../overlay/beui_overlay.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
 import '../checkbox.dart';
+import '../_input_modality.dart';
+import '../_focus_ring.dart';
+import '../menu/_menu_navigation.dart';
 import 'intrinsic_layout.dart';
 import 'intrinsic_measurement.dart';
 
@@ -41,6 +45,27 @@ part 'table_menu.dart';
 
 /// Column allocation policy. Intrinsic sizing requires passive cell samples.
 enum BeuiTableSizing { flex, intrinsic }
+
+/// English defaults for [BeuiTable]. Pass [BeuiTable.labels] to override one, or
+/// a [BeuiLocaleProvider] to translate the whole app.
+///
+/// `{row}` and `{column}` fill the per-row and per-column names.
+const Map<String, String> beuiTableMessages = {
+  'empty': 'No data',
+  'selectAll': 'Select all rows',
+  'selectRow': 'Select row {row}',
+  'cellLabel': '{column} for row {row}',
+  'cellPlaceholder': 'Empty',
+  'columnOptions': '{column} column options',
+  'reorderColumn': 'Reorder {column} column',
+  'renameColumn': 'Rename {column} column',
+  'resizeColumn': 'Resize {column} column',
+  'rowOptions': 'Row {row} options',
+  'insertBefore': 'Insert before',
+  'insertAfter': 'Insert after',
+  'deleteColumn': 'Delete column',
+  'deleteRow': 'Delete row',
+};
 
 class _ResolvedTableLayout {
   const _ResolvedTableLayout(this.widths, this.selectionWidth, this.tableWidth);
@@ -234,6 +259,7 @@ class BeuiTable<T> extends StatefulWidget {
     this.loading = false,
     this.skeletonRows = 3,
     this.emptyState,
+    this.labels,
     super.key,
   });
 
@@ -346,6 +372,10 @@ class BeuiTable<T> extends StatefulWidget {
   /// Shown when there are no rows and not [loading]. Defaults to "No data".
   final Widget? emptyState;
 
+  /// Overrides for any built-in string, over [BeuiLocaleProvider] and the
+  /// English defaults in [beuiTableMessages].
+  final Map<String, String>? labels;
+
   @override
   State<BeuiTable<T>> createState() => _BeuiTableState<T>();
 }
@@ -412,6 +442,11 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
     // Infinite-scroll guard resets when a load completes (source effect).
     if (old.loading && !widget.loading) _endReachedFired = false;
   }
+
+  /// The table's strings: [BeuiTable.labels], then the nearest
+  /// [BeuiLocaleProvider], then the English defaults.
+  BeuiTranslator get translator =>
+      BeuiTranslator.of(context, 'table', beuiTableMessages, widget.labels);
 
   @override
   void dispose() {
@@ -788,9 +823,10 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
           builder: (context, constraints) {
             Widget buildTable(_ResolvedTableLayout resolved) {
               final contentWidth = resolved.tableWidth;
+              // A parent with less room than `height` gets a shorter body.
               final bodyHeight = math.max(
                 0.0,
-                widget.height -
+                math.min(widget.height, constraints.maxHeight) -
                     widget.rowHeight -
                     (widget.sizing == BeuiTableSizing.intrinsic
                         ? _tableRuleWidth / 2
@@ -969,7 +1005,7 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
       return Center(
         child: DefaultTextStyle.merge(
           style: TextStyle(color: colors.mutedForeground, fontSize: 14),
-          child: widget.emptyState ?? const Text('No data'),
+          child: widget.emptyState ?? Text(translator('empty')),
         ),
       );
     }
@@ -977,6 +1013,9 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
     final skeletonCount = widget.loading ? widget.skeletonRows : 0;
     final list = ListView.builder(
       controller: _vScroll,
+      // A list with no padding takes the screen's safe area as its own, which
+      // opens a gap under the header on a phone with a notch.
+      padding: EdgeInsets.zero,
       scrollCacheExtent: widget.sizing == BeuiTableSizing.intrinsic
           ? ScrollCacheExtent.pixels(widget.rowHeight * 10)
           : null,
@@ -1009,6 +1048,7 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
     );
     return Focus(
       focusNode: _scrollFocus,
+      includeSemantics: false,
       onKeyEvent: (_, event) {
         if (event is! KeyDownEvent || !_vScroll.hasClients) {
           return KeyEventResult.ignored;
@@ -1086,9 +1126,14 @@ class _DataRowState<T> extends State<_DataRow<T>> {
           SizedBox(
             width: w.resolved.selectionWidth,
             child: Center(
-              child: BeuiCheckbox(
-                value: w.selected,
-                onChanged: (_) => w.state._toggleRow(w.entry.id),
+              child: MergeSemantics(
+                child: Semantics(
+                  label: w.state.translator('selectRow', {'row': w.index + 1}),
+                  child: BeuiCheckbox(
+                    value: w.selected,
+                    onChanged: (_) => w.state._toggleRow(w.entry.id),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1180,20 +1225,34 @@ class _DataRowState<T> extends State<_DataRow<T>> {
     if (column.cell != null) {
       return DefaultTextStyle.merge(
         style: TextStyle(color: w.colors.foreground, fontSize: 14),
+        // The source's `truncate` sits on the cell, so it reaches custom ones.
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
         child: column.cell!(w.entry.row),
       );
     }
     if (column.editable) {
-      return _InlineTextField.cell(
-        value: column.value?.call(w.entry.row) ?? '',
-        colors: w.colors,
-        align: column.align,
-        onChanged: (next) =>
-            w.state.widget.onCellEdit?.call(w.entry.id, column.key, next),
+      return MergeSemantics(
+        child: Semantics(
+          label: w.state.translator('cellLabel', {
+            'column': column.key,
+            'row': w.index + 1,
+          }),
+          child: _InlineTextField.cell(
+            value: column.value?.call(w.entry.row) ?? '',
+            colors: w.colors,
+            align: column.align,
+            placeholder: w.state.translator('cellPlaceholder'),
+            onChanged: (next) =>
+                w.state.widget.onCellEdit?.call(w.entry.id, column.key, next),
+          ),
+        ),
       );
     }
     return Text(
       column.value?.call(w.entry.row) ?? '',
+      maxLines: 1, // `truncate`: a row has room for one line
       overflow: TextOverflow.ellipsis,
       textAlign: _textAlign(column.align),
       style: TextStyle(color: w.colors.foreground, fontSize: 14),

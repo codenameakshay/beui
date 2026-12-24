@@ -2,10 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_hit_target.dart';
+import '_input_modality.dart';
+
+/// English strings for [BeuiSortableList]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `sortableList`, the same keys as the source's
+/// `sortableListMessages`. `{item}` is the item's label, `{position}` and
+/// `{total}` place it, and `{item}` in `reorder` names its handle.
+const Map<String, String> beuiSortableListMessages = {
+  'label': 'Sortable items',
+  'instructions':
+      'Drag a handle to reorder. With a handle focused, use Up and Down to move, Home and End to move to the edges.',
+  'moved': '{item} moved to position {position} of {total}.',
+  'restored': 'Previous order restored.',
+  'reorder': 'Reorder {item}',
+  'undo': 'Undo reorder',
+};
 
 /// A sortable, accessible list with controlled or internal ordering and undo.
 ///
@@ -24,10 +45,11 @@ class BeuiSortableList<T extends Object> extends StatefulWidget {
     this.onItemsChange,
     this.children,
     this.renderItem,
-    this.label = 'Sortable items',
+    this.label,
     this.disabled = false,
     this.showUndo = true,
     this.itemDecoration,
+    this.labels,
     super.key,
   });
 
@@ -52,8 +74,13 @@ class BeuiSortableList<T extends Object> extends StatefulWidget {
   /// Convenience content builder when [children] is omitted.
   final Widget Function(T item, int index)? renderItem;
 
-  /// Accessible label for the list.
-  final String label;
+  /// Accessible label for the list. Defaults to the `label` string
+  /// (`Sortable items`).
+  final String? label;
+
+  /// Overrides any built-in string (see [beuiSortableListMessages]). A [label]
+  /// passed directly wins over these.
+  final BeuiMessages? labels;
 
   /// Disables drag, keyboard movement, and undo.
   final bool disabled;
@@ -82,6 +109,11 @@ class _BeuiSortableListState<T extends Object>
   @override
   void didUpdateWidget(covariant BeuiSortableList<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A controlled list that goes back to null clears what was held for it: the
+    // uncontrolled list restarts from its defaults.
+    if (oldWidget.items != null && widget.items == null) {
+      _internalItems = List<T>.of(widget.defaultItems);
+    }
     final ids = _ids;
     if (!_sameMembers(_previousIds, ids)) _previousIds = null;
   }
@@ -119,6 +151,13 @@ class _BeuiSortableListState<T extends Object>
     _publish(next);
   }
 
+  BeuiTranslator _translator() => BeuiTranslator.of(
+    context,
+    'sortableList',
+    beuiSortableListMessages,
+    widget.labels,
+  );
+
   void _move(String id, int destination) {
     if (widget.disabled) return;
     final current = _items;
@@ -132,8 +171,11 @@ class _BeuiSortableListState<T extends Object>
     _previousIds = ids;
     _publish(next);
     setState(() {
-      _announcement =
-          '${widget.getItemLabel(item)} moved to position ${destination + 1} of ${current.length}.';
+      _announcement = _translator()('moved', {
+        'item': widget.getItemLabel(item),
+        'position': destination + 1,
+        'total': current.length,
+      });
     });
   }
 
@@ -153,7 +195,7 @@ class _BeuiSortableListState<T extends Object>
     _publish(prior.map((id) => byId[id]!).toList());
     setState(() {
       _previousIds = null;
-      _announcement = 'Previous order restored.';
+      _announcement = _translator()('restored');
     });
   }
 
@@ -168,6 +210,7 @@ class _BeuiSortableListState<T extends Object>
         'Provide children or renderItem to BeuiSortableList.',
       );
     }
+    final t = _translator();
     final labels = {
       for (final item in _items)
         widget.getItemId(item): widget.getItemLabel(item),
@@ -175,7 +218,8 @@ class _BeuiSortableListState<T extends Object>
     final scope = _SortableListScope(
       ids: ids,
       labels: labels,
-      listLabel: widget.label,
+      listLabel: widget.label ?? t('label'),
+      t: t,
       disabled: widget.disabled,
       itemDecoration: widget.itemDecoration,
       move: _move,
@@ -218,12 +262,12 @@ class _BeuiSortableListState<T extends Object>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(container: true, label: widget.label, child: content),
           Semantics(
-            liveRegion: true,
-            label: _announcement,
-            child: const SizedBox(height: 1),
+            container: true,
+            label: widget.label ?? t('label'),
+            child: content,
           ),
+          BeuiAnnouncer(_announcement),
         ],
       ),
     );
@@ -371,6 +415,21 @@ class _BeuiSortableListHandleState extends State<BeuiSortableListHandle> {
   final _focusNode = FocusNode(debugLabel: 'Sortable handle');
   _SortableHandleRegistry? _registry;
   String? _itemId;
+  bool _focusVisible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_refreshFocusVisible);
+    _focusNode.addListener(_refreshFocusVisible);
+  }
+
+  /// The ring shows for keyboard focus only, as the source's focus-visible does.
+  void _refreshFocusVisible() {
+    final next = _focusNode.hasFocus && BeuiInputModality.keyboard.value;
+    if (next != _focusVisible && mounted) setState(() => _focusVisible = next);
+  }
 
   @override
   void didChangeDependencies() {
@@ -401,6 +460,9 @@ class _BeuiSortableListHandleState extends State<BeuiSortableListHandle> {
   @override
   void dispose() {
     _unregister();
+    _focusNode.removeListener(_refreshFocusVisible);
+    BeuiInputModality.keyboard.removeListener(_refreshFocusVisible);
+    BeuiInputModality.detach();
     _focusNode.dispose();
     super.dispose();
   }
@@ -438,39 +500,42 @@ class _BeuiSortableListHandleState extends State<BeuiSortableListHandle> {
         },
         child: Builder(
           builder: (context) {
+            final name = scope.t('reorder', {'item': item.label});
             return Semantics(
               button: true,
               enabled: active,
-              label: 'Reorder ${item.label}',
-              hint:
-                  'Drag to reorder. Use Up and Down to move; Home and End to move to the edges.',
-              child: IconButton(
-                tooltip: 'Reorder ${item.label}',
-                onPressed: active ? (widget.onPressed ?? () {}) : null,
-                icon:
-                    widget.child ??
-                    const Icon(LucideIcons.grip_vertical, size: 18),
-                focusColor: colors.accent,
-                style:
-                    IconButton.styleFrom(
-                      minimumSize: const Size(36, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+              label: name,
+              hint: scope.t('instructions'),
+              child: BeuiFocusRing(
+                focused: _focusVisible,
+                borderRadius: BorderRadius.circular(18),
+                child: IconButton(
+                  tooltip: name,
+                  onPressed: active ? (widget.onPressed ?? () {}) : null,
+                  icon:
+                      widget.child ??
+                      const Icon(LucideIcons.grip_vertical, size: 18),
+                  // The ring above shows focus; Material's own highlight would
+                  // show it after a pointer press too.
+                  focusColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  style:
+                      IconButton.styleFrom(
+                        minimumSize: const Size(36, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ).copyWith(
+                        foregroundColor: _handleColor(colors),
+                        backgroundColor: WidgetStateProperty.resolveWith(
+                          (states) => states.contains(WidgetState.hovered)
+                              ? colors.muted
+                              : Colors.transparent,
+                        ),
                       ),
-                    ).copyWith(
-                      foregroundColor: WidgetStateProperty.resolveWith(
-                        (states) => states.contains(WidgetState.hovered)
-                            ? colors.foreground
-                            : colors.mutedForeground,
-                      ),
-                      backgroundColor: WidgetStateProperty.resolveWith(
-                        (states) => states.contains(WidgetState.hovered)
-                            ? colors.muted
-                            : Colors.transparent,
-                      ),
-                    ),
-                focusNode: _focusNode,
+                  focusNode: _focusNode,
+                ),
               ),
             );
           },
@@ -496,8 +561,19 @@ class BeuiSortableListItemContent extends StatelessWidget {
 /// Short alias for [BeuiSortableListItemContent].
 typedef BeuiSortableListContent = BeuiSortableListItemContent;
 
+/// Muted, brighter under the pointer, and at 40% when it cannot be used
+/// (`disabled:opacity-40`).
+WidgetStateProperty<Color> _handleColor(BeuiColors colors) =>
+    WidgetStateProperty.resolveWith((states) {
+      final muted = colors.mutedForeground;
+      if (states.contains(WidgetState.disabled)) {
+        return muted.withValues(alpha: muted.a * 0.4);
+      }
+      return states.contains(WidgetState.hovered) ? colors.foreground : muted;
+    });
+
 /// Restores the last valid order. It is disabled until a move has occurred.
-class BeuiSortableListUndo extends StatelessWidget {
+class BeuiSortableListUndo extends StatefulWidget {
   /// Creates an undo button.
   const BeuiSortableListUndo({this.child, super.key});
 
@@ -505,23 +581,87 @@ class BeuiSortableListUndo extends StatelessWidget {
   final Widget? child;
 
   @override
+  State<BeuiSortableListUndo> createState() => _BeuiSortableListUndoState();
+}
+
+class _BeuiSortableListUndoState extends State<BeuiSortableListUndo> {
+  final _focusNode = FocusNode(debugLabel: 'Sortable undo');
+  bool _focusVisible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_refreshFocusVisible);
+    _focusNode.addListener(_refreshFocusVisible);
+  }
+
+  void _refreshFocusVisible() {
+    final next = _focusNode.hasFocus && BeuiInputModality.keyboard.value;
+    if (next != _focusVisible && mounted) setState(() => _focusVisible = next);
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_refreshFocusVisible);
+    BeuiInputModality.keyboard.removeListener(_refreshFocusVisible);
+    BeuiInputModality.detach();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scope = _SortableListScopeHost.of(context);
     final colors = BeuiColors.resolve(context);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: scope.canUndo && !scope.disabled ? scope.undo : null,
-        icon: const Icon(LucideIcons.undo_2, size: 14),
-        label: child ?? const Text('Undo reorder'),
-        style: TextButton.styleFrom(foregroundColor: colors.mutedForeground)
-            .copyWith(
-              foregroundColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.hovered)
-                    ? colors.foreground
-                    : colors.mutedForeground,
-              ),
+    return Padding(
+      // `mt-4`, less the 8px the last row already leaves.
+      padding: const EdgeInsets.only(top: 8),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: BeuiMinHitTarget(
+          child: BeuiFocusRing(
+            focused: _focusVisible,
+            borderRadius: BorderRadius.circular(999),
+            child: TextButton(
+              focusNode: _focusNode,
+              onPressed: scope.canUndo && !scope.disabled ? scope.undo : null,
+              // Round, and no Material highlight: the ring above shows focus.
+              style:
+                  TextButton.styleFrom(
+                    overlayColor: Colors.transparent,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.standard,
+                    textStyle: DefaultTextStyle.of(context).style.merge(
+                      const TextStyle(
+                        fontSize: 12, // text-xs
+                        height: 16 / 12,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ).copyWith(
+                    foregroundColor: _handleColor(colors),
+                    iconColor: _handleColor(colors),
+                  ),
+              child:
+                  widget.child ??
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6, // gap-1.5
+                    children: [
+                      const Icon(LucideIcons.undo_2, size: 13),
+                      Flexible(child: Text(scope.t('undo'))),
+                    ],
+                  ),
             ),
+          ),
+        ),
       ),
     );
   }
@@ -555,6 +695,7 @@ class _SortableListScope {
   const _SortableListScope({
     required this.ids,
     required this.labels,
+    required this.t,
     required this.listLabel,
     required this.disabled,
     required this.itemDecoration,
@@ -567,6 +708,7 @@ class _SortableListScope {
 
   final List<String> ids;
   final Map<String, String> labels;
+  final BeuiTranslator t;
   final String listLabel;
   final bool disabled;
   final BoxDecoration? itemDecoration;

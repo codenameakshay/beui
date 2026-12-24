@@ -1,5 +1,6 @@
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support.dart';
@@ -45,7 +46,12 @@ void main() {
 
     final decoration = _bubbleDecoration(tester);
     expect(decoration, isNotNull);
-    expect(decoration!.borderRadius, BorderRadius.circular(16));
+    // The theme's 16px on every corner but the speaker's, which is tight (6px).
+    final r = decoration!.borderRadius!.resolve(TextDirection.ltr);
+    expect(r.topLeft, const Radius.circular(16));
+    expect(r.topRight, const Radius.circular(16));
+    expect(r.bottomRight, const Radius.circular(16));
+    expect(r.bottomLeft, const Radius.circular(6));
 
     final padding = tester.widget<Padding>(
       find
@@ -86,13 +92,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final boxes = tester.widgetList<DecoratedBox>(find.byType(DecoratedBox));
+    // The card now sits on the background (upstream's ClipResizeFrame
+    // surface), so the custom colour that reaches it is the foreground that
+    // paints its title.
     expect(
-      boxes.any((b) {
-        final d = b.decoration;
-        return d is BoxDecoration && d.color == const Color(0xFFCCFFCC);
-      }),
-      isTrue,
+      tester
+          .renderObject<RenderParagraph>(find.text('Approve transfer?'))
+          .text
+          .style
+          ?.color,
+      const Color(0xFF113311),
     );
   });
 
@@ -143,7 +152,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(_bubbleDecoration(tester)!.borderRadius, BorderRadius.circular(4));
+    expect(
+      _bubbleDecoration(tester)!.borderRadius!.resolve(TextDirection.ltr),
+      BorderRadius.circular(4),
+    );
     final padding = tester.widget<Padding>(
       find
           .descendant(
@@ -223,7 +235,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(_bubbleDecoration(tester)!.borderRadius, BorderRadius.circular(20));
+    // The top corners carry the theme's 20px; the speaker's bottom corner is
+    // tight, so only the top is compared here.
+    final r = _bubbleDecoration(
+      tester,
+    )!.borderRadius!.resolve(TextDirection.ltr);
+    expect(r.topLeft, const Radius.circular(20));
+    expect(r.topRight, const Radius.circular(20));
   });
 
   // =========================================================================

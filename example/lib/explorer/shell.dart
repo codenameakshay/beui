@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'catalog.dart';
-import 'catalog_charts.dart';
 import 'guides_page.dart';
 import 'pages.dart';
 import 'search.dart';
@@ -135,40 +134,49 @@ class _ExplorerShellState extends State<ExplorerShell> {
                   width: ExplorerMetrics.sidebar,
                   child: SafeArea(child: ExplorerSidebar(route: _route)),
                 ),
-          body: Column(
-            children: [
-              ExplorerTopBar(
-                route: _route,
-                showMenuButton: !showSidebar,
-                onMenu: () => _scaffoldKey.currentState?.openDrawer(),
-              ),
-              Divider(height: 1, thickness: 1, color: colors.border),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (showSidebar) ...[
-                      SizedBox(
-                        width: ExplorerMetrics.sidebar,
-                        child: ExplorerSidebar(route: _route),
-                      ),
-                      VerticalDivider(
-                        width: 1,
-                        thickness: 1,
-                        color: colors.border,
-                      ),
-                    ],
-                    Expanded(
-                      child: _Content(
-                        route: _route,
-                        scroll: _contentScroll,
-                        previewWidth: widget.previewWidth,
-                      ),
+          // Clear of the status bar and the notch, whose icons follow the theme.
+          body: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: Theme.of(context).brightness == Brightness.dark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  ExplorerTopBar(
+                    route: _route,
+                    showMenuButton: !showSidebar,
+                    onMenu: () => _scaffoldKey.currentState?.openDrawer(),
+                  ),
+                  Divider(height: 1, thickness: 1, color: colors.border),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (showSidebar) ...[
+                          SizedBox(
+                            width: ExplorerMetrics.sidebar,
+                            child: ExplorerSidebar(route: _route),
+                          ),
+                          VerticalDivider(
+                            width: 1,
+                            thickness: 1,
+                            color: colors.border,
+                          ),
+                        ],
+                        Expanded(
+                          child: _Content(
+                            route: _route,
+                            scroll: _contentScroll,
+                            previewWidth: widget.previewWidth,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -247,7 +255,7 @@ class ExplorerTopBar extends StatelessWidget {
     final controller = ExplorerController.of(context);
     final width = MediaQuery.sizeOf(context).width;
     // Progressive disclosure so the bar never overflows at any width.
-    final showNav = width >= 900;
+    final showNav = width >= 1180;
     final searchAsField = width >= 760;
     final showGithub = width >= 680;
 
@@ -264,26 +272,16 @@ class ExplorerTopBar extends StatelessWidget {
             const _Wordmark(),
             if (showNav) ...[
               const SizedBox(width: 24),
-              _NavTab(
-                label: 'Components',
-                active: _activeSection == ExploreSection.components,
-                onTap: () => controller.openIndex(ExploreSection.components),
-              ),
-              _NavTab(
-                label: 'Agents',
-                active: _activeSection == ExploreSection.agents,
-                onTap: () => controller.openIndex(ExploreSection.agents),
-              ),
-              _NavTab(
-                label: 'Blocks',
-                active: _activeSection == ExploreSection.blocks,
-                onTap: () => controller.openIndex(ExploreSection.blocks),
-              ),
-              _NavTab(
-                label: 'Charts',
-                active: _activeSection == ExploreSection.charts,
-                onTap: () => controller.openIndex(ExploreSection.charts),
-              ),
+              for (final section in ExploreSection.values)
+                _NavTab(
+                  label: switch (section) {
+                    ExploreSection.agents => 'Agents',
+                    ExploreSection.microInteractions => 'Micro',
+                    _ => section.title,
+                  },
+                  active: _activeSection == section,
+                  onTap: () => controller.openIndex(section),
+                ),
               _NavTab(
                 label: 'Guides',
                 active: route is GuidesRoute,
@@ -647,41 +645,20 @@ class ExplorerSidebar extends StatelessWidget {
           onTap: controller.openGuides,
         ),
         const SizedBox(height: 20),
-        _SidebarHeader(label: 'Components', count: kComponents.length),
-        for (final e in kComponents)
-          _SidebarItem(
-            label: e.title,
-            isNew: e.isNew,
-            active: _activeSlug == e.slug,
-            onTap: () => controller.openEntry(e),
+        for (final (index, section) in ExploreSection.values.indexed) ...[
+          if (index > 0) const SizedBox(height: 20),
+          _SidebarHeader(
+            label: section.title,
+            count: entriesFor(section).length,
           ),
-        const SizedBox(height: 20),
-        _SidebarHeader(label: 'AI Agents', count: kAgents.length),
-        for (final e in kAgents)
-          _SidebarItem(
-            label: e.title,
-            isNew: e.isNew,
-            active: _activeSlug == e.slug,
-            onTap: () => controller.openEntry(e),
-          ),
-        const SizedBox(height: 20),
-        _SidebarHeader(label: 'Blocks', count: kBlocks.length),
-        for (final e in kBlocks)
-          _SidebarItem(
-            label: e.title,
-            isNew: e.isNew,
-            active: _activeSlug == e.slug,
-            onTap: () => controller.openEntry(e),
-          ),
-        const SizedBox(height: 20),
-        _SidebarHeader(label: 'Charts', count: kCharts.length),
-        for (final e in kCharts)
-          _SidebarItem(
-            label: e.title,
-            isNew: e.isNew,
-            active: _activeSlug == e.slug,
-            onTap: () => controller.openEntry(e),
-          ),
+          for (final e in entriesFor(section))
+            _SidebarItem(
+              label: e.title,
+              isNew: e.isNew,
+              active: _activeSlug == e.slug,
+              onTap: () => controller.openEntry(e),
+            ),
+        ],
       ],
     );
   }

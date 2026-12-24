@@ -643,7 +643,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 160));
 
-        expect(_maxBlurSigma(tester), 3.0);
+        expect(_maxBlurSigma(tester), 6.0);
       },
     );
   });

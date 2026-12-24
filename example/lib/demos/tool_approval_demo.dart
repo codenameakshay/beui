@@ -24,13 +24,13 @@ class _ToolApprovalDemoState extends State<_ToolApprovalDemo> {
   Widget build(BuildContext context) {
     if (Uri.base.queryParameters['example'] != 'api-specimens') {
       return Center(
-        child: SizedBox(
-          width: 512,
-          height: 360,
+        child: ConstrainedBox(
+          // At least 360px, and more where a phone wraps the card taller.
+          constraints: const BoxConstraints(maxWidth: 512, minHeight: 360),
           child: Stack(
             children: [
-              Align(
-                alignment: Alignment.topCenter,
+              Padding(
+                padding: const EdgeInsets.only(bottom: 48),
                 child: _ApprovalRun(key: ValueKey(_run)),
               ),
               Positioned(
@@ -52,12 +52,12 @@ class _ToolApprovalDemoState extends State<_ToolApprovalDemo> {
             children: [
               const SectionLabel('Permission card'),
               const SizedBox(height: 12),
-              SizedBox(
-                height: 360,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 360),
                 child: Stack(
                   children: [
-                    Align(
-                      alignment: Alignment.topCenter,
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 48),
                       child: _ApprovalRun(key: ValueKey<int>(_run)),
                     ),
                     Positioned(

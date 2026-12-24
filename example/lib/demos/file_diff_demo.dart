@@ -134,7 +134,7 @@ class _FileDiffDemoState extends State<_FileDiffDemo> {
             Positioned(
               left: 0,
               bottom: 0,
-              child: AgentReplayButton(onPressed: _replay, pill: false),
+              child: AgentReplayButton(onPressed: _replay),
             ),
           ],
         ),

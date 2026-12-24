@@ -276,7 +276,11 @@ void main() {
       );
       expect(find.byIcon(LucideIcons.check), findsWidgets);
 
-      await tester.pump(const Duration(milliseconds: 1700));
+      // Wait out the 1600ms feedback window in 16ms frames: the icon swap is a
+      // spring, and one long pump jumps past it, leaving both icons mounted.
+      for (var i = 0; i < 107; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       expect(find.byIcon(LucideIcons.copy), findsOneWidget);
 
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -541,7 +545,7 @@ void main() {
       return null;
     }
 
-    testWidgets('added and removed rows use the source seven percent tint', (
+    testWidgets('added and removed rows use the source ten percent tint', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -552,8 +556,9 @@ void main() {
       final removed = tintOf(tester, 'return execute(task);');
       expect(added, isNotNull);
       expect(removed, isNotNull);
-      expect(added!.a, closeTo(0.07, 0.005));
-      expect(removed!.a, closeTo(0.07, 0.005));
+      // bg-emerald-500/10 and bg-rose-500/10: upstream moved from /[0.07] to /10.
+      expect(added!.a, closeTo(0.10, 0.005));
+      expect(removed!.a, closeTo(0.10, 0.005));
       expect(added, isNot(removed));
     });
 

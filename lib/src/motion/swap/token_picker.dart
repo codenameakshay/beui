@@ -7,6 +7,9 @@ import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_press_target.dart';
+import '../_title_hint.dart';
+import '_swap_text.dart';
 import 'swap.dart';
 
 /// The card-local token sheet of a [BeuiMultiChainSwap] (source
@@ -87,13 +90,20 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
 
   List<BeuiToken> get _filtered {
     final needle = _query.text.trim().toLowerCase();
-    return widget.tokens.where((t) {
+    final list = widget.tokens.where((t) {
       if (_chainFilter != 'all' && t.chainId != _chainFilter) return false;
       if (needle.isEmpty) return true;
       final chain = widget.chains.where((c) => c.id == t.chainId).firstOrNull;
       bool hit(String? h) => h?.toLowerCase().contains(needle) ?? false;
       return hit(t.symbol) || hit(t.name) || hit(chain?.name) || hit(t.address);
     }).toList();
+    // The unfiltered list is headed "Trending": those tokens lead, the rest keep
+    // their given order (a stable partition, as Dart's sort is not stable).
+    if (needle.isNotEmpty || _chainFilter != 'all') return list;
+    return [
+      ...list.where((t) => t.trending == true),
+      ...list.where((t) => t.trending != true),
+    ];
   }
 
   @override
@@ -117,12 +127,14 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
                 opacity: open ? 1 : 0,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  // The sheet has a Close button to say; this has no name.
+                  excludeFromSemantics: true,
                   onTap: widget.onClose,
                   child: ClipRect(
                     child: BackdropFilter(
                       filter: ImageFilter.blur(
-                        sigmaX: beuiBlurSigma(4),
-                        sigmaY: beuiBlurSigma(4),
+                        sigmaX: beuiBlurSigma(8),
+                        sigmaY: beuiBlurSigma(8),
                       ),
                       child: ColoredBox(
                         color: colors.background.withValues(alpha: 0.4),
@@ -182,204 +194,229 @@ class _BeuiTokenPickerState extends State<BeuiTokenPicker> {
   }
 
   Widget _sheet(BeuiColors colors) {
+    final tr = BeuiSwapText.of(context);
     final filtered = _filtered;
     final popular = widget.tokens.where((t) => t.popular).take(6).toList();
     final showPopular = _query.text.isEmpty && _chainFilter == 'all';
     final sectionLabel = switch ((_query.text.isNotEmpty, _chainFilter)) {
-      (true, _) => 'Results',
-      (false, 'all') => 'Trending',
-      (false, _) => 'Tokens',
+      (true, _) => tr('results'),
+      (false, 'all') => tr('trending'),
+      (false, _) => tr('tokens'),
     };
 
     BeuiChain? chainOf(BeuiToken t) =>
         widget.chains.where((c) => c.id == t.chainId).firstOrNull;
 
-    Widget sectionTitle(String text) => Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+    Widget sectionTitle(String text, {double below = 6}) => Padding(
+      padding: EdgeInsets.fromLTRB(4, 0, 4, below),
       child: Align(
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         child: Text(
           text.toUpperCase(),
           style: TextStyle(
             fontSize: 11,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.8,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0.55,
             color: colors.mutedForeground,
           ),
         ),
       ),
     );
 
-    return Semantics(
-      container: true,
-      label:
-          'Select ${widget.side == BeuiTokenSide.from ? 'from' : 'to'} token',
-      child: Container(
-        width: double.infinity,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: colors.card,
-          border: Border(top: BorderSide(color: colors.border)),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x40000000),
-              blurRadius: 50,
-              offset: Offset(0, 25),
-              spreadRadius: -12,
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Grab handle.
-            Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 4),
-              child: Container(
-                width: 36,
-                height: 4,
+    // Tab stays inside the sheet.
+    return FocusScope(
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        scopesRoute: true,
+        namesRoute: true,
+        label: widget.side == BeuiTokenSide.from
+            ? tr('selectFromToken')
+            : tr('selectToToken'),
+        child: Container(
+          width: double.infinity,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: colors.card,
+            border: Border(top: BorderSide(color: colors.border)),
+            // Source `rounded-t-2xl`.
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x40000000),
+                blurRadius: 50,
+                offset: Offset(0, 25),
+                spreadRadius: -12,
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Grab handle.
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 4),
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.muted,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              // Search row.
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 decoration: BoxDecoration(
-                  color: colors.primary.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(999),
+                  border: Border(bottom: BorderSide(color: colors.border)),
                 ),
-              ),
-            ),
-            // Search row.
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: colors.border)),
-              ),
-              child: Row(
-                spacing: 8,
-                children: [
-                  Icon(
-                    LucideIcons.search,
-                    size: 16,
-                    color: colors.mutedForeground,
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _query,
-                      autofocus: true,
-                      onChanged: (_) => setState(() {}),
-                      style: TextStyle(fontSize: 14, color: colors.foreground),
-                      cursorColor: colors.foreground,
-                      decoration: InputDecoration(
-                        isCollapsed: true,
-                        border: InputBorder.none,
-                        hintText: 'Search name or paste address',
-                        hintStyle: TextStyle(
-                          fontSize: 14,
-                          color: colors.mutedForeground.withValues(alpha: 0.7),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Semantics(
-                    button: true,
-                    label: 'Close',
-                    child: GestureDetector(
-                      onTap: widget.onClose,
-                      child: SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: Icon(
-                          LucideIcons.x,
-                          size: 14,
-                          color: colors.mutedForeground,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Chain chips.
-            Container(
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: colors.border)),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
                 child: Row(
-                  spacing: 6,
+                  spacing: 8,
                   children: [
-                    _ChainChip(
-                      active: _chainFilter == 'all',
-                      label: 'All',
-                      colors: colors,
-                      onTap: () => setState(() => _chainFilter = 'all'),
+                    Icon(
+                      LucideIcons.search,
+                      size: 16,
+                      color: colors.mutedForeground,
                     ),
-                    for (final chain in widget.chains)
-                      _ChainChip(
-                        active: _chainFilter == chain.id,
-                        chain: chain,
-                        colors: colors,
-                        onTap: () => setState(() => _chainFilter = chain.id),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            // Body.
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showPopular && popular.isNotEmpty) ...[
-                      sectionTitle('Most popular'),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Row(
-                          spacing: 6,
-                          children: [
-                            for (final t in popular)
-                              if (chainOf(t) != null)
-                                _PopularPill(
-                                  token: t,
-                                  chain: chainOf(t)!,
-                                  colors: colors,
-                                  onTap: () => widget.onPick(t.id),
-                                ),
-                          ],
+                    Expanded(
+                      child: TextField(
+                        controller: _query,
+                        autofocus: true,
+                        onChanged: (_) => setState(() {}),
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: colors.foreground,
                         ),
-                      ),
-                    ],
-                    sectionTitle(sectionLabel),
-                    if (filtered.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 32),
-                        child: Center(
-                          child: Text(
-                            'No tokens found',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.mutedForeground,
+                        cursorColor: colors.foreground,
+                        decoration: InputDecoration(
+                          isCollapsed: true,
+                          border: InputBorder.none,
+                          hintText: tr('searchPlaceholder'),
+                          hintStyle: TextStyle(
+                            fontSize: 14,
+                            color: colors.mutedForeground.withValues(
+                              alpha: 0.7,
                             ),
                           ),
                         ),
                       ),
-                    for (final t in filtered)
-                      if (chainOf(t) != null)
-                        _TokenRow(
-                          token: t,
-                          chain: chainOf(t)!,
-                          active: t.id == widget.selectedId,
-                          colors: colors,
-                          onTap: () => widget.onPick(t.id),
+                    ),
+                    BeuiPressTarget(
+                      label: tr('close'),
+                      ringRadius: 14,
+                      onActivate: (_) => widget.onClose(),
+                      builder: (context, state) => Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: state.hovered
+                              ? colors.muted.withValues(
+                                  alpha: colors.muted.a * 0.6,
+                                )
+                              : null,
                         ),
+                        child: Icon(
+                          LucideIcons.x,
+                          size: 14,
+                          color: state.hovered
+                              ? colors.foreground
+                              : colors.mutedForeground,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-          ],
+              // Chain chips.
+              Container(
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: colors.border)),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 20,
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: 6,
+                    children: [
+                      _ChainChip(
+                        active: _chainFilter == 'all',
+                        label: tr('allChains'),
+                        colors: colors,
+                        onTap: () => setState(() => _chainFilter = 'all'),
+                      ),
+                      for (final chain in widget.chains)
+                        _ChainChip(
+                          active: _chainFilter == chain.id,
+                          chain: chain,
+                          colors: colors,
+                          onTap: () => setState(() => _chainFilter = chain.id),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              // Body.
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (showPopular && popular.isNotEmpty) ...[
+                        sectionTitle(tr('popular'), below: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Row(
+                            spacing: 6,
+                            children: [
+                              for (final t in popular)
+                                if (chainOf(t) != null)
+                                  _PopularPill(
+                                    token: t,
+                                    chain: chainOf(t)!,
+                                    colors: colors,
+                                    onTap: () => widget.onPick(t.id),
+                                  ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      sectionTitle(sectionLabel),
+                      if (filtered.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 32),
+                          child: Center(
+                            child: Text(
+                              tr('empty'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.mutedForeground,
+                              ),
+                            ),
+                          ),
+                        ),
+                      for (final t in filtered)
+                        if (chainOf(t) != null)
+                          _TokenRow(
+                            token: t,
+                            chain: chainOf(t)!,
+                            active: t.id == widget.selectedId,
+                            colors: colors,
+                            onTap: () => widget.onPick(t.id),
+                          ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -407,63 +444,68 @@ class _ChainChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tone = chain?.tone.resolve(colors);
-    return Semantics(
-      button: true,
-      selected: active,
-      label: chain?.name ?? label,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            height: 36, // h-9
-            width: chain != null ? 36 : null,
-            padding: chain != null
-                ? null
-                : const EdgeInsets.symmetric(horizontal: 12),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: active
-                  ? colors.primary.withValues(alpha: 0.05)
-                  : colors.background.withValues(alpha: 0.4),
-              border: Border.all(
-                color: active
-                    ? colors.primary.withValues(alpha: 0.2)
-                    : colors.border.withValues(alpha: colors.border.a * 0.6),
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: chain != null
-                ? Container(
-                    width: 20,
-                    height: 20,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tone!.background,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Text(
-                      chain!.symbol,
-                      style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        color: tone.foreground,
-                      ),
-                    ),
-                  )
-                : Text(
-                    label!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: colors.foreground,
-                    ),
+    final name = chain?.name ?? label!;
+    final chip = BeuiPressTarget(
+      label: name,
+      toggled: active,
+      pressScale: 0.97,
+      ringRadius: 18,
+      onActivate: (_) => onTap(),
+      builder: (context, state) => Container(
+        constraints: BoxConstraints(
+          minHeight: 36, // h-9
+          minWidth: chain != null ? 36 : 0,
+        ),
+        padding: chain != null
+            ? null
+            : const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: active
+              ? colors.muted.withValues(alpha: colors.muted.a * 0.6)
+              : colors.background.withValues(alpha: 0.4),
+          border: Border.all(
+            color: active
+                ? colors.primary.withValues(alpha: 0.2)
+                : colors.border.withValues(
+                    alpha: colors.border.a * (state.hovered ? 1 : 0.6),
                   ),
           ),
+          // Source `rounded-full`.
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: chain != null
+              ? Container(
+                  width: 20,
+                  height: 20,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tone!.background,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    chain!.symbol,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: tone.foreground,
+                    ),
+                  ),
+                )
+              : Text(
+                  label!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colors.foreground,
+                  ),
+                ),
         ),
       ),
     );
+    return chain == null ? chip : BeuiTitleHint(title: name, child: chip);
   }
 }
 
@@ -482,47 +524,32 @@ class _PopularPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
+    return BeuiPressTarget(
       label: token.symbol,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.only(
-              left: 4,
-              right: 12,
-              top: 4,
-              bottom: 4,
+      pressScale: 0.97,
+      ringRadius: 999,
+      onActivate: (_) => onTap(),
+      builder: (context, _) => Container(
+        padding: const EdgeInsets.only(left: 4, right: 12, top: 4, bottom: 4),
+        decoration: BoxDecoration(
+          color: colors.background.withValues(alpha: 0.5),
+          border: Border.all(color: colors.border),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            SwapTokenDot(token: token, chain: chain, colors: colors, size: 22),
+            Text(
+              token.symbol,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: colors.foreground,
+              ),
             ),
-            decoration: BoxDecoration(
-              color: colors.background.withValues(alpha: 0.5),
-              border: Border.all(color: colors.border),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                SwapTokenDot(
-                  token: token,
-                  chain: chain,
-                  colors: colors,
-                  size: 22,
-                ),
-                Text(
-                  token.symbol,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: colors.foreground,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
         ),
       ),
     );
@@ -546,72 +573,76 @@ class _TokenRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: active,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            margin: const EdgeInsets.only(bottom: 2),
-            decoration: BoxDecoration(
-              color: active
-                  ? colors.primary.withValues(alpha: 0.05)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                SwapTokenDot(
-                  token: token,
-                  chain: chain,
-                  colors: colors,
-                  size: 32,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        token.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: colors.foreground,
-                        ),
+    final amount =
+        token.address ??
+        ((token.balance ?? 0) > 0 ? formatAmount(token.balance!) : '');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2), // gap-0.5
+      child: BeuiPressTarget(
+        label: [
+          token.name,
+          '${token.symbol} · ${chain.name}',
+          if (amount.isNotEmpty) amount,
+        ].join(', '),
+        selected: active,
+        pressScale: 0.97,
+        ringRadius: 999,
+        onActivate: (_) => onTap(),
+        builder: (context, state) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: active || state.hovered
+                ? colors.muted.withValues(alpha: colors.muted.a * 0.6)
+                : null,
+            // Source `rounded-full px-3 py-2`.
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            children: [
+              SwapTokenDot(
+                token: token,
+                chain: chain,
+                colors: colors,
+                size: 32,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      token.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: colors.foreground,
                       ),
-                      Text(
-                        token.symbol,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: colors.mutedForeground,
-                        ),
+                    ),
+                    Text(
+                      // Source `{symbol} · {chain name}`.
+                      '${token.symbol} · ${chain.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.mutedForeground,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                Text(
-                  token.address ??
-                      ((token.balance ?? 0) > 0
-                          ? formatAmount(token.balance!)
-                          : ''),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: colors.mutedForeground,
-                  ),
+              ),
+              Text(
+                amount,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: colors.mutedForeground,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

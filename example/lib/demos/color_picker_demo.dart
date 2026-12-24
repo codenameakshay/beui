@@ -17,7 +17,7 @@ class _ColorPickerDemoState extends State<_ColorPickerDemo> {
   Widget build(BuildContext context) {
     const presets = [
       BeuiColorPickerPresetItem('#3478f6', label: 'Blue'),
-      BeuiColorPickerPresetItem('#9270e8', label: 'Purple'),
+      BeuiColorPickerPresetItem('#3fb1d8', label: 'Cyan'),
       BeuiColorPickerPresetItem('#e66aa4', label: 'Pink'),
       BeuiColorPickerPresetItem('#e55656', label: 'Red'),
       BeuiColorPickerPresetItem('#ed9141', label: 'Orange'),
@@ -44,19 +44,13 @@ class _ColorPickerDemoState extends State<_ColorPickerDemo> {
                 children: [
                   const BeuiColorPickerArea(),
                   const SizedBox(height: 12),
-                  const Row(
+                  // The source puts an eyedropper beside these where the
+                  // browser has one.
+                  const Column(
                     children: [
-                      BeuiColorPickerEyeDropper(),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            BeuiColorPickerHue(),
-                            SizedBox(height: 12),
-                            BeuiColorPickerAlpha(),
-                          ],
-                        ),
-                      ),
+                      BeuiColorPickerHue(),
+                      SizedBox(height: 12),
+                      BeuiColorPickerAlpha(),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -76,9 +70,7 @@ class _ColorPickerDemoState extends State<_ColorPickerDemo> {
                               minimumSize: Size.zero,
                               foregroundColor: colors.mutedForeground,
                               side: BorderSide(color: colors.border),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
+                              shape: const StadiumBorder(),
                             ),
                             child: BeuiActionSwapText(
                               value: _format.name,

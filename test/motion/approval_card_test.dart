@@ -415,9 +415,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       for (final label in ['Previous question', 'Next question']) {
+        // The nav buttons carry the library's own tooltip, so the tooltip is
+        // found by its text rather than by Flutter's Tooltip.
         final button = tester.widget<BeuiButton>(
           find.descendant(
-            of: find.byTooltip(label),
+            of: find.byWidgetPredicate(
+              (w) => w is BeuiTooltip && w.semanticLabel == label,
+            ),
             matching: find.byType(BeuiButton),
           ),
         );

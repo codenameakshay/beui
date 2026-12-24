@@ -1,11 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '_bubble_run_scope.dart';
+import 'message_scroller.dart' show BeuiMessageScrollerAnchor;
 import '_engine.dart';
 import '_transcript.dart';
+
+/// English strings for [BeuiMessage] and [BeuiMessageTyping]. Override per
+/// instance with `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `message`, the same keys as the source's `messageMessages`. The
+/// row labels are the accessible names of a user and an assistant row; `typing`
+/// is the screen-reader text for the typing dots. Order: a widget's own
+/// `labels`, the app's provider, then these defaults.
+const Map<String, String> beuiMessageMessages = {
+  'user': 'user message',
+  'assistant': 'assistant message',
+  'typing': 'Responding',
+};
+
+/// Corner radius of a [BeuiMessageMarker]: half its one-line height (16px line
+/// plus 8px padding), so a short marker reads as a pill and a wrapped one keeps
+/// rounded corners (source `rounded-[12px]`).
+const BorderRadius _markerRadius = BorderRadius.all(Radius.circular(12));
 
 // ---------------------------------------------------------------------------
 // Types
@@ -147,6 +168,7 @@ class BeuiMessage extends StatefulWidget {
     required this.children,
     this.animateIn = false,
     this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -172,6 +194,10 @@ class BeuiMessage extends StatefulWidget {
   /// Accessible label. Defaults to `"user message"` / `"assistant message"`.
   final String? semanticLabel;
 
+  /// Overrides for the default row labels (keys `user` and `assistant`). Wins
+  /// over the app's [BeuiLocaleProvider]. [semanticLabel] wins over both.
+  final BeuiMessages? labels;
+
   @override
   State<BeuiMessage> createState() => _BeuiMessageState();
 }
@@ -180,6 +206,10 @@ class _BeuiMessageState extends State<BeuiMessage> {
   /// 0 = entrance start, 1 = settled. Seeded to 0 when [BeuiMessage.animateIn]
   /// is true so the first frame paints the enter pose, then we flip to 1.
   late double _progress = widget.animateIn ? 0.0 : 1.0;
+
+  /// Keeps the row's subtree (and so its bubbles' state) across the moment the
+  /// entrance wrapper comes off at the end of the pop.
+  final GlobalKey _rowKey = GlobalKey();
 
   @override
   void initState() {
@@ -213,11 +243,15 @@ class _BeuiMessageState extends State<BeuiMessage> {
     final side = widget.from == BeuiMessageFrom.user
         ? BeuiMessageBubbleSide.end
         : BeuiMessageBubbleSide.start;
+    final t = BeuiTranslator.of(
+      context,
+      'message',
+      beuiMessageMessages,
+      widget.labels,
+    );
     final label =
         widget.semanticLabel ??
-        (widget.from == BeuiMessageFrom.user
-            ? 'user message'
-            : 'assistant message');
+        t(widget.from == BeuiMessageFrom.user ? 'user' : 'assistant');
 
     // Source: `flex w-full items-start gap-2` + `flex-row-reverse` for user.
     // Reverse the child list (not textDirection) so text stays LTR/ambient.
@@ -254,6 +288,9 @@ class _BeuiMessageState extends State<BeuiMessage> {
       motion: motion,
       builder: (context, t, child) {
         final tt = t.clamp(0.0, 1.0);
+        // Settled: the bare row. A transcript keeps many of these, so a settled
+        // row holds no `Opacity` and no transform.
+        if (tt >= 0.999) return child!;
         Widget out = child!;
         if (!reduce && widget.animateIn) {
           // translateY(8→0), scale(0.95→1)
@@ -274,7 +311,7 @@ class _BeuiMessageState extends State<BeuiMessage> {
         }
         return Opacity(opacity: tt, child: out);
       },
-      child: row,
+      child: KeyedSubtree(key: _rowKey, child: row),
     );
 
     return Semantics(
@@ -318,13 +355,27 @@ class BeuiMessageGroup extends StatelessWidget {
       BeuiMessageSpacing.compact => layout.groupedMessageSpacing, // gap-1.5
       BeuiMessageSpacing.standard => layout.turnSpacing, // gap-4
     };
+    // A row that follows one from the same speaker is part of its run: its
+    // bubble tightens the corner on the speaker's side, so the run reads as one
+    // turn. A marker, or a row from the other speaker, breaks the run.
+    // A row inside a scroller anchor counts as the row.
+    Widget messageOf(Widget w) => w is BeuiMessageScrollerAnchor ? w.child : w;
+    bool continuesRun(int i) {
+      if (i == 0) return false;
+      final row = messageOf(children[i]);
+      final before = messageOf(children[i - 1]);
+      return row is BeuiMessage &&
+          before is BeuiMessage &&
+          row.from == before.from;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) SizedBox(height: gap),
-          children[i],
+          BubbleRunScope(followsSame: continuesRun(i), child: children[i]),
         ],
       ],
     );
@@ -445,26 +496,25 @@ class BeuiMessageHeader extends StatelessWidget {
     final colors = BeuiColors.resolve(context);
     final from = BeuiMessageScope.maybeOf(context) ?? BeuiMessageFrom.assistant;
     final agent = BeuiAgentTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4), // px-1
-      child: DefaultTextStyle.merge(
-        // `height: 1` on 11px metadata leaves no room for a second line,
-        // and a `Row` cannot make one — a long author name plus a timestamp
-        // overflowed rather than wrapping. `Wrap` costs nothing in the common
-        // single-line case and a hair of leading buys legible wrapped text.
-        style: agent.typography.metadata.copyWith(
-          color: colors.mutedForeground,
-          height: 1.35,
-        ),
-        child: Wrap(
-          spacing: 6, // gap-1.5
-          runSpacing: 2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: from == BeuiMessageFrom.user
-              ? WrapAlignment.end
-              : WrapAlignment.start,
-          children: children,
-        ),
+    // No inset (source drops `px-1`): the label lines up with the edge of the
+    // bubble or text below it, whichever variant is used.
+    return DefaultTextStyle.merge(
+      // `height: 1` on 11px metadata leaves no room for a second line,
+      // and a `Row` cannot make one — a long author name plus a timestamp
+      // overflowed rather than wrapping. `Wrap` costs nothing in the common
+      // single-line case and a hair of leading buys legible wrapped text.
+      style: agent.typography.metadata.copyWith(
+        color: colors.mutedForeground,
+        height: 1.35,
+      ),
+      child: Wrap(
+        spacing: 6, // gap-1.5
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: from == BeuiMessageFrom.user
+            ? WrapAlignment.end
+            : WrapAlignment.start,
+        children: children,
       ),
     );
   }
@@ -485,23 +535,21 @@ class BeuiMessageFooter extends StatelessWidget {
     final agent = BeuiAgentTheme.of(context);
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 20), // min-h-5
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4), // px-1
-        child: DefaultTextStyle.merge(
-          // As in the header: wrap rather than overflow.
-          style: agent.typography.metadata.copyWith(
-            color: colors.mutedForeground,
-            height: 1.35,
-          ),
-          child: Wrap(
-            spacing: 4, // gap-1
-            runSpacing: 2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: from == BeuiMessageFrom.user
-                ? WrapAlignment.end
-                : WrapAlignment.start,
-            children: children,
-          ),
+      child: DefaultTextStyle.merge(
+        // As in the header: wrap rather than overflow. No inset (source drops
+        // `px-1`), so the footer lines up with the bubble edge.
+        style: agent.typography.metadata.copyWith(
+          color: colors.mutedForeground,
+          height: 1.35,
+        ),
+        child: Wrap(
+          spacing: 4, // gap-1
+          runSpacing: 2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: from == BeuiMessageFrom.user
+              ? WrapAlignment.end
+              : WrapAlignment.start,
+          children: children,
         ),
       ),
     );
@@ -539,7 +587,7 @@ class BeuiMessageMarker extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: colors.muted.withValues(alpha: 0.7), // bg-muted/70
-                borderRadius: agent.shapes.pill,
+                borderRadius: _markerRadius,
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -580,14 +628,11 @@ class BeuiMessageMarker extends StatelessWidget {
 /// `{ opacity: 0.45 }`) with no vertical movement.
 class BeuiMessageTyping extends StatefulWidget {
   /// Creates a typing indicator.
-  const BeuiMessageTyping({
-    this.label = 'Responding',
-    this.announce,
-    super.key,
-  });
+  const BeuiMessageTyping({this.label, this.announce, super.key});
 
-  /// Screen-reader label (source `label`, default `"Responding"`).
-  final String label;
+  /// Screen-reader label (source `label`, default `"Responding"`). Wins over
+  /// the app's [BeuiLocaleProvider] when given.
+  final String? label;
 
   /// Whether this indicator is a live region.
   ///
@@ -642,8 +687,12 @@ class _BeuiMessageTypingState extends State<BeuiMessageTyping>
         DefaultTextStyle.of(context).style.color ??
         BeuiColors.resolve(context).mutedForeground;
 
+    final label =
+        widget.label ??
+        BeuiTranslator.of(context, 'message', beuiMessageMessages)('typing');
+
     return Semantics(
-      label: widget.label,
+      label: label,
       liveRegion: widget.announce ?? !BeuiTranscriptScope.isPresent(context),
       child: SizedBox(
         height: 20, // h-5

@@ -3,12 +3,31 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart'
     show NoMotion, SingleMotionBuilder, SingleMotionController, SpringMotion;
+import '_focus_ring.dart';
+import '_input_modality.dart';
+
+/// English defaults for [BeuiArcPicker]. Every key is used.
+///
+/// `instructionsHorizontal` and `instructionsVertical` are the screen-reader
+/// hint for the side the picker bows toward. Override one string per picker
+/// with `labels`, or app-wide with `BeuiLocaleProvider` under the `arcPicker`
+/// namespace.
+const Map<String, String> beuiArcPickerMessages = {
+  'label': 'Choose an option',
+  'instructionsHorizontal':
+      'Drag horizontally or scroll to choose. Use arrow keys to move, Home and End to jump.',
+  'instructionsVertical':
+      'Drag vertically or scroll to choose. Use arrow keys to move, Home and End to jump.',
+  'empty': 'No options',
+};
 
 // The source's SPRING_GLIDE (700 / 50 / 0.5) follows wheel and pointer input
 // without lag; SPRING_LAYOUT settles the final detent and bracket frame.
@@ -18,6 +37,10 @@ const _glideSpring = SpringMotion(
 const _coastSeconds = 0.18;
 const _wheelSettleDelay = Duration(milliseconds: 120);
 const _bracketGap = 4.0;
+const _bracketSpace = 24.0;
+
+/// The label's `px-3 py-1`.
+const _labelPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 4);
 
 /// One choice in a [BeuiArcPicker].
 @immutable
@@ -60,7 +83,8 @@ class BeuiArcPicker extends StatefulWidget {
     this.visibleCount = 7,
     this.itemHeight = 48,
     this.disabled = false,
-    this.semanticLabel = 'Choose an option',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -91,8 +115,12 @@ class BeuiArcPicker extends StatefulWidget {
   /// Whether the entire picker is disabled.
   final bool disabled;
 
-  /// Accessible label for the radio group.
+  /// Accessible label for the radio group. Null uses [labels], then the English
+  /// default `Choose an option`.
   final String? semanticLabel;
+
+  /// Overrides any built-in string (see [beuiArcPickerMessages]).
+  final Map<String, String>? labels;
 
   @override
   State<BeuiArcPicker> createState() => _BeuiArcPickerState();
@@ -117,7 +145,14 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
   bool _dragging = false;
   bool _tracking = false;
   bool _reduce = false;
-  bool _focusVisible = false;
+  bool _focused = false;
+
+  /// Focus ring only for keyboard focus, read through [BeuiInputModality].
+  bool get _focusVisible => _focused && BeuiInputModality.keyboard.value;
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
 
   bool get _horizontal =>
       widget.side == BeuiArcPickerSide.top ||
@@ -125,23 +160,11 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
 
   double get _spacing => math.max(
     math.max(32, widget.itemHeight.isFinite ? widget.itemHeight : 48),
-    _horizontal ? _widestLabel + 48 : 0,
+    _horizontal ? _widestLabel + 2 * _bracketSpace : 0,
   );
 
-  double get _widestLabel {
-    if (widget.options.isEmpty) return 0;
-    final style = const TextStyle(fontSize: 24, fontWeight: FontWeight.w300);
-    return widget.options
-        .map(
-          (option) =>
-              (TextPainter(
-                text: TextSpan(text: option.label, style: style),
-                textDirection: Directionality.of(context),
-              )..layout()).width +
-              16,
-        )
-        .fold<double>(0, math.max);
-  }
+  /// The longest label with its `px-3`, as measured by the last build.
+  double _widestLabel = 0;
 
   int get _firstEnabled => widget.options.indexWhere((o) => !o.disabled);
   int get _lastEnabled => widget.options.lastIndexWhere((o) => !o.disabled);
@@ -165,6 +188,8 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
   @override
   void initState() {
     super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
     _selectedIndex = _indexFor(widget.value ?? widget.defaultValue);
     _internalIndex = widget.value == null ? _selectedIndex : null;
     _lastPublished = _selectedIndex;
@@ -200,12 +225,25 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
       } else {
         _position.animateTo(target.toDouble());
       }
+      return;
     }
-    if (oldWidget.options != widget.options &&
-        _selectedIndex >= widget.options.length) {
-      _selectedIndex = _indexFor(widget.value ?? widget.defaultValue);
-      _position.value = _selectedIndex.toDouble();
-    }
+    if (oldWidget.options == widget.options) return;
+    // Options may move or go: the choice follows its value, or takes the
+    // nearest place that is left.
+    final held =
+        widget.value ??
+        oldWidget.options.elementAtOrNull(_selectedIndex)?.value;
+    final index = widget.options.indexWhere((option) => option.value == held);
+    final next = index >= 0
+        ? index
+        : math.max(0, math.min(_selectedIndex, widget.options.length - 1));
+    if (next == _selectedIndex) return;
+    _interaction++;
+    _tracking = false;
+    _selectedIndex = next;
+    _lastPublished = next;
+    if (widget.value == null) _internalIndex = next;
+    _position.value = next.toDouble();
   }
 
   @override
@@ -217,6 +255,8 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
     _expansion
       ..removeListener(_onExpansionChanged)
       ..dispose();
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _focusNode.dispose();
     super.dispose();
   }
@@ -319,7 +359,7 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
   }
 
   void _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent || widget.disabled || widget.options.isEmpty) {
+    if (event is KeyUpEvent || widget.disabled || widget.options.isEmpty) {
       return;
     }
     final enabled = <int>[
@@ -445,7 +485,24 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) =>
+        _build(context, box.hasBoundedWidth ? box.maxWidth : 288),
+  );
+
+  double _textWidth(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  Widget _build(BuildContext context, double available) {
     final colors = BeuiColors.resolve(context);
     final reduce =
         motionFor(context, _glideSpring, isMovement: true) is NoMotion;
@@ -457,6 +514,27 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
       32,
       widget.itemHeight.isFinite ? widget.itemHeight : 48,
     );
+    final textStyle = DefaultTextStyle.of(context).style.merge(
+      TextStyle(
+        fontSize: 24,
+        height: 32 / 24, // text-2xl
+        fontWeight: FontWeight.w300,
+        color: colors.mutedForeground,
+      ),
+    );
+    _widestLabel = widget.options.fold(
+      0,
+      (widest, option) => math.max(
+        widest,
+        _textWidth(context, option.label, textStyle) + _labelPadding.horizontal,
+      ),
+    );
+    final lineHeight = MediaQuery.textScalerOf(context).scale(24) * 32 / 24;
+    final labelHeight = lineHeight + _labelPadding.vertical;
+    // Sideways, no more choices than the width has room for.
+    final shown = _horizontal
+        ? math.min(_count.toDouble(), math.max(1.0, available / _spacing))
+        : _count.toDouble();
     final height =
         (_horizontal
                 ? math
@@ -467,7 +545,7 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                                     math.cos(
                                       math.min(
                                         1.35,
-                                        _count * _spacing / (2 * _radius),
+                                        shown * _spacing / (2 * _radius),
                                       ),
                                     )) +
                             rowHeight +
@@ -476,27 +554,37 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                       .ceilToDouble()
                 : _count * rowHeight)
             .toDouble();
-    final width = _horizontal ? null : 240.0;
-    final anchor = _horizontal
-        ? 0.5
+    final width = _horizontal ? null : available;
+    // Where the labels begin: 42% in, or less where the longest one and its
+    // bracket need the room (source `verticalInset`).
+    final inset = math.max(
+      _bracketSpace,
+      math.min(available * 0.42, available - _widestLabel - _bracketSpace),
+    );
+    final anchorX = _horizontal
+        ? 0.0
         : widget.side == BeuiArcPickerSide.left
-        ? 0.58
-        : 0.42;
-    final textStyle = TextStyle(
-      fontSize: 24,
-      fontWeight: FontWeight.w300,
-      color: colors.mutedForeground,
+        ? available - inset
+        : inset;
+    final t = BeuiTranslator.of(
+      context,
+      'arcPicker',
+      beuiArcPickerMessages,
+      widget.labels,
     );
     final picker = Semantics(
       container: true,
       explicitChildNodes: true,
-      label: widget.semanticLabel,
-      hint:
-          'Drag ${_horizontal ? 'horizontally' : 'vertically'} or scroll to choose. Use arrow keys to move, Home and End to jump.',
+      label: widget.semanticLabel ?? t('label'),
+      hint: t(_horizontal ? 'instructionsHorizontal' : 'instructionsVertical'),
       enabled: !widget.disabled,
+      focusable: !widget.disabled,
+      focused: widget.disabled ? null : _focused,
       child: Focus(
         focusNode: _focusNode,
-        canRequestFocus: !widget.disabled,
+        canRequestFocus: !widget.disabled && widget.options.isNotEmpty,
+        // The picker around it is the named stop.
+        includeSemantics: false,
         onKeyEvent: (node, event) {
           final old = _selectedIndex;
           _onKey(event);
@@ -504,7 +592,7 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
               ? KeyEventResult.handled
               : KeyEventResult.ignored;
         },
-        onFocusChange: (value) => setState(() => _focusVisible = value),
+        onFocusChange: (value) => setState(() => _focused = value),
         child: Listener(
           onPointerSignal: _onPointerSignal,
           onPointerDown: _onPointerDown,
@@ -514,13 +602,22 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
           child: SizedBox(
             width: width,
             height: height,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                boxShadow: _focusVisible
-                    ? [BoxShadow(color: colors.focusRing, spreadRadius: 2)]
-                    : null,
-              ),
+            child: ShaderMask(
+              // Source: the labels fade out over the first and last 12%.
+              blendMode: BlendMode.dstIn,
+              shaderCallback: LinearGradient(
+                begin: _horizontal ? Alignment.centerLeft : Alignment.topCenter,
+                end: _horizontal
+                    ? Alignment.centerRight
+                    : Alignment.bottomCenter,
+                colors: const [
+                  Color(0x00000000),
+                  Color(0xFF000000),
+                  Color(0xFF000000),
+                  Color(0x00000000),
+                ],
+                stops: const [0, 0.12, 0.88, 1],
+              ).createShader,
               child: ClipRect(
                 child: Stack(
                   fit: StackFit.expand,
@@ -552,23 +649,28 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                                     ? 36.0
                                     : height - 36
                               : height / 2;
-                          final centerX = _horizontal ? 0.0 : width! * anchor;
+                          final centerX = anchorX;
                           final selected = index == _activeIndex;
                           final option = widget.options[index];
                           final visibleOpacity =
-                              (((_count / 2 + 0.5 - distance.abs()) / 1.5)
-                                      .clamp(0, 1))
-                                  .toDouble();
+                              (((shown / 2 + 0.5 - distance.abs()) / 1.5).clamp(
+                                0,
+                                1,
+                              )).toDouble();
                           final rotation =
                               widget.side == BeuiArcPickerSide.left ||
                                   widget.side == BeuiArcPickerSide.bottom
                               ? -angle
                               : angle;
-                          final maxWidth = _horizontal ? 240.0 : width! - 48;
+                          final maxWidth = math.max(
+                            0.0,
+                            available - (_horizontal ? 64 : 48),
+                          );
                           return Positioned(
                             left: _horizontal ? 0 : centerX + dx,
                             right: _horizontal ? 0 : null,
-                            top: centerY + dy - 12,
+                            top: centerY + dy - labelHeight / 2,
+                            height: labelHeight,
                             width: _horizontal ? null : maxWidth,
                             child: Transform.translate(
                               offset: _horizontal
@@ -581,6 +683,12 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                                     ),
                               child: Transform.rotate(
                                 angle: rotation,
+                                // It pivots on the end by the bracket.
+                                alignment: _horizontal
+                                    ? Alignment.center
+                                    : widget.side == BeuiArcPickerSide.left
+                                    ? Alignment.centerRight
+                                    : Alignment.centerLeft,
                                 child: Opacity(
                                   opacity: widget.disabled
                                       ? visibleOpacity * 0.5
@@ -592,35 +700,47 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                                         : widget.side == BeuiArcPickerSide.left
                                         ? Alignment.centerRight
                                         : Alignment.centerLeft,
-                                    child: SizedBox(
-                                      width: _horizontal ? null : maxWidth,
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: maxWidth,
+                                      ),
                                       child: Semantics(
                                         inMutuallyExclusiveGroup: true,
                                         checked: selected,
                                         enabled:
                                             !widget.disabled &&
                                             !option.disabled,
-                                        label: option.label,
                                         child: GestureDetector(
                                           behavior: HitTestBehavior.opaque,
                                           onTap:
                                               widget.disabled || option.disabled
                                               ? null
                                               : () => _moveTo(index),
-                                          child: Text(
-                                            option.label,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            textAlign: _horizontal
-                                                ? TextAlign.center
-                                                : widget.side ==
-                                                      BeuiArcPickerSide.left
-                                                ? TextAlign.right
-                                                : TextAlign.left,
-                                            style: textStyle.copyWith(
-                                              color: selected
-                                                  ? colors.primary
-                                                  : colors.mutedForeground,
+                                          child: // Source: the focused option wears the ring.
+                                          BeuiFocusRing(
+                                            focused: selected && _focusVisible,
+                                            offset: 2,
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            child: Padding(
+                                              padding: _labelPadding,
+                                              child: Text(
+                                                option.label,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                textAlign: _horizontal
+                                                    ? TextAlign.center
+                                                    : widget.side ==
+                                                          BeuiArcPickerSide.left
+                                                    ? TextAlign.right
+                                                    : TextAlign.left,
+                                                style: textStyle.copyWith(
+                                                  color: selected
+                                                      ? colors.primary
+                                                      : colors.mutedForeground,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -639,12 +759,19 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                         final text = widget.options.isEmpty
                             ? null
                             : widget.options[_activeIndex].label;
+                        // The frame spans the label with its padding.
                         final textWidth = text == null
                             ? 0.0
-                            : (TextPainter(
-                                text: TextSpan(text: text, style: textStyle),
-                                textDirection: Directionality.of(context),
-                              )..layout()).width;
+                            : math.min(
+                                _textWidth(context, text, textStyle) +
+                                    _labelPadding.horizontal,
+                                math.max(0.0, available - 48),
+                              );
+                        final bracketWidth = _textWidth(
+                          context,
+                          '[',
+                          textStyle,
+                        );
                         final verticalCenter =
                             (_horizontal
                                     ? (widget.side == BeuiArcPickerSide.top
@@ -672,28 +799,40 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                           final x = _horizontal
                               ? 0.0
                               : widget.side == BeuiArcPickerSide.right
-                              ? width! * anchor - 16 - gap
-                              : width! * anchor - animatedTextWidth - 16 - gap;
+                              ? anchorX - bracketWidth - gap
+                              : anchorX -
+                                    animatedTextWidth -
+                                    bracketWidth -
+                                    gap;
                           return Positioned(
                             left: _horizontal ? 0 : x,
                             right: _horizontal ? 0 : null,
-                            top: verticalCenter - 12,
-                            child: IgnorePointer(
-                              child: Opacity(
-                                opacity: text == null ? 0 : 0.85,
-                                child: Align(
-                                  alignment: _horizontal
-                                      ? Alignment.center
-                                      : Alignment.centerLeft,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      bracket('['),
-                                      SizedBox(width: gap),
-                                      SizedBox(width: animatedTextWidth),
-                                      SizedBox(width: gap),
-                                      bracket(']'),
-                                    ],
+                            top: verticalCenter - lineHeight / 2,
+                            child: ExcludeSemantics(
+                              child: IgnorePointer(
+                                child: Opacity(
+                                  opacity: text == null ? 0 : 0.85,
+                                  // A label as wide as the picker pushes the brackets
+                                  // past its edge, where they are clipped.
+                                  child: OverflowBox(
+                                    fit: OverflowBoxFit.deferToChild,
+                                    // Its own width, or the row fills the picker
+                                    // and starts at the edge instead of centering.
+                                    minWidth: 0,
+                                    maxWidth: double.infinity,
+                                    alignment: _horizontal
+                                        ? Alignment.center
+                                        : Alignment.centerLeft,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        bracket('['),
+                                        SizedBox(width: gap),
+                                        SizedBox(width: animatedTextWidth),
+                                        SizedBox(width: gap),
+                                        bracket(']'),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -715,7 +854,7 @@ class _BeuiArcPickerState extends State<BeuiArcPicker>
                     if (widget.options.isEmpty)
                       Center(
                         child: Text(
-                          'No options',
+                          t('empty'),
                           style: TextStyle(color: colors.mutedForeground),
                         ),
                       ),

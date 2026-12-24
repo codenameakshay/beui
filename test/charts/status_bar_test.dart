@@ -485,8 +485,8 @@ void main() {
     await tester.pumpWidget(
       beuiTestApp(const BeuiStatusBar(data: _data, statuses: _statuses)),
     );
-    await tester.pump();
-    expect(
+    await tester.pumpAndSettle();
+    await expectLater(
       find.byType(BeuiStatusBar),
       matchesGoldenFile('goldens/beui_status_bar.png'),
     );

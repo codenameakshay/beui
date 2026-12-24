@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:beui/beui.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 
 import '../explorer/widgets.dart';
@@ -301,11 +302,11 @@ class _ResponseDemoState extends State<_ResponseDemo> {
     });
 
     final target = _target;
-    final startedAt = DateTime.now();
+    final startedAt = clock.now();
     // ~60fps ticker approximating requestAnimationFrame + chars/sec.
     _tick = Timer.periodic(const Duration(milliseconds: 16), (_) {
       if (!mounted) return;
-      final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+      final elapsed = clock.now().difference(startedAt).inMilliseconds;
       final next = (elapsed / 1000 * _charactersPerSecond).floor().clamp(
         0,
         target,

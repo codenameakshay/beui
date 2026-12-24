@@ -2,10 +2,21 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_key_button.dart';
+import '_title_hint.dart';
+
+/// English strings of [BeuiOverflowActions], under the `overflowActions`
+/// namespace. Override one through `labels`, or app-wide with
+/// `BeuiLocaleProvider`.
+const beuiOverflowActionsMessages = <String, String>{
+  'open': 'Show extra actions',
+  'close': 'Hide extra actions',
+};
 
 /// Size of a [BeuiOverflowActions] rail (source `OverflowActionsSize`).
 enum BeuiOverflowActionsSize {
@@ -73,8 +84,9 @@ class BeuiOverflowActions extends StatefulWidget {
     this.onAction,
     this.collapseOnAction = false,
     this.size = BeuiOverflowActionsSize.md,
-    this.openLabel = 'Show extra actions',
-    this.closeLabel = 'Hide extra actions',
+    this.openLabel,
+    this.closeLabel,
+    this.labels,
     super.key,
   });
 
@@ -102,11 +114,16 @@ class BeuiOverflowActions extends StatefulWidget {
   /// Size preset.
   final BeuiOverflowActionsSize size;
 
-  /// Toggle tooltip/semantics when collapsed.
-  final String openLabel;
+  /// Toggle tooltip/semantics when collapsed. Null uses the `open` string from
+  /// [labels] or the English default.
+  final String? openLabel;
 
-  /// Toggle tooltip/semantics when expanded.
-  final String closeLabel;
+  /// Toggle tooltip/semantics when expanded. Null uses the `close` string from
+  /// [labels] or the English default.
+  final String? closeLabel;
+
+  /// Overrides for the built-in strings, keyed `open` and `close`.
+  final BeuiMessages? labels;
 
   @override
   State<BeuiOverflowActions> createState() => _BeuiOverflowActionsState();
@@ -176,6 +193,15 @@ class _BeuiOverflowActionsState extends State<BeuiOverflowActions> {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final m = _metrics[widget.size]!;
+    final t = BeuiTranslator.of(
+      context,
+      'overflowActions',
+      beuiOverflowActionsMessages,
+      widget.labels,
+    );
+    final toggleLabel = _expanded
+        ? (widget.closeLabel ?? t('close'))
+        : (widget.openLabel ?? t('open'));
 
     return Container(
       padding: EdgeInsets.all(m.trackPad),
@@ -187,63 +213,76 @@ class _BeuiOverflowActionsState extends State<BeuiOverflowActions> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final item in widget.primaryActions)
-            Padding(
-              padding: EdgeInsets.only(right: m.gap),
-              child: _ActionButton(
-                item: item,
-                metrics: m,
-                colors: colors,
-                reduce: reduce,
-                onAction: () => _handleAction(item),
-              ),
-            ),
-          // The overflow group unfolds between the primaries and the toggle
-          // on the soft shell spring; items fade through a 4px blur.
-          SingleMotionBuilder(
-            value: _expanded ? 1.0 : 0.0,
-            motion: _shellSpring,
-            active: !reduce,
-            builder: (context, raw, child) {
-              final t = raw.clamp(0.0, 1.0);
-              if (raw <= 0.001) return const SizedBox.shrink();
-              Widget body = Opacity(opacity: t, child: child);
-              if (!reduce) {
-                final sigma = beuiBlurSigma(4) * (1 - t);
-                if (sigma > 0.05) {
-                  body = ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: sigma,
-                      sigmaY: sigma,
-                      tileMode: TileMode.decal,
+          // Actions wider than their room scroll, so the toggle that closes
+          // them stays in reach.
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final item in widget.primaryActions)
+                    Padding(
+                      padding: EdgeInsets.only(right: m.gap),
+                      child: _ActionButton(
+                        item: item,
+                        metrics: m,
+                        colors: colors,
+                        reduce: reduce,
+                        onAction: () => _handleAction(item),
+                      ),
                     ),
-                    child: body,
-                  );
-                }
-              }
-              return ClipRect(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  widthFactor: raw.clamp(0.0, double.infinity),
-                  child: body,
-                ),
-              );
-            },
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final item in widget.overflowActions)
-                  Padding(
-                    padding: EdgeInsets.only(right: m.gap),
-                    child: _ActionButton(
-                      item: item,
-                      metrics: m,
-                      colors: colors,
-                      reduce: reduce,
-                      onAction: () => _handleAction(item),
+                  // The overflow group unfolds between the primaries and the toggle
+                  // on the soft shell spring; items fade through a 4px blur.
+                  SingleMotionBuilder(
+                    value: _expanded ? 1.0 : 0.0,
+                    motion: _shellSpring,
+                    active: !reduce,
+                    builder: (context, raw, child) {
+                      final t = raw.clamp(0.0, 1.0);
+                      if (raw <= 0.001) return const SizedBox.shrink();
+                      Widget body = Opacity(opacity: t, child: child);
+                      if (!reduce) {
+                        final sigma = beuiBlurSigma(4) * (1 - t);
+                        // Always here, only switched off: taking the filter away would
+                        // start the actions over, and drop the focus from one.
+                        body = ImageFiltered(
+                          enabled: sigma > 0.05,
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: sigma,
+                            sigmaY: sigma,
+                            tileMode: TileMode.decal,
+                          ),
+                          child: body,
+                        );
+                      }
+                      return ClipRect(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          widthFactor: raw.clamp(0.0, double.infinity),
+                          child: body,
+                        ),
+                      );
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final item in widget.overflowActions)
+                          Padding(
+                            padding: EdgeInsets.only(right: m.gap),
+                            child: _ActionButton(
+                              item: item,
+                              metrics: m,
+                              colors: colors,
+                              reduce: reduce,
+                              onAction: () => _handleAction(item),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
           _Toggle(
@@ -251,7 +290,7 @@ class _BeuiOverflowActionsState extends State<BeuiOverflowActions> {
             metrics: m,
             colors: colors,
             reduce: reduce,
-            label: _expanded ? widget.closeLabel : widget.openLabel,
+            label: toggleLabel,
             onPressed: () => _setExpanded(!_expanded),
           ),
         ],
@@ -335,10 +374,12 @@ class _ActionButtonState extends State<_ActionButton> {
 
     if (item.disabled) body = Opacity(opacity: 0.45, child: body);
 
-    return Semantics(
-      button: true,
+    return BeuiKeyButton(
       enabled: !item.disabled,
       label: item.semanticLabel ?? item.label,
+      onPressed: widget.onAction,
+      borderRadius: BorderRadius.circular(999),
+      ringOffset: 2,
       child: MouseRegion(
         cursor: item.disabled
             ? SystemMouseCursors.basic
@@ -451,9 +492,11 @@ class _ToggleState extends State<_Toggle> {
       child: body,
     );
 
-    return Semantics(
-      button: true,
+    return BeuiKeyButton(
       label: widget.label,
+      onPressed: widget.onPressed,
+      borderRadius: BorderRadius.circular(999),
+      ringOffset: 2,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -464,7 +507,8 @@ class _ToggleState extends State<_Toggle> {
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
           onTap: widget.onPressed,
-          child: body,
+          // Source `title`: the same words as the label, shown on a resting pointer.
+          child: BeuiTitleHint(title: widget.label, child: body),
         ),
       ),
     );

@@ -204,7 +204,7 @@ void main() {
         expect(opacity(LucideIcons.eye_off), 0);
         expect(
           tester.getSize(find.bySemanticsLabel('Show card details')),
-          const Size(40, 40),
+          const Size(36, 36), // upstream size-9 (was size-10)
         );
         await tester.tap(find.bySemanticsLabel('Show card details'));
         await tester.pump();
@@ -232,7 +232,7 @@ void main() {
                   .toString(),
             )![1]!,
           );
-          expect(sigma, closeTo(0.898183251760889, 0.002));
+          expect(sigma, closeTo(1.796366503521778, 0.004));
           final scale = tester
               .widget<Transform>(
                 find

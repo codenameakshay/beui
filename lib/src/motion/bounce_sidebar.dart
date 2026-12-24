@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
+
+/// English strings for [BeuiBounceSidebar]. Override with `labels`.
+const Map<String, String> beuiBounceSidebarMessages = {
+  'label': 'Sidebar navigation',
+};
 
 /// Dot diameter in logical pixels (source `DOT_SIZE` / `h-1.5 w-1.5`).
 const _dotSize = 6.0;
@@ -94,7 +101,8 @@ class BeuiBounceSidebar extends StatefulWidget {
     this.value,
     this.defaultValue,
     this.onChanged,
-    this.semanticLabel = 'Sidebar navigation',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -110,8 +118,12 @@ class BeuiBounceSidebar extends StatefulWidget {
   /// Called with the newly selected item id.
   final ValueChanged<String>? onChanged;
 
-  /// Accessible name for the navigation region (source `ariaLabel`).
-  final String semanticLabel;
+  /// Accessible name for the navigation region (source `ariaLabel`). Wins over
+  /// the English default and over [labels]. Null uses the `label` string.
+  final String? semanticLabel;
+
+  /// Overrides for any string in [beuiBounceSidebarMessages].
+  final Map<String, String>? labels;
 
   @override
   State<BeuiBounceSidebar> createState() => _BeuiBounceSidebarState();
@@ -120,8 +132,8 @@ class BeuiBounceSidebar extends StatefulWidget {
 class _BeuiBounceSidebarState extends State<BeuiBounceSidebar>
     with SingleTickerProviderStateMixin {
   final GlobalKey _listKey = GlobalKey();
-  late Map<String, GlobalKey> _itemKeys;
-  late Map<String, FocusNode> _focusNodes;
+  Map<String, GlobalKey> _itemKeys = {};
+  Map<String, FocusNode> _focusNodes = {};
 
   String? _internal;
   int _previousIndex = -1;
@@ -171,16 +183,26 @@ class _BeuiBounceSidebarState extends State<BeuiBounceSidebar>
     super.didUpdateWidget(oldWidget);
     final ids = widget.items.map((i) => i.id).toSet();
     if (ids.length != _itemKeys.length || !ids.containsAll(_itemKeys.keys)) {
-      for (final node in _focusNodes.values) {
-        node.dispose();
-      }
       _rebuildMaps();
     }
   }
 
   void _rebuildMaps() {
-    _itemKeys = {for (final i in widget.items) i.id: GlobalKey()};
-    _focusNodes = {for (final i in widget.items) i.id: FocusNode()};
+    final keys = _itemKeys;
+    final nodes = _focusNodes;
+    // A row that stays keeps its own, so focus does not leave it.
+    _itemKeys = {
+      for (final i in widget.items) i.id: keys.remove(i.id) ?? GlobalKey(),
+    };
+    _focusNodes = {
+      for (final i in widget.items) i.id: nodes.remove(i.id) ?? FocusNode(),
+    };
+    // A removed row still holds its node until this frame is built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final node in nodes.values) {
+        node.dispose();
+      }
+    });
   }
 
   @override
@@ -393,9 +415,16 @@ class _BeuiBounceSidebarState extends State<BeuiBounceSidebar>
       ],
     );
 
+    final t = BeuiTranslator.of(
+      context,
+      'bounceSidebar',
+      beuiBounceSidebarMessages,
+      widget.labels,
+    );
+
     return Semantics(
       container: true,
-      label: widget.semanticLabel,
+      label: widget.semanticLabel ?? t('label'),
       explicitChildNodes: true,
       child: NotificationListener<SizeChangedLayoutNotification>(
         onNotification: (_) {
@@ -493,7 +522,7 @@ class _SidebarRowState extends State<_SidebarRow> {
 
     return KeyedSubtree(
       key: widget.measureKey,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         focusNode: widget.focusNode,
         enabled: enabled,
         onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -521,25 +550,30 @@ class _SidebarRowState extends State<_SidebarRow> {
           SingleActivator(LogicalKeyboardKey.arrowUp): _MoveIntent(-1),
           SingleActivator(LogicalKeyboardKey.arrowDown): _MoveIntent(1),
         },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? widget.onSelect : null,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 150),
-            opacity: enabled ? 1 : 0.4,
-            child: BeuiFocusRing(
-              focused: _focused,
-              borderRadius: BorderRadius.circular(8),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeOut,
-                constraints: const BoxConstraints(minHeight: _itemMinHeight),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
+        child: Semantics(
+          button: true,
+          enabled: enabled,
+          selected: active,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? widget.onSelect : null,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 150),
+              opacity: enabled ? 1 : 0.4,
+              child: BeuiFocusRing(
+                focused: _focused,
+                borderRadius: BorderRadius.circular(8),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOut,
+                  constraints: const BoxConstraints(minHeight: _itemMinHeight),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: content,
                 ),
-                alignment: Alignment.centerLeft,
-                child: content,
               ),
             ),
           ),

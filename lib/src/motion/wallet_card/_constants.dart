@@ -9,20 +9,20 @@ import '../_engine.dart' show SpringMotion;
 /// surface. Source: `MORPH = { type: "spring", duration: 0.5, bounce: 0.22 }`.
 ///
 /// Framer's `duration`/`bounce` spring → [SpringDescription] (mass 1):
-/// `ω = 2π/0.5 ≈ 12.57`, damping ratio `ζ = 1 − bounce = 0.78`, so
-/// `stiffness = ω² ≈ 158`, `damping = 2ζω ≈ 19.6`. Bouncy on purpose — the
+/// motion's `findSpring` (12.43.0) solves it to `ω = 18.277` with `ζ = 0.78`, the
+/// same spring as `beuiSpringMorph`. Bouncy on purpose — the
 /// panel overshoots slightly as it snaps open.
 const kWalletMorph = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 158, damping: 19.6),
+  SpringDescription(mass: 1, stiffness: 334.05, damping: 28.512),
 );
 
 /// The leading icon + input in the search bar travel across the row, so they
 /// glide on a **critically-damped** spring (no overshoot) rather than inheriting
 /// the box's bounce — otherwise the icon reads as jittering right-then-left.
 /// Source: `glide = { type: "spring", duration: 0.5, bounce: 0 }` → `ζ = 1`,
-/// `stiffness = ω² ≈ 158`, `damping = 2ω ≈ 25.1`.
+/// `ω = 18.467` from the same solver.
 const kWalletGlide = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 158, damping: 25.1),
+  SpringDescription(mass: 1, stiffness: 341.024, damping: 36.934),
 );
 
 /// List reveal stagger — source `LIST` variants: `staggerChildren: 0.035`,
@@ -33,7 +33,7 @@ const int kListStaggerMs = 35;
 /// Per-item entrance — source `ITEM` variants: from `{opacity:0, y:-6,
 /// blur(3px)}` to `{opacity:1, y:0, blur(0)}`.
 const double kItemOffsetY = -6;
-const double kItemBlurPx = 3; // → σ1.5 via beuiBlurSigma
+const double kItemBlurPx = 3;
 
 /// Shared padding for the account trigger + panel header (source `HEAD`:
 /// `flex items-center gap-2 px-2 py-1.5`) so the avatar/name stay put as the box
@@ -44,6 +44,7 @@ const EdgeInsets kHeadPadding = EdgeInsets.symmetric(
 );
 const double kHeadGap = 8;
 
-/// Corner radius of the morphing trigger/panel surface (source `borderRadius:
-/// 16`).
-const double kPanelRadius = 16;
+/// Corner radius of the open panel (source `borderRadius: 24`). A trigger that
+/// is shorter than this rounds to its own half-height, which is the source's
+/// `rounded-full` trigger (account 20, search 16).
+const double kPanelRadius = 24;

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'range_slider_shared.dart';
 
 // Source `range-slider-ruler.tsx` declares one component-local spring:
@@ -152,7 +153,15 @@ class BeuiRulerSlider extends StatefulWidget {
 }
 
 class _BeuiRulerSliderState extends State<BeuiRulerSlider>
-    with BeuiSliderStateMixin<BeuiRulerSlider>, SingleTickerProviderStateMixin {
+    with
+        BeuiInputModalityAware,
+        BeuiSliderStateMixin<BeuiRulerSlider>,
+        SingleTickerProviderStateMixin {
+  @override
+  void onModalityChanged() {
+    if (mounted && _focus.hasFocus) setState(() {});
+  }
+
   late final FocusNode _focus = FocusNode(debugLabel: 'beui_ruler_slider');
   late final SingleMotionController _x;
 
@@ -376,7 +385,7 @@ class _BeuiRulerSliderState extends State<BeuiRulerSlider>
         textAlign: TextAlign.center,
         maxLines: 1,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           fontFeatures: const [FontFeature.tabularFigures()],
           color: colors.mutedForeground,
         ),
@@ -495,7 +504,7 @@ class _BeuiRulerSliderState extends State<BeuiRulerSlider>
                   height: _needleHeight,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: colors.foreground,
+                      color: colors.primary,
                       borderRadius: BorderRadius.circular(_needleWidth / 2),
                     ),
                   ),
@@ -548,12 +557,15 @@ class _BeuiRulerSliderState extends State<BeuiRulerSlider>
                     // overflow).
                     ClipRRect(
                       borderRadius: BorderRadius.circular(_focusRadius),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [readoutRow, scale],
+                      // The slider says its value; the marks would all join it.
+                      child: ExcludeSemantics(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [readoutRow, scale],
+                        ),
                       ),
                     ),
-                    if (_focus.hasFocus)
+                    if (_focus.hasFocus && focusFromKeyboard)
                       beuiSliderFocusRing(
                         radius: _focusRadius,
                         color: colors.foreground.withValues(alpha: 0.3),

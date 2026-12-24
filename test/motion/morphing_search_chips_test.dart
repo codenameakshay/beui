@@ -1,8 +1,11 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beui/beui.dart';
+import 'package:beui/src/motion/morphing_search_chips.dart'
+    show BeuiSearchChipPill;
 import '../support.dart';
 
 void main() {
@@ -207,11 +210,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(find.byType(Chip), findsOneWidget);
+    expect(find.byType(BeuiSearchChipPill), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
     expect(chips, isEmpty);
-    expect(find.byType(Chip), findsNothing);
+    expect(find.byType(BeuiSearchChipPill), findsNothing);
   });
 
   testWidgets('controlled query updates retain and clamp the caret', (
@@ -266,9 +269,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(tester.widget<Chip>(find.byType(Chip)).label, isA<Text>());
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('first')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('first'),
+      ),
       findsOneWidget,
     );
   });
@@ -284,8 +289,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     expect(
-      tester.widget<ListTile>(find.widgetWithText(ListTile, 'second')).selected,
-      isTrue,
+      tester
+          .getSemantics(find.byKey(const ValueKey('beui-search-row-second')))
+          .getSemanticsData()
+          .flagsCollection
+          .isSelected,
+      ui.Tristate.isTrue,
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -294,7 +303,10 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('first')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('first'),
+      ),
       findsOneWidget,
     );
   });
@@ -327,7 +339,8 @@ void main() {
     expect(find.text('Recent'), findsOneWidget);
     expect(find.text('Retry').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
+    // The spinner keeps turning, so there is nothing to settle.
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Searching…'), findsOneWidget);
     expect(find.byType(TextField).hitTestable(), findsOneWidget);
     update(() {
@@ -340,7 +353,10 @@ void main() {
     await tester.tap(find.text('recovered'));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('recovered')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('recovered'),
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -369,8 +385,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     expect(
-      tester.widget<ListTile>(find.widgetWithText(ListTile, 'second')).selected,
-      isTrue,
+      tester
+          .getSemantics(find.byKey(const ValueKey('beui-search-row-second')))
+          .getSemanticsData()
+          .flagsCollection
+          .isSelected,
+      ui.Tristate.isTrue,
     );
     update(() => open = false);
     await tester.pumpAndSettle();
@@ -380,7 +400,10 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('first')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('first'),
+      ),
       findsOneWidget,
     );
   });
@@ -478,7 +501,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
-    expect(find.byType(Chip), findsNothing);
+    expect(find.byType(BeuiSearchChipPill), findsNothing);
   });
 
   testWidgets('docked field stays hittable while recents are open', (
@@ -562,8 +585,11 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
     }
-    final last = find.widgetWithText(ListTile, 'result7');
-    expect(tester.widget<ListTile>(last).selected, isTrue);
+    final last = find.byKey(const ValueKey('beui-search-row-result7'));
+    expect(
+      tester.getSemantics(last).getSemanticsData().flagsCollection.isSelected,
+      ui.Tristate.isTrue,
+    );
     expect(last.hitTestable(), findsOneWidget);
     expect(tester.getRect(last).top, greaterThanOrEqualTo(0));
     expect(tester.getRect(last).bottom, lessThanOrEqualTo(300));
@@ -573,7 +599,10 @@ void main() {
       <String>['result7'],
     ]);
     expect(
-      find.descendant(of: find.byType(Chip), matching: find.text('result7')),
+      find.descendant(
+        of: find.byType(BeuiSearchChipPill),
+        matching: find.text('result7'),
+      ),
       findsOneWidget,
     );
   });
@@ -628,8 +657,15 @@ void main() {
       }
       await tester.pumpAndSettle();
       final expected = reset == 'reopening' ? 'result' : 'res';
-      final first = find.widgetWithText(ListTile, expected);
-      expect(tester.widget<ListTile>(first).selected, isTrue);
+      final first = find.byKey(ValueKey('beui-search-row-$expected'));
+      expect(
+        tester
+            .getSemantics(first)
+            .getSemanticsData()
+            .flagsCollection
+            .isSelected,
+        ui.Tristate.isTrue,
+      );
       expect(first.hitTestable(), findsOneWidget);
       expect(tester.getRect(first).top, greaterThanOrEqualTo(0));
       expect(tester.getRect(first).bottom, lessThanOrEqualTo(300));
@@ -670,13 +706,13 @@ void main() {
     expect(
       spans.any(
         (span) =>
-            span.text == 'dark' && span.style?.fontWeight == FontWeight.w700,
+            span.text == 'dark' && span.style?.fontWeight == FontWeight.w500,
       ),
       isTrue,
     );
     await tester.tap(find.text('dark mode'));
     await tester.pump();
-    expect(find.byType(Chip), findsOneWidget);
+    expect(find.byType(BeuiSearchChipPill), findsOneWidget);
   });
 
   testWidgets('recent terms persist in process by storageKey', (tester) async {
@@ -713,6 +749,6 @@ void main() {
     expect(find.text('empty states'), findsOneWidget);
     await tester.tap(find.text('empty states'));
     await tester.pump();
-    expect(find.byType(Chip), findsOneWidget);
+    expect(find.byType(BeuiSearchChipPill), findsOneWidget);
   });
 }

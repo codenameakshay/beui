@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter, SemanticsRole;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
@@ -50,7 +51,18 @@ const _inactiveFg = Color(0xB3FFFFFF);
 const _inactiveHover = Color(0x0FFFFFFF);
 const _draggingFill = Color(0x14FFFFFF);
 
+/// English defaults for [BeuiMorphingTabs]. Pass [BeuiMorphingTabs.labels] to
+/// override one, or a [BeuiLocaleProvider] to translate the whole app.
+const Map<String, String> beuiMorphingTabsMessages = {
+  'label': 'Tabs',
+  'close': 'Close {label}',
+};
+
 /// Reorderable tabs whose selected item joins the panel below it.
+///
+/// Disabled tabs cannot be selected, reordered or closed-over into the active
+/// slot: the default, a controlled [value] that names one, the arrow keys and a
+/// closed tab all land on the first enabled tab instead.
 class BeuiMorphingTabs extends StatefulWidget {
   const BeuiMorphingTabs({
     required this.items,
@@ -59,7 +71,8 @@ class BeuiMorphingTabs extends StatefulWidget {
     this.onValueChange,
     this.onOrderChange,
     this.onClose,
-    this.semanticLabel = 'Tabs',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -71,7 +84,13 @@ class BeuiMorphingTabs extends StatefulWidget {
   final ValueChanged<String?>? onValueChange;
   final ValueChanged<List<String>>? onOrderChange;
   final ValueChanged<String>? onClose;
-  final String semanticLabel;
+
+  /// Accessible name of the tab list. Null uses the translated `label`.
+  final String? semanticLabel;
+
+  /// Overrides for the built-in strings, over [BeuiLocaleProvider] and the
+  /// English defaults in [beuiMorphingTabsMessages].
+  final Map<String, String>? labels;
 
   bool get _controlled => value != _unset;
 
@@ -83,15 +102,46 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
   late List<String> _order = widget.items.map((item) => item.id).toList();
   late String? _internalValue =
       widget.defaultValue ??
-      (widget.items.isEmpty ? null : widget.items.first.id);
+      widget.items.where((item) => !item.disabled).firstOrNull?.id ??
+      widget.items.firstOrNull?.id;
   String? _draggedId;
   double _dragDelta = 0;
   List<String>? _dragInitialOrder;
   String? _pressedId;
   String? _hoveredId;
   final Map<String, FocusNode> _focusNodes = {};
+  BeuiTranslator? _translator;
 
+  BeuiTranslator get _t => _translator!;
   String? get _value => widget._controlled ? widget.value : _internalValue;
+
+  bool _isDisabled(String id) =>
+      widget.items.any((item) => item.id == id && item.disabled);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reconcileValue());
+  }
+
+  /// Moves the selection off a disabled or missing tab onto the first enabled
+  /// one, and reports it, as upstream's effect does.
+  (String?, String)? _corrected;
+
+  void _reconcileValue() {
+    if (!mounted) return;
+    final active = _activeItem;
+    final value = _value;
+    if (active == null || active.id == value) {
+      _corrected = null;
+      return;
+    }
+    // Once per value: a parent that keeps its value is not asked again on
+    // every rebuild.
+    if (_corrected == (value, active.id)) return;
+    _corrected = (value, active.id);
+    _select(active.id);
+  }
 
   List<BeuiMorphingTabsItem> get _orderedItems {
     final items = {for (final item in widget.items) item.id: item};
@@ -130,14 +180,11 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
     ];
     _focusNodes.removeWhere((id, node) {
       if (ids.contains(id)) return false;
-      node.dispose();
+      // Its tab still holds it until this frame is built.
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
       return true;
     });
-    if (!widget._controlled &&
-        !_order.contains(_internalValue) &&
-        _order.isNotEmpty) {
-      _internalValue = _order.first;
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reconcileValue());
   }
 
   @override
@@ -149,15 +196,14 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
   }
 
   void _select(String? id) {
-    if (id != null &&
-        widget.items.any((item) => item.id == id && item.disabled)) {
-      return;
-    }
+    if (id != null && _isDisabled(id)) return;
     if (!widget._controlled) setState(() => _internalValue = id);
     widget.onValueChange?.call(id);
   }
 
   void _move(String id, int delta) {
+    // A disabled tab is blocked from reordering too.
+    if (_isDisabled(id)) return;
     final from = _order.indexOf(id);
     if (from < 0) return;
     final to = (from + delta).clamp(0, _order.length - 1);
@@ -239,6 +285,12 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
 
   @override
   Widget build(BuildContext context) {
+    _translator = BeuiTranslator.of(
+      context,
+      'morphingTabs',
+      beuiMorphingTabsMessages,
+      widget.labels,
+    );
     final items = _orderedItems;
     if (items.isEmpty) return const SizedBox.shrink();
     final reduce =
@@ -337,7 +389,14 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
                                       if (reduce) return fade;
                                       final sigma = animation.isCompleted
                                           ? 0.0
-                                          : 3 * (1 - animation.value);
+                                          : beuiBlurSigma(
+                                                  animation.status ==
+                                                          AnimationStatus
+                                                              .reverse
+                                                      ? 5
+                                                      : 6,
+                                                ) *
+                                                (1 - animation.value);
                                       return ImageFiltered(
                                         imageFilter: ImageFilter.blur(
                                           sigmaX: sigma,
@@ -349,7 +408,7 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
                                   ),
                               child: KeyedSubtree(
                                 key: ValueKey(active.id),
-                                child: DefaultTextStyle(
+                                child: DefaultTextStyle.merge(
                                   style: TextStyle(color: panelText),
                                   child: active.content,
                                 ),
@@ -394,7 +453,7 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
                   container: true,
                   explicitChildNodes: true,
                   role: SemanticsRole.tabBar,
-                  label: widget.semanticLabel,
+                  label: widget.semanticLabel ?? _t('label'),
                   child: Stack(
                     children: [
                       for (var index = 0; index < items.length; index++)
@@ -592,10 +651,14 @@ class _BeuiMorphingTabsState extends State<BeuiMorphingTabs> {
             right: 8,
             top: active ? 16 : 12,
             child: IconButton(
-              tooltip: 'Close ${item.label}',
+              tooltip: _t('close', {'label': item.label}),
               visualDensity: VisualDensity.standard,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+              // Material grows a button to 48px on a phone; this is its real size.
+              style: const ButtonStyle(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               icon: const Icon(LucideIcons.x, size: 14),
               color: foreground.withValues(alpha: 0.7),
               onPressed: () => widget.onClose?.call(item.id),

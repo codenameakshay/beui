@@ -1,7 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'demo_random.dart';
 
 /// Gallery route for [BeuiWalletCard] — the composed wallet overview card with a
 /// morphing account switcher + search bar, a rolling balance, and a spring
@@ -41,7 +40,7 @@ class _WalletCardDemo extends StatefulWidget {
 }
 
 class _WalletCardDemoState extends State<_WalletCardDemo> {
-  final _rng = math.Random();
+  final _rng = demoRandom();
   double _balance = 12480.32;
 
   void _simulate() {

@@ -1,7 +1,9 @@
 import 'package:beui/beui.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 
-/// Gallery route for [BeuiDateRangePicker].
+/// Gallery route for [BeuiDateRangePicker], as the source preview: a
+/// single-day picker beside a reporting-period range.
 Widget dateRangePickerDemo(BuildContext context) =>
     const _DateRangePickerDemo();
 
@@ -13,25 +15,30 @@ class _DateRangePickerDemo extends StatefulWidget {
 }
 
 class _DateRangePickerDemoState extends State<_DateRangePickerDemo> {
-  late final String _today = _iso(DateTime.now());
+  late final String _today = _iso(clock.now());
   late final String _weekStart = _iso(
-    DateTime.now().subtract(const Duration(days: 6)),
+    clock.now().subtract(const Duration(days: 6)),
   );
-  BeuiDateRange? _range;
 
   @override
-  void initState() {
-    super.initState();
-    _range = BeuiDateRange(from: _weekStart, to: _today);
-  }
-
-  @override
-  Widget build(BuildContext context) => BeuiDateRangePickerDropdown(
-    value: _range,
-    onChanged: (value) => setState(() => _range = value),
-    defaultMonth: _today,
-    max: _today,
-    label: 'Reporting period',
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: 12,
+    runSpacing: 12,
+    children: [
+      BeuiDateRangePickerDropdown(
+        mode: BeuiDateRangePickerMode.single,
+        defaultValue: BeuiDateRange(from: _today),
+        max: _today,
+        closeOnSelect: true,
+      ),
+      BeuiDateRangePickerDropdown(
+        defaultValue: BeuiDateRange(from: _weekStart, to: _today),
+        defaultMonth: _today,
+        max: _today,
+        label: 'Reporting period',
+      ),
+    ],
   );
 
   String _iso(DateTime value) =>

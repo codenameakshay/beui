@@ -5,9 +5,20 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show SingleMotionBuilder;
+import '_focusable_detector.dart';
+
+/// English strings for [BeuiPreviewRail]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `previewRail`, the same keys as the source's
+/// `previewRailMessages`.
+const Map<String, String> beuiPreviewRailMessages = {
+  'label': 'Section navigation',
+};
 
 /// One entry in a [BeuiPreviewRail].
 ///
@@ -169,7 +180,7 @@ class BeuiPreviewRailStyle {
 /// 32 · mass 0.6, [beuiSpringLayout]) — the tick scales spring, and the single
 /// preview card physically glides along the rail from one item's row/column to
 /// the next (the source's `layoutId` shared-layout). Inside the card the content
-/// cross-fades on each change: opacity + a 4px rise + a σ3 → 0 unblur over 180ms
+/// cross-fades on each change: opacity + a 4px rise + a blur(6px) → 0 over 180ms
 /// `EASE_OUT` (exit quicker at 120ms), mirroring the source's `AnimatePresence`.
 ///
 /// ## Touch
@@ -208,7 +219,8 @@ class BeuiPreviewRail extends StatefulWidget {
   /// Creates a preview rail from [items].
   const BeuiPreviewRail({
     required this.items,
-    this.label = 'Section navigation',
+    this.label,
+    this.labels,
     this.orientation = BeuiPreviewRailOrientation.vertical,
     this.activeId,
     this.defaultActiveId,
@@ -232,7 +244,12 @@ class BeuiPreviewRail extends StatefulWidget {
   /// Applied as a labelled `Semantics` container around the ticks, so a screen
   /// reader announces the group before its items. The ticks keep their own
   /// labels ([BeuiPreviewRailItem.label]); this one names the group.
-  final String label;
+  ///
+  /// Null uses [labels], then the locale provider, then the English default.
+  final String? label;
+
+  /// Overrides any built-in string (see [beuiPreviewRailMessages]).
+  final BeuiMessages? labels;
 
   /// Layout axis. Defaults to [BeuiPreviewRailOrientation.vertical].
   final BeuiPreviewRailOrientation orientation;
@@ -599,8 +616,22 @@ class _BeuiPreviewRailState extends State<BeuiPreviewRail> {
     final railRegion = Semantics(
       container: true,
       explicitChildNodes: true,
-      label: widget.label,
-      child: MouseRegion(onExit: (_) => _setHovered(null), child: rail),
+      label:
+          widget.label ??
+          BeuiTranslator.of(
+            context,
+            'previewRail',
+            beuiPreviewRailMessages,
+            widget.labels,
+          )('label'),
+      // A finger never leaves the rail, so the next touch outside it puts the
+      // preview away. That touch still reaches what it landed on.
+      child: TapRegion(
+        onTapOutside: _touchPreviewId == null
+            ? null
+            : (_) => setState(() => _touchPreviewId = null),
+        child: MouseRegion(onExit: (_) => _setHovered(null), child: rail),
+      ),
     );
 
     // ---- preview card -----------------------------------------------------
@@ -903,7 +934,7 @@ class _RailTickState extends State<_RailTick> {
         child: MouseRegion(
           onEnter: (_) => widget.onHover(true),
           cursor: SystemMouseCursors.click,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             shortcuts: const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -939,7 +970,7 @@ class _RailTickState extends State<_RailTick> {
   }
 }
 
-/// The preview surface whose content cross-fades (opacity + 4px rise + σ3 unblur,
+/// The preview surface whose content cross-fades (opacity + 4px rise + blur(6px),
 /// 180ms `EASE_OUT`; 120ms exit) when the displayed item changes — the source's
 /// keyed `AnimatePresence`. Opacity-only under [reduce].
 class _PreviewCard extends StatelessWidget {
@@ -994,23 +1025,23 @@ class _PreviewCard extends StatelessWidget {
               animation: animation,
               builder: (context, inner) {
                 final t = animation.value;
-                final blur = beuiBlurSigma(6) * (1 - t);
-                // Enter: y 4 → 0 (source `y: 4 → 0`, blur(6px) → 0 mapped to σ3).
-                Widget out = Transform.translate(
-                  offset: Offset(0, 4 * (1 - t)),
-                  child: inner,
+                final leaving = animation.status == AnimationStatus.reverse;
+                final blur = beuiBlurSigma(leaving ? 4 : 6) * (1 - t);
+                // Comes up from 4px below, leaves 2px up.
+                // The filter is always here, only switched off: taking it away
+                // would start the preview over.
+                return ImageFiltered(
+                  enabled: blur > 0.05,
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: blur,
+                    sigmaY: blur,
+                    tileMode: TileMode.decal,
+                  ),
+                  child: Transform.translate(
+                    offset: Offset(0, (leaving ? -2 : 4) * (1 - t)),
+                    child: inner,
+                  ),
                 );
-                if (blur > 0.05) {
-                  out = ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: blur,
-                      sigmaY: blur,
-                      tileMode: TileMode.decal,
-                    ),
-                    child: out,
-                  );
-                }
-                return out;
               },
               child: child,
             ),

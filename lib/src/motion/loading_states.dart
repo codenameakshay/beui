@@ -4,8 +4,10 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/scheduler.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
@@ -14,6 +16,27 @@ import '_scramble.dart';
 import '_transcript.dart';
 import 'loader.dart';
 import 'text_shimmer.dart';
+import '_random.dart';
+
+/// English strings for the loading states. Override per instance with
+/// `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `loadingStates`, the same keys as the source's
+/// `loadingStatesMessages`. `{label}` fills `inProgress`. The four `phrase`
+/// keys are the default [BeuiReasoningText] phrases, in cycle order.
+const Map<String, String> beuiLoadingStatesMessages = {
+  'thinking': 'Thinking…',
+  'churning': 'Churning',
+  'inProgress': '{label}, in progress',
+  'reasoning': 'Reasoning',
+  'phraseThinking': 'Thinking',
+  'phraseReading': 'Reading the context',
+  'phraseConnecting': 'Connecting the details',
+  'phraseForming': 'Forming a response',
+};
+
+/// How many default phrases [BeuiReasoningText] cycles.
+const int _kDefaultPhraseCount = 4;
 
 // ---------------------------------------------------------------------------
 // Thinking shimmer
@@ -28,11 +51,15 @@ import 'text_shimmer.dart';
 class BeuiThinkingShimmer extends StatelessWidget {
   /// Creates a thinking shimmer over [text].
   const BeuiThinkingShimmer({
-    this.text = 'Thinking…',
+    String? text,
     this.duration = const Duration(milliseconds: 1800),
     this.style,
+    this.labels,
     super.key,
-  }) : _child = null;
+    // The named parameter is public, so it cannot be an initializing formal.
+    // ignore: prefer_initializing_formals
+  }) : _text = text,
+       _child = null;
 
   /// Creates a thinking shimmer over an arbitrary widget subtree.
   ///
@@ -44,13 +71,17 @@ class BeuiThinkingShimmer extends StatelessWidget {
     Widget child, {
     this.duration = const Duration(milliseconds: 1800),
     this.style,
+    this.labels,
     super.key,
-  }) : text = '',
+  }) : _text = '',
        _child = child;
 
-  /// Loading message shown to the user (source `children`, default
-  /// `"Thinking…"`).
-  final String text;
+  /// Loading message shown to the user (source `children`). When not given it
+  /// reads `"Thinking…"`, translated through [labels] and the app's provider.
+  String get text => _text ?? 'Thinking…';
+
+  /// The text as the caller gave it, or null for the translatable default.
+  final String? _text;
 
   /// One full shimmer pass (source `duration`, default 1.8s).
   final Duration duration;
@@ -58,6 +89,10 @@ class BeuiThinkingShimmer extends StatelessWidget {
   /// Text style. Merged with medium weight; falls back to the ambient
   /// [DefaultTextStyle].
   final TextStyle? style;
+
+  /// Overrides for the built-in strings. Wins over the app's
+  /// [BeuiLocaleProvider].
+  final BeuiMessages? labels;
 
   final Widget? _child;
 
@@ -75,9 +110,15 @@ class BeuiThinkingShimmer extends StatelessWidget {
       );
     }
 
+    final t = BeuiTranslator.of(
+      context,
+      'loadingStates',
+      beuiLoadingStatesMessages,
+      labels,
+    );
     final base = style ?? DefaultTextStyle.of(context).style;
     return BeuiTextShimmer(
-      text,
+      _text ?? t('thinking'),
       duration: duration,
       style: base.copyWith(fontWeight: FontWeight.w500),
     );
@@ -121,17 +162,23 @@ String beuiFormatAgentElapsed(double totalSeconds) {
 class BeuiAgentProgress extends StatefulWidget {
   /// Creates an agent progress indicator.
   const BeuiAgentProgress({
-    this.label = 'Churning',
+    this.label,
     this.elapsedSeconds,
     this.initialSeconds = 0,
     this.running = true,
     this.style,
     this.announce,
+    this.labels,
     super.key,
   });
 
-  /// Verb describing the agent's current activity (source `label`).
-  final String label;
+  /// Verb describing the agent's current activity (source `label`). Defaults
+  /// to "Churning" from [beuiLoadingStatesMessages].
+  final String? label;
+
+  /// Overrides for the built-in strings (`churning`, `inProgress`). Wins over
+  /// the app's [BeuiLocaleProvider].
+  final BeuiMessages? labels;
 
   /// Whether this indicator is a live region.
   ///
@@ -170,10 +217,9 @@ class _BeuiAgentProgressState extends State<BeuiAgentProgress>
   static const _gap = 2.0;
   static const _cell = (_gridSize - 2 * _gap) / 3;
 
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: _cycle,
-  )..repeat();
+  // Created in initState, so dispose never meets a controller that was never
+  // read before it.
+  late final AnimationController _pulse;
 
   late double _internalSeconds = widget.initialSeconds;
   Timer? _timer;
@@ -186,6 +232,7 @@ class _BeuiAgentProgressState extends State<BeuiAgentProgress>
   @override
   void initState() {
     super.initState();
+    _pulse = AnimationController(vsync: this, duration: _cycle)..repeat();
     _syncTimer();
   }
 
@@ -262,6 +309,13 @@ class _BeuiAgentProgressState extends State<BeuiAgentProgress>
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final elapsed = widget.elapsedSeconds ?? _internalSeconds;
+    final t = BeuiTranslator.of(
+      context,
+      'loadingStates',
+      beuiLoadingStatesMessages,
+      widget.labels,
+    );
+    final label = widget.label ?? t('churning');
     final base =
         widget.style ??
         BeuiAgentTheme.of(context).typography.status.copyWith(
@@ -281,7 +335,7 @@ class _BeuiAgentProgressState extends State<BeuiAgentProgress>
     );
 
     return Semantics(
-      label: '${widget.label}, in progress',
+      label: t('inProgress', {'label': label}),
       // This label only changes if the caller changes `label`, so as a
       // live region it announced once and then went inert while adding another
       // region to the transcript's nest. Inside a scroller the transcript owns
@@ -312,7 +366,15 @@ class _BeuiAgentProgressState extends State<BeuiAgentProgress>
               ),
             ),
             const SizedBox(width: 12), // gap-3
-            Text(widget.label, style: labelStyle),
+            // The verb gives way at large text sizes, not the timer beside it.
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: labelStyle,
+              ),
+            ),
             const SizedBox(width: 12),
             Text(beuiFormatAgentElapsed(elapsed), style: timerStyle),
           ],
@@ -408,13 +470,6 @@ enum BeuiReasoningTextVariant {
   scramble,
 }
 
-const List<String> _kDefaultReasoningPhrases = [
-  'Thinking',
-  'Reading the context',
-  'Connecting the details',
-  'Forming a response',
-];
-
 const String _kScrambleGlyphs = r'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&@$?/';
 
 /// Cycling reasoning phrases with shimmer — the Flutter port of beUI's
@@ -432,13 +487,14 @@ const String _kScrambleGlyphs = r'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&@$?/';
 class BeuiReasoningText extends StatefulWidget {
   /// Creates a cycling reasoning indicator.
   const BeuiReasoningText({
-    this.phrases = _kDefaultReasoningPhrases,
+    this.phrases,
     this.variant = BeuiReasoningTextVariant.cascade,
     this.interval = const Duration(milliseconds: 1800),
     this.shimmerDuration = const Duration(milliseconds: 2200),
     this.indicator,
     this.style,
     this.announce = false,
+    this.labels,
     super.key,
   });
 
@@ -454,9 +510,14 @@ class BeuiReasoningText extends StatefulWidget {
   /// Set true only when this is the sole indication that work is happening.
   final bool announce;
 
-  /// Phrases cycled while the agent works. Empty falls back to the source
-  /// defaults.
-  final List<String> phrases;
+  /// Phrases cycled while the agent works. Null or empty falls back to the
+  /// default phrases from [beuiLoadingStatesMessages].
+  final List<String>? phrases;
+
+  /// Overrides for the built-in strings, including the default phrases
+  /// (`phraseThinking` and the others) and the leading loader's label. Wins
+  /// over the app's [BeuiLocaleProvider].
+  final BeuiMessages? labels;
 
   /// Animation used when the active phrase changes.
   final BeuiReasoningTextVariant variant;
@@ -482,13 +543,25 @@ class _BeuiReasoningTextState extends State<BeuiReasoningText> {
   int _index = 0;
   Timer? _cycle;
 
-  List<String> get _safePhrases =>
-      widget.phrases.isEmpty ? _kDefaultReasoningPhrases : widget.phrases;
+  /// The phrases to cycle: the caller's, or the translated defaults. The
+  /// translator needs a context, so this is read in [build]; the cycle only
+  /// needs the count, which the defaults fix at [_kDefaultPhraseCount].
+  List<String> _phrases(BeuiTranslator t) {
+    final given = widget.phrases;
+    if (given != null && given.isNotEmpty) return given;
+    return [
+      t('phraseThinking'),
+      t('phraseReading'),
+      t('phraseConnecting'),
+      t('phraseForming'),
+    ];
+  }
 
-  String get _phrase => _safePhrases[_index % _safePhrases.length];
-
-  String get _longest {
-    return _safePhrases.reduce((a, b) => a.length >= b.length ? a : b);
+  int get _count {
+    final given = widget.phrases;
+    return (given != null && given.isNotEmpty)
+        ? given.length
+        : _kDefaultPhraseCount;
   }
 
   @override
@@ -510,12 +583,12 @@ class _BeuiReasoningTextState extends State<BeuiReasoningText> {
 
   void _startCycle() {
     _cycle?.cancel();
-    final phrases = _safePhrases;
-    if (phrases.length < 2) return;
+    final count = _count;
+    if (count < 2) return;
     final ms = math.max(600, widget.interval.inMilliseconds);
     _cycle = Timer.periodic(Duration(milliseconds: ms), (_) {
       if (!mounted) return;
-      setState(() => _index = (_index + 1) % phrases.length);
+      setState(() => _index = (_index + 1) % count);
     });
   }
 
@@ -539,18 +612,28 @@ class _BeuiReasoningTextState extends State<BeuiReasoningText> {
                 ))
             .copyWith(fontWeight: FontWeight.w500);
 
+    final t = BeuiTranslator.of(
+      context,
+      'loadingStates',
+      beuiLoadingStatesMessages,
+      widget.labels,
+    );
+    final phrases = _phrases(t);
+    final phrase = phrases[_index % phrases.length];
+    final longest = phrases.reduce((a, b) => a.length >= b.length ? a : b);
+
     final indicator =
         widget.indicator ??
         BeuiLoader(
           variant: BeuiLoaderVariant.asciiLine,
           size: 14,
           speed: 0.8,
-          label: 'Reasoning',
+          label: t('reasoning'),
           color: colors.mutedForeground,
         );
 
     return Semantics(
-      label: _phrase,
+      label: phrase,
       // Off by default — see [BeuiReasoningText.announce].
       liveRegion: widget.announce,
       container: true,
@@ -565,14 +648,18 @@ class _BeuiReasoningTextState extends State<BeuiReasoningText> {
             ),
           ),
           const SizedBox(width: 8), // gap-2
-          ExcludeSemantics(
-            child: _PhraseSlot(
-              phrase: '$_phrase…',
-              longest: '$_longest…',
-              variant: widget.variant,
-              reduce: reduce,
-              shimmerDuration: widget.shimmerDuration,
-              style: style,
+          // Flexible: a long phrase at large text sizes is clipped by the
+          // slot, not laid out past the row's edge.
+          Flexible(
+            child: ExcludeSemantics(
+              child: _PhraseSlot(
+                phrase: '$phrase…',
+                longest: '$longest…',
+                variant: widget.variant,
+                reduce: reduce,
+                shimmerDuration: widget.shimmerDuration,
+                style: style,
+              ),
             ),
           ),
         ],
@@ -666,8 +753,31 @@ class _CascadePhraseState extends State<_CascadePhrase>
   late String _current = widget.phrase;
   String? _previous;
 
-  int _durationMs(String t) =>
-      _enterMs + _staggerMs * (t.length - 1).clamp(0, 80);
+  // The highlight band waits for the last letter to land (source
+  // `text.length * CASCADE_STAGGER + 0.2`), then fades in over 300ms.
+  static const int _highlightLeadMs = 200;
+  static const int _highlightFadeMs = 300;
+
+  int _settleMs(String text) =>
+      _staggerMs * text.characters.length + _highlightLeadMs;
+
+  /// The transition runs long enough for the letters and for the highlight to
+  /// finish fading in, so the phrase is only swapped for the settled shimmer
+  /// once both are done.
+  int _durationMs(String text) {
+    final letters =
+        _enterMs + _staggerMs * (text.characters.length - 1).clamp(0, 80);
+    return math.max(letters, _settleMs(text) + _highlightFadeMs);
+  }
+
+  /// Ligatures and kerning are off, as in the source cascade: each letter is
+  /// placed on its own, so pairs must not merge or pull together.
+  TextStyle get _cascadeStyle => widget.style.copyWith(
+    fontFeatures: const [
+      FontFeature.disable('kern'),
+      FontFeature.disable('liga'),
+    ],
+  );
 
   @override
   void initState() {
@@ -709,16 +819,20 @@ class _CascadePhraseState extends State<_CascadePhrase>
 
   @override
   Widget build(BuildContext context) {
+    final colors = BeuiColors.resolve(context);
     if (widget.reduce || _previous == null) {
       return BeuiTextShimmer(
         _current,
         duration: widget.shimmerDuration,
-        style: widget.style,
+        style: _cascadeStyle,
       );
     }
 
-    final roll = (widget.style.fontSize ?? 14) * 1.0; // y: 100% of line
-    final clipH = (widget.style.fontSize ?? 14) * 1.35;
+    final size = MediaQuery.textScalerOf(
+      context,
+    ).scale(widget.style.fontSize ?? 14);
+    final roll = size; // y: 100% of line
+    final clipH = size * 1.35;
 
     return ClipRect(
       child: SizedBox(
@@ -728,6 +842,13 @@ class _CascadePhraseState extends State<_CascadePhrase>
           builder: (context, _) {
             final t = _controller.value;
             final totalMs = _controller.duration!.inMilliseconds;
+            final elapsedMs = t * totalMs;
+            // The band fades in after the last letter has landed.
+            final highlight =
+                ((elapsedMs - _settleMs(_current)) / _highlightFadeMs).clamp(
+                  0.0,
+                  1.0,
+                );
             return Stack(
               clipBehavior: Clip.hardEdge,
               // Phrase slots are start-aligned, which mirrors under RTL.
@@ -740,6 +861,20 @@ class _CascadePhraseState extends State<_CascadePhrase>
                   child: _letters(_previous!, t, totalMs, roll, exiting: true),
                 ),
                 _letters(_current, t, totalMs, roll, exiting: false),
+                // One highlight band over the whole phrase, so it sweeps across
+                // the letters instead of each letter flashing its own (source
+                // TEXT_SHIMMER_HIGHLIGHT). It is transparent except for the band.
+                if (highlight > 0)
+                  Opacity(
+                    opacity: highlight,
+                    child: BeuiTextShimmer(
+                      _current,
+                      duration: widget.shimmerDuration,
+                      style: _cascadeStyle,
+                      baseColor: colors.foreground.withValues(alpha: 0),
+                      highlightColor: colors.foreground,
+                    ),
+                  ),
               ],
             );
           },
@@ -755,12 +890,22 @@ class _CascadePhraseState extends State<_CascadePhrase>
     double roll, {
     required bool exiting,
   }) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (i, glyph) in text.characters.indexed)
-          _letter(glyph, i, t, totalMs, roll, exiting: exiting),
-      ],
+    // Unconstrained, so a long phrase or a tall line lays out in full and the
+    // clip above trims it. (UnconstrainedBox reports that as an overflow.)
+    return OverflowBox(
+      fit: OverflowBoxFit.deferToChild,
+      alignment: AlignmentDirectional.centerStart,
+      minWidth: 0,
+      maxWidth: double.infinity,
+      minHeight: 0,
+      maxHeight: double.infinity,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, glyph) in text.characters.indexed)
+            _letter(glyph, i, t, totalMs, roll, exiting: exiting),
+        ],
+      ),
     );
   }
 
@@ -772,12 +917,9 @@ class _CascadePhraseState extends State<_CascadePhrase>
     double roll, {
     required bool exiting,
   }) {
-    // Space still occupies a slot (source whitespace-pre).
-    final glyph = BeuiTextShimmer(
-      char == ' ' ? '\u00A0' : char,
-      duration: widget.shimmerDuration,
-      style: widget.style,
-    );
+    // Space still occupies a slot (source whitespace-pre). The letter is plain
+    // muted text; the shimmer is one band laid over the whole phrase.
+    final glyph = Text(char == ' ' ? '\u00A0' : char, style: _cascadeStyle);
 
     if (exiting) {
       // delay = i × CASCADE_STAGGER; exit delay = delay × 0.45
@@ -941,10 +1083,12 @@ class _ScramblePhrase extends StatefulWidget {
 }
 
 class _ScramblePhraseState extends State<_ScramblePhrase>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  // Each phrase change makes a new ticker, so this must hand out more than one
+  // (a single-ticker mixin throws on the second change).
   late String _display = widget.phrase;
   Ticker? _ticker;
-  final _rng = math.Random();
+  final _rng = beuiRandom();
 
   @override
   void didUpdateWidget(_ScramblePhrase old) {
@@ -954,6 +1098,8 @@ class _ScramblePhraseState extends State<_ScramblePhrase>
       // paint already shows the settled phrase, so every subsequent phrase
       // change (the only path through didUpdateWidget) runs the scramble.
       if (widget.reduce) {
+        _ticker?.dispose();
+        _ticker = null;
         setState(() => _display = widget.phrase);
         return;
       }

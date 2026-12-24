@@ -5,20 +5,47 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_status_colors.dart';
 import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_chevron.dart';
 import '_disclosure.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
+import '_icon_swap.dart';
+import '_input_modality.dart';
 import '_syntax.dart';
 import '_viewport_follow.dart';
 import 'action_swap.dart';
-import 'tool_approval.dart' show beuiAgentPressScale;
+import 'tooltip.dart';
+
+/// English strings for [BeuiToolResult]. Override per instance with `labels`.
+///
+/// Namespace `toolResult`, the same keys as the source's `toolResultMessages`.
+const Map<String, String> beuiToolResultMessages = {
+  'running': 'Running',
+  'success': 'Completed',
+  'error': 'Failed',
+  'cancelled': 'Cancelled',
+  'copy': 'Copy result',
+  'copied': 'Copied',
+  'retry': 'Run again',
+};
+
+/// A translated string. Order: per-instance `labels`, the app's provider, the
+/// themed [BeuiAgentStrings], then the English default.
+String _resultText(BeuiTranslator t, String key, String themed) =>
+    t.labels?[key] ?? t.provided?[key] ?? themed;
+
+/// How far an action button shrinks while pressed (source `scale: 0.95`).
+const double _actionPressScale = 0.95;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -294,6 +321,7 @@ class BeuiToolResult extends StatefulWidget {
     this.copyLabel,
     this.copiedLabel,
     this.runAgainLabel,
+    this.labels,
     super.key,
   }) : assert(
          tool == null || toolWidget == null,
@@ -405,12 +433,19 @@ class BeuiToolResult extends StatefulWidget {
   /// [BeuiAgentStrings.runAgain].
   final String? runAgainLabel;
 
+  /// Per-instance overrides of the built-in strings, by key: `running`,
+  /// `success`, `error`, `cancelled`, `copy`, `copied` and `retry`. The
+  /// explicit [copyLabel], [copiedLabel] and [runAgainLabel] still win over
+  /// them. They win over the app's `BeuiLocaleProvider` and the themed
+  /// `BeuiAgentStrings`.
+  final Map<String, String>? labels;
+
   @override
   State<BeuiToolResult> createState() => _BeuiToolResultState();
 }
 
 class _BeuiToolResultState extends State<BeuiToolResult>
-    with SingleTickerProviderStateMixin {
+    with BeuiInputModalityAware, SingleTickerProviderStateMixin {
   /// Shares the code block's and the diff's follower: scrolling away from the
   /// bottom pins the viewport and raises the same "jump to latest" pill,
   /// rather than yanking a reader who has scrolled up back down on every
@@ -427,7 +462,12 @@ class _BeuiToolResultState extends State<BeuiToolResult>
   bool _retryHovered = false;
   bool _copyPressed = false;
   bool _retryPressed = false;
+  bool _copyFocused = false;
+  bool _retryFocused = false;
   Timer? _copyTimer;
+
+  /// Keyboard focus on the header toggle, for the pill's focus ring.
+  bool _headerFocused = false;
   late BeuiToolResultStatus _previousStatus;
   late final AnimationController _spin;
 
@@ -437,9 +477,15 @@ class _BeuiToolResultState extends State<BeuiToolResult>
   /// Lines still hidden below the fold, or null when nothing is.
   int? _hiddenLines;
 
+  // What the live region says: the run and its status, each time the status
+  // moves. A result that arrives finished is history, and is not announced.
+  String _said = '';
+  bool _statusMoved = false;
+
   bool get _running => widget.status == BeuiToolResultStatus.running;
   bool get _currentOpen => widget.open ?? _internalOpen;
-  bool get _canCopy => widget.copyText != null || widget.onCopy != null;
+  bool get _canCopy =>
+      (widget.copyText?.isNotEmpty ?? false) || widget.onCopy != null;
   bool get _hasActions => _canCopy || widget.onRetry != null;
 
   /// The output text, when the widget can see it — the source of the hidden
@@ -455,6 +501,7 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     super.initState();
     _internalOpen = widget.defaultOpen;
     _previousStatus = widget.status;
+    _statusMoved = _running;
     _follow = BeuiLiveEdgeFollower(
       onPinnedChanged: () {
         if (mounted) setState(() {});
@@ -476,13 +523,14 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     if (widget.status != _previousStatus) {
       if (_previousStatus != BeuiToolResultStatus.running &&
           widget.status == BeuiToolResultStatus.running) {
-        _setOpen(true);
+        _follows(true);
       }
       if (_previousStatus == BeuiToolResultStatus.running &&
           widget.status != BeuiToolResultStatus.running &&
           widget.collapseOnComplete) {
-        _setOpen(false);
+        _follows(false);
       }
+      _statusMoved = true;
       _previousStatus = widget.status;
     }
 
@@ -510,6 +558,16 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     _follow.dispose();
     _spin.dispose();
     super.dispose();
+  }
+
+  /// Opens or folds with the status. The caller hears of it after the frame, as
+  /// it may be building now, and only when something changed.
+  void _follows(bool next) {
+    if (next == _currentOpen) return;
+    if (widget.open == null) _internalOpen = next;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onOpenChange?.call(next);
+    });
   }
 
   void _setOpen(bool next) {
@@ -579,11 +637,16 @@ class _BeuiToolResultState extends State<BeuiToolResult>
   }
 
   Future<void> _handleCopy() async {
-    final custom = widget.onCopy;
-    if (custom != null) {
-      await custom();
-    } else if (widget.copyText != null) {
-      await Clipboard.setData(ClipboardData(text: widget.copyText!));
+    try {
+      final custom = widget.onCopy;
+      if (custom != null) {
+        await custom();
+      } else if (widget.copyText != null) {
+        await Clipboard.setData(ClipboardData(text: widget.copyText!));
+      }
+    } catch (_) {
+      // A refused copy shows no confirmation: nothing was copied.
+      return;
     }
     if (!mounted) return;
     // The copy confirmation was visual only. Flipping `_copied` swaps the
@@ -611,7 +674,22 @@ class _BeuiToolResultState extends State<BeuiToolResult>
         .statusColorsFor(theme.brightness)
         .palette(_agentStatus(widget.status));
     final statusColor = statusPalette.foreground;
-    final statusLabel = _statusLabel(widget.status, strings);
+    final t = BeuiTranslator.of(
+      context,
+      'toolResult',
+      beuiToolResultMessages,
+      widget.labels,
+    );
+    final statusLabel = _resultText(
+      t,
+      widget.status.name,
+      _statusLabel(widget.status, strings),
+    );
+
+    if (_statusMoved) {
+      _statusMoved = false;
+      _said = [?widget.title, statusLabel].join(', ');
+    }
 
     SchedulerBinding.instance.addPostFrameCallback((_) => _syncOverflow());
 
@@ -626,6 +704,7 @@ class _BeuiToolResultState extends State<BeuiToolResult>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
+              BeuiAnnouncer(_said),
               _buildHeader(
                 context,
                 colors: colors,
@@ -644,14 +723,12 @@ class _BeuiToolResultState extends State<BeuiToolResult>
                   agent: agent,
                   strings: strings,
                   reduce: reduce,
-                  narrow: narrow,
-                  statusLabel: statusLabel,
                 ),
               ),
               if (widget.keepActionsVisibleWhenCollapsed && _hasActions)
                 Padding(
-                  padding: EdgeInsets.only(
-                    left: agent.layout.iconSize + agent.layout.rowGap,
+                  padding: EdgeInsetsDirectional.only(
+                    start: agent.layout.iconSize + agent.layout.rowGap,
                     top: 2,
                   ),
                   child: _buildActions(
@@ -660,9 +737,6 @@ class _BeuiToolResultState extends State<BeuiToolResult>
                     agent: agent,
                     strings: strings,
                     reduce: reduce,
-                    // Redundant with the always-visible header status once the
-                    // row lives outside the panel.
-                    statusLabel: null,
                   ),
                 ),
             ],
@@ -708,11 +782,14 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     final status = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _StatusGlyph(
-          status: widget.status,
-          color: statusColor,
-          reduce: reduce,
-          spin: _spin,
+        BeuiIconSwap(
+          id: widget.status,
+          child: _StatusGlyph(
+            status: widget.status,
+            color: statusColor,
+            reduce: reduce,
+            spin: _spin,
+          ),
         ),
         const SizedBox(width: 4),
         BeuiActionSwapText(
@@ -754,8 +831,8 @@ class _BeuiToolResultState extends State<BeuiToolResult>
           ),
           if (meta != null || tool != null)
             Padding(
-              padding: EdgeInsets.only(
-                left: agent.layout.iconSize + gap,
+              padding: EdgeInsetsDirectional.only(
+                start: agent.layout.iconSize + gap,
                 top: 2,
               ),
               child: Row(
@@ -795,13 +872,12 @@ class _BeuiToolResultState extends State<BeuiToolResult>
       );
     }
 
-    // One merged node carrying the label, the button role, the expanded
-    // state, the tap action, and `liveRegion`, so a terminal outcome
-    // ("Failed", "Cancelled") is announced unconditionally rather than only
-    // while `running`.
+    // One merged node carrying the label, the button role, the expanded state
+    // and the tap action. It is not live: its meta line can be a running clock.
+    // The announcer above speaks the outcome.
     return MergeSemantics(
       child: Semantics(
-        liveRegion: true,
+        button: true,
         expanded: _currentOpen,
         child: BeuiMinHitTarget(
           minSize: kMinInteractiveDimension,
@@ -809,7 +885,11 @@ class _BeuiToolResultState extends State<BeuiToolResult>
             type: MaterialType.transparency,
             child: InkWell(
               onTap: _toggle,
-              borderRadius: agent.shapes.chip,
+              // A pill, as the source header is `rounded-full`.
+              borderRadius: BorderRadius.circular(999),
+              // The ring shows for keyboard focus only, like `focus-visible`.
+              onFocusChange: (focused) =>
+                  setState(() => _headerFocused = focused && focusFromKeyboard),
               child: ConstrainedBox(
                 // The whole header is the toggle, and it is a real
                 // 48px-tall target rather than 36px plus hit slop, so the
@@ -819,7 +899,11 @@ class _BeuiToolResultState extends State<BeuiToolResult>
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: content,
+                  child: BeuiFocusRing(
+                    focused: _headerFocused,
+                    borderRadius: BorderRadius.circular(999),
+                    child: content,
+                  ),
                 ),
               ),
             ),
@@ -880,8 +964,6 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     required BeuiAgentTheme agent,
     required BeuiAgentStrings strings,
     required bool reduce,
-    required bool narrow,
-    required String statusLabel,
   }) {
     Widget viewport = ConstrainedBox(
       constraints: BoxConstraints(maxHeight: widget.maxHeight),
@@ -995,7 +1077,6 @@ class _BeuiToolResultState extends State<BeuiToolResult>
                 agent: agent,
                 strings: strings,
                 reduce: reduce,
-                statusLabel: narrow ? null : statusLabel,
               ),
             ),
         ],
@@ -1013,11 +1094,20 @@ class _BeuiToolResultState extends State<BeuiToolResult>
     required BeuiAgentTheme agent,
     required BeuiAgentStrings strings,
     required bool reduce,
-    required String? statusLabel,
   }) {
-    final copiedLabel = widget.copiedLabel ?? strings.copied;
-    final copyLabel = widget.copyLabel ?? strings.copyResult;
-    final retryLabel = widget.runAgainLabel ?? strings.runAgain;
+    final t = BeuiTranslator.of(
+      context,
+      'toolResult',
+      beuiToolResultMessages,
+      widget.labels,
+    );
+    // The explicit per-instance labels win, then the messages map.
+    final copiedLabel =
+        widget.copiedLabel ?? _resultText(t, 'copied', strings.copied);
+    final copyLabel =
+        widget.copyLabel ?? _resultText(t, 'copy', strings.copyResult);
+    final retryLabel =
+        widget.runAgainLabel ?? _resultText(t, 'retry', strings.runAgain);
 
     return Row(
       children: [
@@ -1027,6 +1117,8 @@ class _BeuiToolResultState extends State<BeuiToolResult>
             // Announce the confirmation, not the idle label.
             liveRegion: _copied,
             pressed: _copyPressed,
+            focused: _copyFocused,
+            onFocus: (f) => setState(() => _copyFocused = f),
             hovered: _copyHovered,
             reduce: reduce,
             colors: colors,
@@ -1034,10 +1126,15 @@ class _BeuiToolResultState extends State<BeuiToolResult>
             onHover: (h) => setState(() => _copyHovered = h),
             onPressed: (p) => setState(() => _copyPressed = p),
             onTap: _handleCopy,
-            child: Icon(
-              _copied ? agent.icons.copied : agent.icons.copy,
-              size: 14,
-              color: _copyHovered ? colors.foreground : colors.mutedForeground,
+            child: BeuiIconSwap(
+              id: _copied,
+              child: Icon(
+                _copied ? agent.icons.copied : agent.icons.copy,
+                size: 14,
+                color: _copyHovered
+                    ? colors.foreground
+                    : colors.mutedForeground,
+              ),
             ),
           ),
         // Real spacing between the buttons, so the 48px slop of one does
@@ -1048,6 +1145,8 @@ class _BeuiToolResultState extends State<BeuiToolResult>
           _ActionButton(
             label: retryLabel,
             pressed: _retryPressed,
+            focused: _retryFocused,
+            onFocus: (f) => setState(() => _retryFocused = f),
             hovered: _retryHovered,
             reduce: reduce,
             colors: colors,
@@ -1059,18 +1158,6 @@ class _BeuiToolResultState extends State<BeuiToolResult>
               agent.icons.retry,
               size: 14,
               color: _retryHovered ? colors.foreground : colors.mutedForeground,
-            ),
-          ),
-        const Spacer(),
-        if (statusLabel != null)
-          Flexible(
-            child: BeuiActionSwapText(
-              value: widget.status.name,
-              text: statusLabel,
-              variant: BeuiActionSwapVariant.roll,
-              style: agent.typography.metadata.copyWith(
-                color: colors.mutedForeground,
-              ),
             ),
           ),
       ],
@@ -1128,6 +1215,8 @@ class _ActionButton extends StatelessWidget {
     required this.onPressed,
     required this.onTap,
     required this.child,
+    this.focused = false,
+    this.onFocus,
   });
 
   final String label;
@@ -1144,9 +1233,15 @@ class _ActionButton extends StatelessWidget {
   final VoidCallback onTap;
   final Widget child;
 
+  /// Keyboard focus, for the ring. Set by the parent from [onFocus].
+  final bool focused;
+
+  /// Reports keyboard focus (the focus-visible highlight).
+  final ValueChanged<bool>? onFocus;
+
   @override
   Widget build(BuildContext context) {
-    final pressTarget = (pressed && !reduce) ? beuiAgentPressScale : 1.0;
+    final pressTarget = (pressed && !reduce) ? _actionPressScale : 1.0;
 
     final chip = SingleMotionBuilder(
       value: pressTarget,
@@ -1160,41 +1255,63 @@ class _ActionButton extends StatelessWidget {
         height: 28,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: hovered ? colors.muted : Colors.transparent,
-          borderRadius: agent.shapes.chip,
+          // A foreground tint, not muted: the output panel is already muted,
+          // so a muted hover would not show on it.
+          color: hovered
+              ? colors.foreground.withValues(alpha: 0.06)
+              : Colors.transparent,
+          shape: BoxShape.circle,
         ),
         child: child,
       ),
     );
 
-    return Semantics(
-      button: true,
-      label: label,
-      liveRegion: liveRegion,
-      onTap: onTap,
-      // One node carrying label + role + action, so a labelled-tap-target
-      // check sees the label on the node that actually handles the tap.
-      excludeSemantics: true,
-      child: BeuiMinHitTarget(
-        minSize: kMinInteractiveDimension,
-        child: Tooltip(
-          message: label,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (_) => onHover(true),
-            onExit: (_) {
-              onHover(false);
-              onPressed(false);
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => onPressed(true),
-              onTapUp: (_) => onPressed(false),
-              onTapCancel: () => onPressed(false),
-              onTap: onTap,
-              child: SizedBox.square(
-                dimension: kMinInteractiveDimension,
-                child: Center(child: chip),
+    // The tooltip merges what it holds into one node: name, role and action.
+    return BeuiMinHitTarget(
+      minSize: kMinInteractiveDimension,
+      child: MergeSemantics(
+        child: BeuiTooltip(
+          content: Text(label),
+          child: Semantics(
+            button: true,
+            label: label,
+            liveRegion: liveRegion,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => onHover(true),
+              onExit: (_) {
+                onHover(false);
+                onPressed(false);
+              },
+              child: BeuiFocusableDetector(
+                mouseCursor: SystemMouseCursors.click,
+                onShowFocusHighlight: onFocus,
+                // Enter and Space press it, as a button does.
+                actions: <Type, Action<Intent>>{
+                  ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (_) {
+                      onTap();
+                      return null;
+                    },
+                  ),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => onPressed(true),
+                  onTapUp: (_) => onPressed(false),
+                  onTapCancel: () => onPressed(false),
+                  onTap: onTap,
+                  child: SizedBox.square(
+                    dimension: kMinInteractiveDimension,
+                    child: Center(
+                      child: BeuiFocusRing(
+                        focused: focused,
+                        borderRadius: BorderRadius.circular(999),
+                        child: chip,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

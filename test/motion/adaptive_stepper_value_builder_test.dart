@@ -39,6 +39,13 @@ Widget _stepper({
   reduce: reduce,
 );
 
+/// Filters over the value. The two signs have their own, which only runs while
+/// one of them comes or goes.
+final _valueFilters = find.descendant(
+  of: find.byType(BeuiAdaptiveStepperValue),
+  matching: find.byType(ImageFiltered),
+);
+
 double _opacityOf(WidgetTester tester, String text) {
   final content = find.text(text).first;
   final opacity = find
@@ -98,7 +105,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_valueFilters, findsNothing);
     expect(
       tester.getSize(find.byType(BeuiAdaptiveStepper)),
       const Size(216, 48),
@@ -317,10 +324,16 @@ void main() {
         ),
       );
 
-      final parent = tester.getSemantics(find.bySemanticsLabel('Guests'));
-      expect(parent.getSemanticsData().value, '2 mines');
-      expect(find.bySemanticsLabel('2 mines'), findsOneWidget);
-      final output = tester.getSemantics(find.bySemanticsLabel('2 mines'));
+      // The group's name is its summary, which carries the value as read out.
+      final parent = tester.getSemantics(
+        find.bySemanticsLabel('Guests. Current value: 2 mines'),
+      );
+      expect(parent.label, 'Guests. Current value: 2 mines');
+      // The value, and the announcer's live copy of it: neither is tappable.
+      expect(find.bySemanticsLabel('2 mines'), findsWidgets);
+      final output = tester.getSemantics(
+        find.bySemanticsLabel('2 mines').first,
+      );
       expect(output.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
       expect(find.bySemanticsLabel('Child action'), findsNothing);
       expect(find.byType(ExcludeSemantics), findsWidgets);
@@ -698,7 +711,7 @@ void main() {
         builder: (context, value) => Text('number ${value.toInt()}'),
       ),
     );
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_valueFilters, findsNothing);
     expect(
       find.ancestor(of: find.text('number 2'), matching: find.byType(Opacity)),
       findsNothing,
@@ -712,7 +725,7 @@ void main() {
       ),
     );
     expect(find.text('number 2'), findsNothing);
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_valueFilters, findsNothing);
     expect(
       find.ancestor(of: find.text('number 3'), matching: find.byType(Opacity)),
       findsNothing,
@@ -751,7 +764,7 @@ void main() {
       ),
     );
     expect(find.text('number 3'), findsOneWidget);
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_valueFilters, findsNothing);
     expect(
       find.ancestor(of: find.text('number 3'), matching: find.byType(Opacity)),
       findsNothing,
@@ -773,7 +786,7 @@ void main() {
           .first,
     );
     expect(plain.text.style?.fontSize, 18);
-    expect(plain.text.style?.fontWeight, FontWeight.w600);
+    expect(plain.text.style?.fontWeight, FontWeight.w500);
     expect(plain.text.style?.color, BeuiColors.light().foreground);
     expect(
       plain.text.style?.fontFeatures,

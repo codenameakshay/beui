@@ -5,10 +5,22 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 
+import '../locale/beui_locale.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart' show beuiBlurSigma, beuiEaseOut;
 import '_engine.dart' show CurvedMotion, Motion, SingleMotionController;
+import '_press_target.dart';
 import 'action_swap.dart' show BeuiActionSwapIcon, BeuiActionSwapVariant;
+
+/// English strings for [BeuiThemeToggle]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `themeToggle`, the same keys as the source's
+/// `themeToggleMessages`.
+const Map<String, String> beuiThemeToggleMessages = {
+  'switchToLight': 'Switch to light mode',
+  'switchToDark': 'Switch to dark mode',
+};
 
 /// How a [BeuiThemeSwitcher] reveals the new theme — the Flutter port of beUI's
 /// `ThemeVariant`. The source drives these with the web-only **View Transition
@@ -341,6 +353,7 @@ class BeuiThemeToggle extends StatelessWidget {
     this.start = BeuiThemeRevealStart.bottomUp,
     this.size = 20,
     this.color,
+    this.labels,
     super.key,
   });
 
@@ -356,6 +369,9 @@ class BeuiThemeToggle extends StatelessWidget {
   /// Icon colour. Defaults to the ambient [IconTheme] colour.
   final Color? color;
 
+  /// Overrides any built-in string (see [beuiThemeToggleMessages]).
+  final BeuiMessages? labels;
+
   @override
   Widget build(BuildContext context) {
     final controller = BeuiThemeSwitcher.of(context);
@@ -365,24 +381,23 @@ class BeuiThemeToggle extends StatelessWidget {
         IconTheme.of(context).color ??
         (isDark ? Colors.white : Colors.black);
 
-    return Semantics(
-      button: true,
-      label: isDark ? 'Switch to light mode' : 'Switch to dark mode',
-      excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => controller.toggle(variant: variant, start: start),
-          child: IconTheme.merge(
-            data: IconThemeData(color: iconColor, size: size),
-            child: BeuiActionSwapIcon(
-              value: isDark ? 'dark' : 'light',
-              icon: isDark ? LucideIcons.sun : LucideIcons.moon,
-              variant: BeuiActionSwapVariant.blur,
-              size: size,
-            ),
-          ),
+    final t = BeuiTranslator.of(
+      context,
+      'themeToggle',
+      beuiThemeToggleMessages,
+      labels,
+    );
+    return BeuiPressTarget(
+      label: t(isDark ? 'switchToLight' : 'switchToDark'),
+      ringRadius: size / 2,
+      onActivate: (_) => controller.toggle(variant: variant, start: start),
+      builder: (context, state) => IconTheme.merge(
+        data: IconThemeData(color: iconColor, size: size),
+        child: BeuiActionSwapIcon(
+          value: isDark ? 'dark' : 'light',
+          icon: isDark ? LucideIcons.sun : LucideIcons.moon,
+          variant: BeuiActionSwapVariant.blur,
+          size: size,
         ),
       ),
     );

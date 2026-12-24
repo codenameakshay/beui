@@ -52,18 +52,17 @@ class _DrawerDemoState extends State<_DrawerDemo> {
           // The source panel is `className="gap-4 p-6"` holding just a
           // `text-sm font-semibold` heading and a `text-sm text-muted-
           // foreground` paragraph — not a nav list.
-          child: Padding(
-            padding: const EdgeInsets.all(24), // p-6
+          child: SafeArea(
+            minimum: const EdgeInsets.all(24), // p-6
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   'Drawer',
                   style: TextStyle(
                     fontSize: 14, // text-sm
                     height: 20 / 14,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500, // font-medium (preview)
                     color: colors.foreground,
                   ),
                 ),
@@ -75,6 +74,17 @@ class _DrawerDemoState extends State<_DrawerDemo> {
                     fontSize: 14, // text-sm
                     height: 20 / 14,
                     color: colors.mutedForeground,
+                  ),
+                ),
+                const Spacer(), // mt-auto
+                // The source's close pill: a flex child that stretches to the
+                // panel's content width (stretch is the default), h-10.
+                LayoutBuilder(
+                  builder: (context, box) => BeuiButton(
+                    variant: BeuiButtonVariant.secondary,
+                    width: box.maxWidth,
+                    onPressed: () => setState(() => _open = false),
+                    child: const Text('Close'),
                   ),
                 ),
               ],

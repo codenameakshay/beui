@@ -8,12 +8,44 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/number_ticker.dart';
 import '../motion/_engine.dart' show SpringMotion;
 import '../theme/beui_colors.dart';
 import '../theme/beui_text_theme.dart';
 import '../tokens/motion.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiPriceTargetFan] (the source's `priceTargetFan`
+/// namespace).
+const beuiPriceTargetFanMessages = <String, String>{
+  'label': 'Price target · 12 months',
+  'chart': '{label}: mean {mean}, now {current}',
+  'target': '{key} target',
+  'targetButton': '{key} target {price}, {analysts} analysts',
+  'history': 'Price history',
+  'price': 'Price',
+  'analysts': 'Analysts',
+  'vsNow': 'vs now',
+  'now': 'Now',
+  'horizon': 'Target',
+};
+
+/// Decimal places a grid step needs, so 2.5 labels as "152.5" and 0.25 as
+/// "0.25". Whole steps need none.
+int _stepDecimals(double step) {
+  var decimals = 0;
+  while (decimals < 8 &&
+      (double.parse((step * math.pow(10, decimals)).toStringAsFixed(6)) % 1) !=
+          0) {
+    decimals++;
+  }
+  return decimals;
+}
+
+/// The fan's translator for a tooltip built inside it.
+BeuiTranslator _fanT(BuildContext context) =>
+    _PriceTargetScope.of(context).translate(context);
 
 /// One analyst price target.
 @immutable
@@ -170,7 +202,8 @@ class BeuiPriceTargetFan extends StatefulWidget {
     required this.targets,
     this.dates = const BeuiPriceTargetDates(),
     this.history = const [],
-    this.label = 'Price target · 12 months',
+    this.label,
+    this.labels,
     this.active,
     this.activeIsControlled = false,
     this.defaultActive,
@@ -190,8 +223,12 @@ class BeuiPriceTargetFan extends StatefulWidget {
   /// Historical samples, oldest first.
   final List<BeuiPriceHistoryPoint> history;
 
-  /// Accessible chart name.
-  final String label;
+  /// Accessible chart name. Defaults to "Price target · 12 months".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `priceTargetFan` message names.
+  /// Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Controlled active point.
   final BeuiPriceTargetFanActive? active;
@@ -452,6 +489,15 @@ class _BeuiPriceTargetFanState extends State<BeuiPriceTargetFan>
     setActiveId('h:${widget.history[index].date}');
   }
 
+  /// The fan's translator: [BeuiPriceTargetFan.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'priceTargetFan',
+    beuiPriceTargetFanMessages,
+    widget.labels,
+  );
+
   @override
   Widget build(BuildContext context) => _PriceTargetScope(
     state: this,
@@ -545,7 +591,7 @@ class BeuiPriceTargetHeader extends StatelessWidget {
             format: (value) => (value / 100).toStringAsFixed(2),
             style: TextStyle(
               fontSize: 24,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               fontFamily: const BeuiTextTheme().monoFamily,
               fontFamilyFallback: const BeuiTextTheme().monoFamilyFallback,
               letterSpacing: -0.4,
@@ -645,8 +691,11 @@ class BeuiPriceTargetSvg extends StatelessWidget {
       child: Semantics(
         container: true,
         explicitChildNodes: true,
-        label:
-            '${state.widget.label}: mean ${_formatFanPrice(state.widget.targets[1].price)}, now ${_formatFanPrice(state.widget.current)}',
+        label: state.translate(context)('chart', {
+          'label': state.widget.label ?? state.translate(context)('label'),
+          'mean': _formatFanPrice(state.widget.targets[1].price),
+          'current': _formatFanPrice(state.widget.current),
+        }),
         child: MouseRegion(
           cursor: SystemMouseCursors.precise,
           onHover: (event) {
@@ -658,6 +707,8 @@ class BeuiPriceTargetSvg extends StatelessWidget {
             if (event.kind != PointerDeviceKind.touch) state.setActiveId(null);
           },
           child: GestureDetector(
+            // The points say themselves; the plot is only where to press.
+            excludeFromSemantics: true,
             onHorizontalDragUpdate: (event) =>
                 state._moveTo(event.localPosition),
             child: Stack(
@@ -666,6 +717,7 @@ class BeuiPriceTargetSvg extends StatelessWidget {
                 Positioned.fill(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
                     onTapDown: (event) => state._moveTo(event.localPosition),
                     onHorizontalDragUpdate: (event) =>
                         state._moveTo(event.localPosition),
@@ -697,6 +749,7 @@ class BeuiPriceTargetAxes extends StatelessWidget {
     painter: _PriceAxesPainter(
       _PriceTargetScope.of(context),
       BeuiColors.resolve(context),
+      _PriceTargetScope.of(context).translate(context),
     ),
     size: const Size(520, 236),
   );
@@ -830,8 +883,11 @@ class BeuiPriceTargetTargets extends StatelessWidget {
                     child: Semantics(
                       button: true,
                       selected: state._resolvedActive?.key == target.key,
-                      label:
-                          '${target.key} target ${_formatFanPrice(target.price)}, ${target.analysts} analysts',
+                      label: state.translate(context)('targetButton', {
+                        'key': target.key,
+                        'price': _formatFanPrice(target.price),
+                        'analysts': target.analysts,
+                      }),
                       child: Focus(
                         canRequestFocus: false,
                         onKeyEvent: (_, event) {
@@ -992,7 +1048,7 @@ class BeuiPriceTargetHistoryPoints extends StatelessWidget {
       },
       child: Semantics(
         slider: true,
-        label: 'Price history',
+        label: state.translate(context)('history'),
         value:
             '${state.widget.history[index].date}: \$${state.widget.history[index].price.toStringAsFixed(2)}',
         increasedValue:
@@ -1247,20 +1303,20 @@ class BeuiPriceTargetTooltip extends StatelessWidget {
     final data = target != null
         ? BeuiPriceTargetFanTooltipData(
             title:
-                '${target.key} target${state.widget.dates.horizon == null ? '' : ' · ${state.widget.dates.horizon}'}',
+                '${state.translate(context)('target', {'key': target.key})}${state.widget.dates.horizon == null ? '' : ' · ${state.widget.dates.horizon}'}',
             anchor: Offset(x, y),
             metrics: [
               BeuiPriceTargetFanTooltipMetric(
-                label: 'Price',
+                label: state.translate(context)('price'),
                 value: _formatFanPrice(target.price),
               ),
               BeuiPriceTargetFanTooltipMetric(
-                label: 'Analysts',
+                label: state.translate(context)('analysts'),
                 value: '${target.analysts}',
               ),
             ],
             accent: BeuiPriceTargetFanTooltipAccent(
-              label: 'vs now',
+              label: state.translate(context)('vsNow'),
               value: beuiChartSignedPercent(
                 (target.price / state.widget.current - 1) * 100,
               ),
@@ -1279,7 +1335,7 @@ class BeuiPriceTargetTooltip extends StatelessWidget {
             anchor: Offset(x, y),
             metrics: [
               BeuiPriceTargetFanTooltipMetric(
-                label: 'Price',
+                label: state.translate(context)('price'),
                 value: _formatFanPrice(point.price),
               ),
             ],
@@ -1331,8 +1387,11 @@ class BeuiPriceTargetTooltip extends StatelessWidget {
   }
 }
 
-Widget _priceMetric(BuildContext context, double price) =>
-    _metricRow(context, 'Price', '\$${price.toStringAsFixed(2)}');
+Widget _priceMetric(BuildContext context, double price) => _metricRow(
+  context,
+  _fanT(context)('price'),
+  '\$${price.toStringAsFixed(2)}',
+);
 
 String _scrubDate(String iso) {
   final date = _historyDate(iso);
@@ -1389,7 +1448,9 @@ Widget _fanTargetCard(
   BeuiPriceTarget target,
 ) {
   final horizon = state.widget.dates.horizon;
-  final title = '${target.key} target${horizon == null ? '' : ' · $horizon'}';
+  final t = state.translate(context);
+  final title =
+      '${t('target', {'key': target.key})}${horizon == null ? '' : ' · $horizon'}';
   return SizedBox(
     width: 126,
     child: Column(
@@ -1400,14 +1461,14 @@ Widget _fanTargetCard(
         const SizedBox(height: 6),
         _priceMetric(context, target.price),
         const SizedBox(height: 4),
-        _metricRow(context, 'Analysts', '${target.analysts}'),
+        _metricRow(context, t('analysts'), '${target.analysts}'),
         const Padding(
           padding: EdgeInsets.only(top: 6, bottom: 6),
           child: Divider(height: 1),
         ),
         _metricRow(
           context,
-          'vs now',
+          t('vsNow'),
           beuiChartSignedPercent(
             (target.price / state.widget.current - 1) * 100,
           ),
@@ -1425,7 +1486,7 @@ Widget _fanTargetCard(
 Widget _mutedTooltipTitle(BuildContext context, String title) => Text(
   title,
   style: TextStyle(
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: FontWeight.w400,
     color: BeuiColors.resolve(context).mutedForeground,
   ),
@@ -1644,9 +1705,10 @@ Color _oklchColor(
 }
 
 class _PriceAxesPainter extends CustomPainter {
-  _PriceAxesPainter(this.state, this.colors) : widget = state.widget;
+  _PriceAxesPainter(this.state, this.colors, this.t) : widget = state.widget;
   final _BeuiPriceTargetFanState state;
   final BeuiColors colors;
+  final BeuiTranslator t;
   final BeuiPriceTargetFan widget;
   @override
   void paint(Canvas canvas, Size size) {
@@ -1672,7 +1734,7 @@ class _PriceAxesPainter extends CustomPainter {
       }
       _drawText(
         canvas,
-        value.toStringAsFixed(step >= 1 ? 0 : 1),
+        value.toStringAsFixed(_stepDecimals(step)),
         Offset(0, y - 7),
         colors.mutedForeground,
         9,
@@ -1701,10 +1763,10 @@ class _PriceAxesPainter extends CustomPainter {
           text: date.mid ?? axisDate(history[middle].date),
           align: TextAlign.center,
         ),
-      (x: state._nowX, text: 'Now', align: TextAlign.center),
+      (x: state._nowX, text: t('now'), align: TextAlign.center),
       (
         x: _BeuiPriceTargetFanState.width - _BeuiPriceTargetFanState.right,
-        text: date.horizon ?? 'Target',
+        text: date.horizon ?? t('horizon'),
         align: TextAlign.center,
       ),
     ];

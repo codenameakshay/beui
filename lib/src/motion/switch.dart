@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../sound/sound_provider.dart';
+import '../sound/sounds.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_input_modality.dart';
 
 /// Heavy, deliberate thumb travel — a one-to-one port of the source
 /// `switch.tsx` `THUMB_SPRING`. High mass keeps the glide weighty without
@@ -96,6 +100,7 @@ class BeuiSwitch extends StatefulWidget {
     this.enabled = true,
     this.label,
     this.style,
+    this.sound = false,
     super.key,
   });
 
@@ -115,15 +120,19 @@ class BeuiSwitch extends StatefulWidget {
   /// Optional visual overrides.
   final BeuiSwitchStyle? style;
 
+  /// Plays a rising blip when switched on and a falling one when switched off.
+  /// Off by default; a `BeuiSoundProvider` can mute it for the whole app.
+  final bool sound;
+
   @override
   State<BeuiSwitch> createState() => _BeuiSwitchState();
 }
 
 class _BeuiSwitchState extends State<BeuiSwitch>
     with SingleTickerProviderStateMixin {
-  late final FocusNode _focusNode = FocusNode();
+  final FocusNode _focusNode = FocusNode();
   bool _pressed = false;
-  bool _focusVisible = false;
+  bool _focused = false;
 
   // Disabled-press shake: a fixed keyframe sequence (x: 0 → -2 → 2 → -1 → 0),
   // not a target spring — so it is driven by a TweenSequence controller rather
@@ -167,14 +176,42 @@ class _BeuiSwitchState extends State<BeuiSwitch>
       ]).animate(_shakeController);
 
   @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    _focusNode.removeListener(_onFocusChange);
     _shakeController.dispose();
     _focusNode.dispose();
     super.dispose();
   }
 
+  void _onFocusChange() {
+    if (mounted && _focused != _focusNode.hasFocus) {
+      setState(() => _focused = _focusNode.hasFocus);
+    }
+  }
+
+  // Focus-visible: the ring shows for keyboard focus only.
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
+
   void _toggle() {
     if (!widget.enabled) return;
+    // Sound follows the direction of the change: on rises, off falls.
+    beuiPlaySound(
+      context,
+      widget.value ? BeuiSounds.toggleOff : BeuiSounds.toggleOn,
+      enabled: widget.sound,
+    );
     widget.onChanged(!widget.value);
   }
 
@@ -201,6 +238,7 @@ class _BeuiSwitchState extends State<BeuiSwitch>
     final reduce = MediaQuery.disableAnimationsOf(context);
     final value = widget.value;
     final enabled = widget.enabled;
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
 
     final width = style?.width ?? 48.0;
     final height = style?.height ?? 28.0;
@@ -284,17 +322,11 @@ class _BeuiSwitchState extends State<BeuiSwitch>
             ),
     );
 
-    final ringed = Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(height / 2 + 4),
-        boxShadow: _focusVisible
-            ? [
-                // ring-2 ring-offset-2: 2px gap in the background colour, then a 2px ring.
-                BoxShadow(color: colors.ring, spreadRadius: 4),
-                BoxShadow(color: colors.background, spreadRadius: 2),
-              ]
-            : null,
-      ),
+    final ringed = BeuiFocusRing(
+      focused: focusVisible,
+      // ring-offset-2, showing whatever the switch sits on.
+      offset: 2,
+      borderRadius: BorderRadius.circular(height / 2),
       child: track,
     );
 
@@ -320,7 +352,6 @@ class _BeuiSwitchState extends State<BeuiSwitch>
             },
           ),
         },
-        onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: enabled ? _toggle : null,
@@ -336,14 +367,18 @@ class _BeuiSwitchState extends State<BeuiSwitch>
             children: [
               control,
               const SizedBox(width: 12),
-              GestureDetector(
-                onTap: enabled ? _toggle : null,
-                // Name comes from the Semantics label below — exclude the visual
-                // text so it isn't announced twice.
-                child: ExcludeSemantics(
-                  child: Text(
-                    widget.label!,
-                    style: TextStyle(fontSize: 14, color: colors.foreground),
+              // Flexible, so a long label wraps at large text scales instead of
+              // overflowing the row.
+              Flexible(
+                child: GestureDetector(
+                  onTap: enabled ? _toggle : null,
+                  // Name comes from the Semantics label below — exclude the
+                  // visual text so it isn't announced twice.
+                  child: ExcludeSemantics(
+                    child: Text(
+                      widget.label!,
+                      style: TextStyle(fontSize: 14, color: colors.foreground),
+                    ),
                   ),
                 ),
               ),

@@ -1,17 +1,57 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
-import '../tokens/motion.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_input_modality.dart';
 
 // The source's flick glide is deliberately softer than the shared layout
 // token, preserving a little of the pointer velocity as the track settles.
 const _timelineGlideSpring = SpringMotion(
   SpringDescription(mass: 1, stiffness: 120, damping: 24),
 );
+
+// Projected events per unit of release velocity (events/s), capped.
+const double _flickMomentum = 0.3;
+const double _maxFlickEvents = 4;
+
+// Past either end the track follows the pointer at this fraction.
+const double _rubberBand = 0.3;
+
+// The wheel has no release, so the track settles this long after the last tick.
+const Duration _wheelSettle = Duration(milliseconds: 140);
+
+/// English defaults for [BeuiTimeline]. Override one string per instance with
+/// `labels`, or app-wide with [BeuiLocaleProvider].
+const Map<String, String> beuiTimelineMessages = {
+  'label': 'Timeline',
+  'hint': 'Use the left and right arrow keys to move between events.',
+};
+
+// Clear at both ends, solid from 6% in.
+const _edgeFade = [
+  Color(0x00000000),
+  Color(0xFF000000),
+  Color(0xFF000000),
+  Color(0x00000000),
+];
+const List<double> _edgeFadeStops = [0, 0.06, 0.94, 1];
+
+/// Position of a card at [offset] events from the centre, in track pixels.
+/// Within one step the card travels [near]; beyond that, [step] per event.
+double _cardX(double offset, double step, double near) {
+  final a = offset.abs();
+  return offset.sign * (a <= 1 ? a * near : near + (a - 1) * step);
+}
+
+/// Scale of a card at [offset] events from the centre.
+double _cardScale(double offset) => 1 - 0.28 * math.min(offset.abs(), 1);
 
 /// A dated entry displayed by [BeuiTimeline].
 @immutable
@@ -63,8 +103,9 @@ class BeuiTimelineEvent {
 /// A draggable horizontal event timeline with keyboard navigation.
 ///
 /// [value] makes the timeline controlled; otherwise [defaultValue] seeds its
-/// internal selection. Movement glides with the shared-layout spring and snaps
-/// directly to the target when reduced motion is enabled.
+/// internal selection. The track follows a drag, a trackpad swipe or a
+/// horizontal wheel, and a release glides on at the same speed before settling
+/// on an event. With reduced motion it goes straight there.
 class BeuiTimeline extends StatefulWidget {
   /// Creates a timeline from [events].
   const BeuiTimeline({
@@ -80,7 +121,8 @@ class BeuiTimeline extends StatefulWidget {
     this.cables = true,
     this.formatDate,
     this.formatYear,
-    this.semanticLabel = 'Timeline',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -114,27 +156,47 @@ class BeuiTimeline extends StatefulWidget {
   /// Whether the center-to-card cable lines are shown.
   final bool cables;
 
-  /// Formats the date shown on each card.
+  /// Formats the date shown on each card. Null writes a short English date
+  /// such as "Mar 4 ’24"; pass a formatter to match another language.
   final String Function(DateTime date)? formatDate;
 
   /// Formats the large year labels.
   final String Function(DateTime date)? formatYear;
 
-  /// Accessible label for the timeline region.
-  final String semanticLabel;
+  /// Accessible label for the timeline region. Null uses the translated
+  /// `label` (default "Timeline"); a value passed here always wins.
+  final String? semanticLabel;
+
+  /// Per-instance overrides for [beuiTimelineMessages]. They win over the
+  /// app-wide [BeuiLocaleProvider].
+  final BeuiMessages? labels;
 
   @override
   State<BeuiTimeline> createState() => _BeuiTimelineState();
 }
 
-class _BeuiTimelineState extends State<BeuiTimeline> {
+class _BeuiTimelineState extends State<BeuiTimeline>
+    with SingleTickerProviderStateMixin {
   late String? _internalValue;
-  late double _position;
+
+  /// Track position in events: event `i` is centred at `i`.
+  late final SingleMotionController _track;
   final Map<String, FocusNode> _focusNodes = {};
-  double? _dragStartX;
+  Timer? _wheelTimer;
+
+  /// The event last reported as selected.
+  int _active = 0;
+
+  /// Where a running glide will land; null while the track is still or held.
+  int? _glideTarget;
+  bool _dragging = false;
+  bool _dragMoved = false;
+  double _dragDistance = 0;
   double _dragStartPosition = 0;
   double _step = 1;
+  bool _reduce = false;
 
+  int get _last => math.max(0, widget.events.length - 1);
   bool get _controlled => widget.value != null;
   String? get _selectedId => _controlled ? widget.value : _internalValue;
   int get _selectedIndex {
@@ -148,7 +210,12 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
     _internalValue =
         widget.defaultValue ??
         (widget.events.isEmpty ? null : widget.events.first.id);
-    _position = _indexFor(_internalValue);
+    _active = _selectedIndex;
+    _track = SingleMotionController(
+      motion: _timelineGlideSpring,
+      vsync: this,
+      initialValue: _active.toDouble(),
+    );
     _syncFocusNodes();
   }
 
@@ -156,9 +223,10 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
   void didUpdateWidget(covariant BeuiTimeline oldWidget) {
     super.didUpdateWidget(oldWidget);
     _syncFocusNodes();
-    if (widget.value != oldWidget.value || widget.events != oldWidget.events) {
-      _position = _selectedIndex.toDouble();
-    }
+    _active = _selectedIndex;
+    if (_dragging || _wheelTimer != null) return;
+    // Follow a value changed from outside, or a list that changed under it.
+    if ((_glideTarget ?? _track.value.round()) != _active) _glideTo(_active);
   }
 
   void _syncFocusNodes() {
@@ -171,69 +239,137 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
     }
   }
 
-  double _indexFor(String? id) {
-    final index = widget.events.indexWhere((event) => event.id == id);
-    return math.max(0, index).toDouble();
+  void _commit(int index) {
+    if (index == _active || index >= widget.events.length) return;
+    _active = index;
+    final id = widget.events[index].id;
+    if (!_controlled) setState(() => _internalValue = id);
+    widget.onChanged?.call(id);
+    if (!identical(widget.onChanged, widget.onValueChange)) {
+      widget.onValueChange?.call(id);
+    }
   }
 
-  void _choose(int index, {bool requestFocus = false}) {
+  void _stopGlide() {
+    _glideTarget = null;
+    _track.stop(canceled: true);
+  }
+
+  /// Selects [index] and moves the track there, keeping the speed it has.
+  void _glideTo(int index, {double? velocity}) {
     if (widget.events.isEmpty) return;
-    final target = index.clamp(0, widget.events.length - 1);
-    final id = widget.events[target].id;
-    setState(() {
-      if (!_controlled) _internalValue = id;
-      _position = target.toDouble();
-    });
-    if (id != _selectedId || !_controlled) {
-      widget.onChanged?.call(id);
-      if (!identical(widget.onChanged, widget.onValueChange)) {
-        widget.onValueChange?.call(id);
-      }
+    final target = index.clamp(0, _last);
+    final speed = velocity ?? (_track.isAnimating ? _track.velocity : 0.0);
+    _stopGlide();
+    _commit(target);
+    if (!mounted) return;
+    if (_reduce) {
+      _track.value = target.toDouble();
+      return;
     }
-    if (requestFocus) _focusNodes[id]?.requestFocus();
+    _glideTarget = target;
+    _track.animateTo(target.toDouble(), withVelocity: speed).whenComplete(() {
+      if (_glideTarget == target) _glideTarget = null;
+    });
+  }
+
+  void _choose(int index) {
+    final target = index.clamp(0, _last);
+    _glideTo(target);
+    _focusNodes[widget.events[target].id]?.requestFocus();
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event, int index) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     final target = switch (key) {
       LogicalKeyboardKey.arrowRight => index + 1,
       LogicalKeyboardKey.arrowLeft => index - 1,
       LogicalKeyboardKey.home => 0,
-      LogicalKeyboardKey.end => widget.events.length - 1,
+      LogicalKeyboardKey.end => _last,
+      LogicalKeyboardKey.enter ||
+      LogicalKeyboardKey.numpadEnter ||
+      LogicalKeyboardKey.space => index,
       _ => null,
     };
     if (target == null) return KeyEventResult.ignored;
-    _choose(target, requestFocus: true);
+    _choose(target);
     return KeyEventResult.handled;
   }
 
+  /// Moves the track by hand; selection follows the event nearest the centre.
+  void _scrub(double position) {
+    _track.value = position;
+    _commit(position.round().clamp(0, _last));
+  }
+
+  void _pointerDown(PointerDownEvent event) => _stopGlide();
+
+  // A press that caught a glide and let go without dragging sends the track on
+  // to its event, rather than leaving it between two.
+  void _pointerUp(PointerEvent event) {
+    if (_dragging || _glideTarget != null || _track.value == _active) return;
+    _glideTo(_active);
+  }
+
   void _dragStart(DragStartDetails details) {
-    _dragStartX = details.globalPosition.dx;
-    _dragStartPosition = _position;
+    _wheelTimer?.cancel();
+    _wheelTimer = null;
+    _stopGlide();
+    setState(() => _dragging = true);
+    _dragMoved = false;
+    _dragDistance = 0;
+    _dragStartPosition = _track.value;
   }
 
-  void _dragUpdate(DragUpdateDetails details, int last) {
-    final startX = _dragStartX;
-    if (startX == null) return;
-    final next =
-        (_dragStartPosition - (details.globalPosition.dx - startX) / _step)
-            .clamp(-0.3, last + 0.3);
-    setState(() => _position = next);
-    final nearest = next.round().clamp(0, last);
-    final nextId = widget.events[nearest].id;
-    if (nextId != _selectedId) {
-      if (!_controlled) setState(() => _internalValue = nextId);
-      widget.onChanged?.call(nextId);
-      widget.onValueChange?.call(nextId);
+  void _dragUpdate(DragUpdateDetails details) {
+    if (!_dragging || widget.events.isEmpty) return;
+    _dragMoved = true;
+    // Summed, not read from the pointer: a screen reader's scroll action has
+    // a distance and no pointer.
+    _dragDistance += details.delta.dx;
+    final raw = _dragStartPosition - _dragDistance / _step;
+    _scrub(
+      raw < 0
+          ? raw * _rubberBand
+          : raw > _last
+          ? _last + (raw - _last) * _rubberBand
+          : raw,
+    );
+  }
+
+  void _dragEnd(DragEndDetails details) {
+    if (!_dragging) return;
+    setState(() => _dragging = false);
+    // On the bare stage a press alone starts a drag. Without movement it only
+    // held the track, which goes on to its event.
+    if (!_dragMoved) {
+      _glideTo(_active);
+      return;
     }
+    // Velocity in events per second, projected a fraction of a second ahead
+    // and capped, as the source's flick does.
+    final velocity = -details.velocity.pixelsPerSecond.dx / _step;
+    final projected =
+        _track.value +
+        (velocity * _flickMomentum).clamp(-_maxFlickEvents, _maxFlickEvents);
+    _glideTo(projected.round(), velocity: velocity);
   }
 
-  void _dragEnd(DragEndDetails details, int last) {
-    _dragStartX = null;
-    final projected =
-        _position + (-details.velocity.pixelsPerSecond.dx / _step) * 0.3;
-    _choose(projected.round().clamp(0, last));
+  // Only a sideways wheel moves the track; a vertical one is the page's.
+  void _pointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || widget.events.isEmpty) return;
+    final delta = event.scrollDelta;
+    if (delta.dx.abs() <= delta.dy.abs()) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      _stopGlide();
+      _wheelTimer?.cancel();
+      _wheelTimer = Timer(_wheelSettle, () {
+        _wheelTimer = null;
+        _glideTo(_track.value.round(), velocity: 0);
+      });
+      _scrub((_track.value + delta.dx / _step).clamp(-0.3, _last + 0.3));
+    });
   }
 
   String _dateLabel(DateTime date) =>
@@ -261,6 +397,8 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
 
   @override
   void dispose() {
+    _wheelTimer?.cancel();
+    _track.dispose();
     for (final node in _focusNodes.values) {
       node.dispose();
     }
@@ -270,8 +408,13 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    final last = math.max(0, widget.events.length - 1);
+    _reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(
+      context,
+      'timeline',
+      beuiTimelineMessages,
+      widget.labels,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite
@@ -285,43 +428,49 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
         _step = cardWidth * 0.72 + gap;
         return Semantics(
           container: true,
-          label: widget.semanticLabel,
+          explicitChildNodes: true,
+          label: widget.semanticLabel ?? t('label'),
+          hint: t('hint'),
           child: SizedBox(
             height: widget.height,
-            width: double.infinity,
+            width: width,
             child: ClipRect(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: _dragStart,
-                onHorizontalDragUpdate: (details) => _dragUpdate(details, last),
-                onHorizontalDragEnd: (details) => _dragEnd(details, last),
-                child: reduce
-                    ? _buildStage(
-                        context,
-                        colors: colors,
-                        position: _position,
-                        width: width,
-                        cardWidth: cardWidth,
-                        gap: gap,
-                        last: last,
-                      )
-                    : SingleMotionBuilder(
-                        value: _position,
-                        motion: motionFor(
-                          context,
-                          _timelineGlideSpring,
-                          isMovement: true,
-                        ),
-                        builder: (context, position, _) => _buildStage(
+              child: Listener(
+                onPointerDown: _pointerDown,
+                onPointerUp: _pointerUp,
+                onPointerCancel: _pointerUp,
+                onPointerSignal: _pointerSignal,
+                child: MouseRegion(
+                  cursor: _dragging
+                      ? SystemMouseCursors.grabbing
+                      : SystemMouseCursors.grab,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragStart: _dragStart,
+                    onHorizontalDragUpdate: _dragUpdate,
+                    onHorizontalDragEnd: _dragEnd,
+                    // The source fades the whole stage at both edges together,
+                    // so a card never turns see-through over the cables.
+                    child: ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: const LinearGradient(
+                        colors: _edgeFade,
+                        stops: _edgeFadeStops,
+                      ).createShader,
+                      child: AnimatedBuilder(
+                        animation: _track,
+                        builder: (context, _) => _buildStage(
                           context,
                           colors: colors,
-                          position: position,
+                          position: _track.value,
                           width: width,
                           cardWidth: cardWidth,
                           gap: gap,
-                          last: last,
                         ),
                       ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -337,7 +486,6 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
     required double width,
     required double cardWidth,
     required double gap,
-    required int last,
   }) {
     final center = width / 2;
     final height = widget.height;
@@ -355,14 +503,21 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
             top: height * 0.066,
             child: FractionalTranslation(
               translation: const Offset(-0.5, 0),
-              child: Text(
-                _yearLabel(date),
-                style: TextStyle(
-                  color: colors.foreground.withValues(alpha: 0.06),
-                  fontSize: height * 0.2,
-                  height: 1,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: -height * 0.015,
+              // Scenery sized by the stage, so it is neither read out nor
+              // scaled with the user's text.
+              child: ExcludeSemantics(
+                child: Text(
+                  _yearLabel(date),
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: colors.foreground.withValues(alpha: 0.06),
+                    fontSize: height * 0.2,
+                    height: 1,
+                    fontWeight: FontWeight.w500,
+                    // Source: tracking-tighter, -0.05em of the numeral's size.
+                    letterSpacing: -height * 0.2 * 0.05,
+                  ),
                 ),
               ),
             ),
@@ -370,18 +525,30 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
         );
       }
     }
+    final near = (cardWidth * (1 + 0.72)) / 2 + gap;
     if (widget.cables) {
       children.add(
         Positioned.fill(
           child: IgnorePointer(
-            child: CustomPaint(
-              painter: _TimelineCablesPainter(
-                position: position,
-                count: widget.events.length,
-                step: _step,
-                cardWidth: cardWidth,
-                height: height,
-                color: colors.foreground.withValues(alpha: 0.14),
+            // Source: fades the cables out at the top and bottom edges.
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: _edgeFade,
+                stops: _edgeFadeStops,
+              ).createShader,
+              child: CustomPaint(
+                painter: _TimelineCablesPainter(
+                  position: position,
+                  count: widget.events.length,
+                  step: _step,
+                  near: near,
+                  cardWidth: cardWidth,
+                  height: height,
+                  color: colors.foreground.withValues(alpha: 0.14),
+                ),
               ),
             ),
           ),
@@ -390,7 +557,7 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
     }
     children.add(
       Positioned(
-        left: center,
+        left: center - 0.5,
         top: 0,
         bottom: 0,
         child: IgnorePointer(
@@ -403,9 +570,10 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
                 colors: [
                   colors.foreground.withValues(alpha: 0),
                   colors.foreground.withValues(alpha: 0.8),
+                  colors.foreground.withValues(alpha: 0.8),
                   colors.foreground.withValues(alpha: 0),
                 ],
-                stops: const [0, 0.06, 1],
+                stops: _edgeFadeStops,
               ),
             ),
           ),
@@ -413,29 +581,38 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
       ),
     );
     if (widget.ruler) {
-      for (var i = 0; i < last; i++) {
-        final relative = i - position;
-        final x = center + (relative + 0.5) * _step;
+      // Source: five ticks spread over 70% of the gap, centred in it. The
+      // gap is measured between the cards' scaled edges.
+      const tickCount = 5;
+      final spacing = (gap * 0.7) / (tickCount - 1);
+      for (var i = 0; i < _last; i++) {
+        final o = i - position;
+        final right = _cardX(o, _step, near) + cardWidth * _cardScale(o) / 2;
+        final left =
+            _cardX(o + 1, _step, near) - cardWidth * _cardScale(o + 1) / 2;
         children.add(
           Positioned(
-            left: x - 24,
+            left: center + (right + left) / 2,
             top: height * 0.5,
-            child: Row(
-              children: List.generate(
-                5,
-                (tick) => Container(
-                  width: 1,
-                  height: cardWidth * (tick == 2 ? 0.2 : 0.13),
-                  margin: EdgeInsets.symmetric(
-                    horizontal: cardWidth * 0.22 * 0.7 / 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.foreground.withValues(
-                      alpha: tick == 2 ? 0.45 : 0.25,
+            child: FractionalTranslation(
+              translation: const Offset(-0.5, -0.5),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var tick = 0; tick < tickCount; tick++) ...[
+                    if (tick > 0) SizedBox(width: spacing - 1),
+                    Container(
+                      width: 1,
+                      height: cardWidth * (tick == 2 ? 0.2 : 0.13),
+                      decoration: BoxDecoration(
+                        color: colors.foreground.withValues(
+                          alpha: tick == 2 ? 0.45 : 0.25,
+                        ),
+                        borderRadius: BorderRadius.circular(1),
+                      ),
                     ),
-                    borderRadius: BorderRadius.circular(1),
-                  ),
-                ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -446,34 +623,32 @@ class _BeuiTimelineState extends State<BeuiTimeline> {
       final event = widget.events[i];
       final date = event.dateTime;
       final relative = i - position;
-      final abs = relative.abs();
-      final scale = 1 - 0.28 * math.min(abs, 1);
-      final x = relative.abs() <= 1
-          ? relative * (cardWidth * (1 + 0.72) / 2 + gap)
-          : relative.sign *
-                ((cardWidth * (1 + 0.72) / 2 + gap) + (abs - 1) * _step);
-      final active = i == _selectedIndex;
+      final veil = 0.45 * math.min(relative.abs(), 1);
       children.add(
         Positioned(
-          left: center + x - cardWidth / 2,
+          key: ValueKey(event.id),
+          left: center + _cardX(relative, _step, near) - cardWidth / 2,
           top: 0,
           bottom: 0,
           width: cardWidth,
-          child: Center(
+          // A card taller than the stage is cut off by it, not squeezed.
+          child: OverflowBox(
+            minHeight: 0,
+            maxHeight: double.infinity,
             child: Transform.scale(
-              scale: scale,
-              child: Opacity(
-                opacity: 1 - 0.45 * math.min(abs, 1),
-                child: _TimelineCard(
-                  event: event,
-                  dateLabel: _dateLabel(date),
-                  width: cardWidth,
-                  active: active,
-                  colors: colors,
-                  focusNode: _focusNodes[event.id]!,
-                  onTap: () => _choose(i, requestFocus: true),
-                  onKeyEvent: (node, key) => _onKey(node, key, i),
-                ),
+              scale: _cardScale(relative),
+              // The source veils the card in the stage colour instead of
+              // fading it, so it stays solid.
+              child: _TimelineCard(
+                event: event,
+                dateLabel: _dateLabel(date),
+                width: cardWidth,
+                active: i == _selectedIndex,
+                veil: veil,
+                colors: colors,
+                focusNode: _focusNodes[event.id]!,
+                onTap: () => _choose(i),
+                onKeyEvent: (node, key) => _onKey(node, key, i),
               ),
             ),
           ),
@@ -490,6 +665,7 @@ class _TimelineCard extends StatefulWidget {
     required this.dateLabel,
     required this.width,
     required this.active,
+    required this.veil,
     required this.colors,
     required this.focusNode,
     required this.onTap,
@@ -500,6 +676,9 @@ class _TimelineCard extends StatefulWidget {
   final String dateLabel;
   final double width;
   final bool active;
+
+  /// Opacity of the stage-coloured veil over the card (0 = none).
+  final double veil;
   final BeuiColors colors;
   final FocusNode focusNode;
   final VoidCallback onTap;
@@ -510,191 +689,96 @@ class _TimelineCard extends StatefulWidget {
 }
 
 class _TimelineCardState extends State<_TimelineCard> {
-  bool _hovered = false;
+  bool _focusVisible = false;
 
   @override
   void initState() {
     super.initState();
-    widget.focusNode.addListener(_onFocusChanged);
+    widget.focusNode.addListener(_syncFocus);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_syncFocus);
   }
 
   @override
   void didUpdateWidget(covariant _TimelineCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.focusNode != widget.focusNode) {
-      oldWidget.focusNode.removeListener(_onFocusChanged);
-      widget.focusNode.addListener(_onFocusChanged);
+      oldWidget.focusNode.removeListener(_syncFocus);
+      widget.focusNode.addListener(_syncFocus);
     }
   }
 
   @override
   void dispose() {
-    widget.focusNode.removeListener(_onFocusChanged);
+    widget.focusNode.removeListener(_syncFocus);
+    BeuiInputModality.keyboard.removeListener(_syncFocus);
+    BeuiInputModality.detach();
     super.dispose();
   }
 
-  void _onFocusChanged() => setState(() {});
+  // Also rebuilds on plain focus, which the semantics below report.
+  void _syncFocus() {
+    if (!mounted) return;
+    setState(() {
+      _focusVisible =
+          widget.focusNode.hasFocus && BeuiInputModality.keyboard.value;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final event = widget.event;
-    final dateLabel = widget.dateLabel;
-    final width = widget.width;
-    final active = widget.active;
     final colors = widget.colors;
-    final focusNode = widget.focusNode;
-    final onTap = widget.onTap;
-    final onKeyEvent = widget.onKeyEvent;
     final radius = BorderRadius.circular(24);
-    final highlighted = _hovered || focusNode.hasFocus;
-    final movement =
-        highlighted &&
-        motionFor(context, beuiSpringLayout, isMovement: true) is! NoMotion;
     return Semantics(
       container: true,
       explicitChildNodes: true,
       button: true,
-      focusable: active,
-      selected: active,
+      focusable: true,
+      focused: widget.focusNode.hasFocus,
+      selected: widget.active,
       inMutuallyExclusiveGroup: true,
-      label: '$dateLabel, ${event.title}',
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOut,
-          transform: Matrix4.translationValues(0, movement ? -7 : 0, 0)
-            ..scaleByDouble(
-              movement ? 1.025 : 1.0,
-              movement ? 1.025 : 1.0,
-              1,
-              1,
-            ),
-          transformAlignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            boxShadow: highlighted
-                ? [
-                    BoxShadow(
-                      color: colors.foreground.withValues(alpha: 0.12),
-                      blurRadius: 24,
-                      offset: const Offset(0, 12),
-                    ),
-                  ]
-                : const [],
-          ),
-          child: SizedBox(
-            width: width,
-            child: Focus(
-              focusNode: focusNode,
-              skipTraversal: !active,
-              onKeyEvent: onKeyEvent,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onTap,
+      label: '${widget.dateLabel}, ${event.title}',
+      onTap: widget.onTap,
+      onFocus: widget.focusNode.requestFocus,
+      child: Focus(
+        focusNode: widget.focusNode,
+        skipTraversal: !widget.active,
+        includeSemantics: false,
+        onKeyEvent: widget.onKeyEvent,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // The button above carries the tap for assistive technology.
+            excludeFromSemantics: true,
+            onTap: widget.onTap,
+            child: BeuiFocusRing(
+              focused: _focusVisible,
+              offset: 0,
+              color: colors.foreground,
+              borderRadius: radius,
+              child: Container(
+                width: widget.width,
+                decoration: BoxDecoration(
+                  color: colors.card,
+                  border: Border.all(color: colors.border),
+                  borderRadius: radius,
+                ),
+                clipBehavior: Clip.antiAlias,
                 child: Stack(
                   children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        color: colors.card,
-                        border: Border.all(
-                          color: highlighted ? colors.ring : colors.border,
-                          width: highlighted ? 1.5 : 1,
+                    _content(event, colors),
+                    if (widget.veil > 0)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: ColoredBox(
+                            color: colors.background.withValues(
+                              alpha: widget.veil,
+                            ),
+                          ),
                         ),
-                        borderRadius: radius,
                       ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  dateLabel,
-                                  style: TextStyle(
-                                    color: colors.mutedForeground,
-                                    fontSize: 12,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  event.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: colors.foreground,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w500,
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: SizedBox(
-                              height: width * 10 / 16,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(16),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: colors.background,
-                                    border: Border.all(color: colors.border),
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: event.media ?? const SizedBox.expand(),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (event.meta case final meta?)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                14,
-                                10,
-                                14,
-                                12,
-                              ),
-                              child: DefaultTextStyle(
-                                style: TextStyle(
-                                  color: colors.mutedForeground,
-                                  fontSize: 14,
-                                ),
-                                child: meta,
-                              ),
-                            )
-                          else
-                            const SizedBox(height: 8),
-                        ],
-                      ),
-                    ),
-                    AnimatedBuilder(
-                      animation: focusNode,
-                      builder: (context, child) => focusNode.hasFocus
-                          ? Positioned.fill(
-                              child: IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    borderRadius: radius,
-                                    border: Border.all(
-                                      color: colors.ring,
-                                      width: 2,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
                   ],
                 ),
               ),
@@ -704,6 +788,74 @@ class _TimelineCardState extends State<_TimelineCard> {
       ),
     );
   }
+
+  Widget _content(BeuiTimelineEvent event, BeuiColors colors) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.dateLabel,
+              style: TextStyle(
+                color: colors.mutedForeground,
+                fontSize: 12,
+                height: 16 / 12,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            Text(
+              event.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.foreground,
+                fontSize: 16,
+                height: 24 / 16,
+                fontWeight: FontWeight.w500,
+                // tracking-tight: -0.025em of 16px.
+                letterSpacing: -0.4,
+              ),
+            ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: AspectRatio(
+          aspectRatio: 16 / 10,
+          child: Container(
+            decoration: BoxDecoration(
+              color: colors.background,
+              border: Border.all(color: colors.border),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: event.media,
+          ),
+        ),
+      ),
+      if (event.meta case final meta?)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          // Merged, so the meta keeps the app's font.
+          child: DefaultTextStyle.merge(
+            style: TextStyle(
+              color: colors.mutedForeground,
+              fontSize: 14,
+              height: 20 / 14,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+            child: meta,
+          ),
+        )
+      else
+        const SizedBox(height: 8),
+    ],
+  );
 }
 
 class _TimelineCablesPainter extends CustomPainter {
@@ -711,6 +863,7 @@ class _TimelineCablesPainter extends CustomPainter {
     required this.position,
     required this.count,
     required this.step,
+    required this.near,
     required this.cardWidth,
     required this.height,
     required this.color,
@@ -719,6 +872,7 @@ class _TimelineCablesPainter extends CustomPainter {
   final double position;
   final int count;
   final double step;
+  final double near;
   final double cardWidth;
   final double height;
   final Color color;
@@ -735,8 +889,9 @@ class _TimelineCablesPainter extends CustomPainter {
       final opacity = ((1.6 - distance) / 0.6).clamp(0.0, 1.0);
       if (opacity == 0) continue;
       paint.color = color.withValues(alpha: color.a * opacity);
-      final scale = 1 - 0.28 * math.min(distance, 1);
-      final x = center + offset * step;
+      final scale = _cardScale(offset);
+      final x = center + _cardX(offset, step, near);
+      // Each cable meets the card's near corners, 80% of the way to its edge.
       final reach = cardWidth * scale * 0.4;
       for (final y in [0.0, height]) {
         canvas.drawLine(
@@ -758,6 +913,7 @@ class _TimelineCablesPainter extends CustomPainter {
       oldDelegate.position != position ||
       oldDelegate.count != count ||
       oldDelegate.step != step ||
+      oldDelegate.near != near ||
       oldDelegate.cardWidth != cardWidth ||
       oldDelegate.height != height ||
       oldDelegate.color != color;

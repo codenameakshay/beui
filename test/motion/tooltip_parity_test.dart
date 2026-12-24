@@ -228,9 +228,10 @@ void main() {
     final body = find.byWidgetPredicate((widget) {
       if (widget is! DecoratedBox) return false;
       final decoration = widget.decoration;
+      // Upstream tooltip-surface.tsx: `rounded-[13px]` and one panel shadow.
       return decoration is BoxDecoration &&
-          decoration.borderRadius == BorderRadius.circular(8) &&
-          decoration.boxShadow?.length == 2;
+          decoration.borderRadius == BorderRadius.circular(13) &&
+          decoration.boxShadow?.length == 1;
     });
     expect(tester.getSize(body).height, 26);
     expect(

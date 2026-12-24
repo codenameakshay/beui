@@ -24,15 +24,15 @@ void _expectNoMovement(WidgetTester tester, Finder target) {
 }
 
 double _bubbleSurfaceScale(WidgetTester tester) {
-  final transform = tester.widget<Transform>(
-    find
-        .descendant(
-          of: find.byType(BeuiMessageBubble),
-          matching: find.byType(Transform),
-        )
-        .first,
+  final transforms = tester.widgetList<Transform>(
+    find.descendant(
+      of: find.byType(BeuiMessageBubble),
+      matching: find.byType(Transform),
+    ),
   );
-  return transform.transform.entry(0, 0);
+  // A settled surface holds no transform at all: that is a scale of 1.
+  if (transforms.isEmpty) return 1;
+  return transforms.first.transform.entry(0, 0);
 }
 
 BeuiToolApproval _approval({bool? open, ValueChanged<bool>? onOpenChange}) =>

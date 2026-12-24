@@ -7,6 +7,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show CurvedMotion, Motion, SingleMotionBuilder;
+import '_focusable_detector.dart';
 
 int _nextCollapsibleId = 0;
 
@@ -160,9 +161,14 @@ class _BeuiCollapsibleTriggerState extends State<BeuiCollapsibleTrigger> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: _hovered ? colors.muted.withValues(alpha: 0.6) : null,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: _focusVisible
-              ? [BoxShadow(color: colors.ring, spreadRadius: 2)]
+          borderRadius: BorderRadius.circular(16), // rounded-2xl
+          // An outline, not a shadow: a shadow fills a box that has no colour.
+          border: _focusVisible
+              ? Border.all(
+                  color: colors.focusRing,
+                  width: 2,
+                  strokeAlign: BorderSide.strokeAlignOutside,
+                )
               : null,
         ),
         child: Shortcuts(
@@ -181,7 +187,7 @@ class _BeuiCollapsibleTriggerState extends State<BeuiCollapsibleTrigger> {
                 enabled: enabled,
                 expanded: state.isOpen,
                 onTap: enabled ? state.toggle : null,
-                child: FocusableActionDetector(
+                child: BeuiFocusableDetector(
                   enabled: enabled,
                   focusNode: state._triggerFocusNode,
                   mouseCursor: enabled

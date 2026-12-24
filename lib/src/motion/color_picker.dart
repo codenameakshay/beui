@@ -1,13 +1,160 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
-import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_dashed_border.dart';
+import '_focus_ring.dart';
+import '_input_modality.dart';
+import '_press_target.dart';
+import '_shake.dart';
 import '_engine.dart';
+
+/// The text fields' look: `rounded-full border-border`, and on focus a 40%
+/// foreground border inside a soft 2px ring.
+InputDecoration _pillField(
+  BuildContext context, {
+  required double horizontal,
+  String? prefix,
+}) {
+  final colors = BeuiColors.resolve(context);
+  InputBorder border(Color color) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(999),
+    borderSide: BorderSide(color: color),
+  );
+  final rest = border(colors.border);
+  return InputDecoration(
+    prefixText: prefix,
+    prefixStyle: TextStyle(color: colors.mutedForeground),
+    counterText: '',
+    isDense: true,
+    filled: true,
+    fillColor: colors.background,
+    hoverColor: const Color(0x00000000),
+    contentPadding: EdgeInsets.symmetric(horizontal: horizontal, vertical: 8),
+    border: rest,
+    enabledBorder: rest,
+    disabledBorder: rest,
+    focusedBorder: border(colors.foreground.withValues(alpha: 0.4)),
+  );
+}
+
+/// The soft ring around a focused field (source `ring-2 ring-ring/30`).
+class _FieldRing extends StatelessWidget {
+  const _FieldRing({required this.focus, required this.child});
+  final FocusNode focus;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final ring = BeuiColors.resolve(context).ring;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        Positioned(
+          left: -2,
+          top: -2,
+          right: -2,
+          bottom: -2,
+          child: IgnorePointer(
+            child: ListenableBuilder(
+              listenable: focus,
+              builder: (context, _) => AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    width: 2,
+                    color: ring.withValues(
+                      alpha: focus.hasFocus ? ring.a * 0.3 : 0,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The checkerboard that shows through a translucent color.
+class _Checker extends CustomPainter {
+  const _Checker();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0xfffafafa),
+    );
+    final gray = Paint()..color = const Color(0xffd4d4d8);
+    const cell = 4.0;
+    for (var y = 0; y * cell < size.height; y++) {
+      for (var x = y.isEven ? 0 : 1; x * cell < size.width; x += 2) {
+        canvas.drawRect(Rect.fromLTWH(x * cell, y * cell, cell, cell), gray);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Checker oldDelegate) => false;
+}
+
+/// A round sample of [color]: checkerboard, color, and a 1px inner edge.
+class _Dot extends StatelessWidget {
+  const _Dot({required this.color, required this.size});
+  final Color color;
+  final double size;
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: ClipOval(
+      child: CustomPaint(
+        painter: color.a < 1 ? const _Checker() : null,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: color,
+            border: Border.all(color: const Color(0x1A000000)),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// English strings for [BeuiColorPicker]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `colorPicker`, the same keys as the source's `colorPickerMessages`.
+/// `{saturation}` and `{brightness}` fill the area's value, `{value}` the hue
+/// in degrees and the opacity percentage.
+const Map<String, String> beuiColorPickerMessages = {
+  'dialog': 'Color picker',
+  'area': 'Saturation and brightness',
+  'areaRole': '2D slider',
+  'areaValue': 'Saturation {saturation}%, brightness {brightness}%',
+  'hue': 'Hue',
+  'hueValue': '{value} degrees',
+  'opacity': 'Opacity',
+  'opacityValue': '{value}%',
+  'hex': 'Hex color',
+  'saturation': 'Saturation',
+  'lightness': 'Lightness',
+  'red': 'Red',
+  'green': 'Green',
+  'blue': 'Blue',
+  'opacityPercent': 'Opacity percent',
+  'eyeDropper': 'Pick a color from the screen',
+};
 
 /// HSVA color value: hue in 0–360, saturation/value in 0–100, alpha in 0–1.
 @immutable
@@ -73,7 +220,8 @@ class BeuiColorPicker extends StatefulWidget {
     this.defaultOpen = false,
     this.onOpenChanged,
     this.enabled = true,
-    this.label = 'Color picker',
+    this.label,
+    this.labels,
     super.key,
   });
 
@@ -110,8 +258,11 @@ class BeuiColorPicker extends StatefulWidget {
   /// Disables all picker controls.
   final bool enabled;
 
-  /// Accessible dialog name.
-  final String label;
+  /// Accessible dialog name. Null uses the translated default.
+  final String? label;
+
+  /// Overrides any built-in English string, by key of [beuiColorPickerMessages].
+  final BeuiMessages? labels;
 
   @override
   State<BeuiColorPicker> createState() => _BeuiColorPickerState();
@@ -122,24 +273,51 @@ class _BeuiColorPickerState extends State<BeuiColorPicker> {
   final _triggerKey = GlobalKey();
   final _triggerFocus = FocusNode(debugLabel: 'Color picker trigger');
   final _panelFocus = FocusScopeNode(debugLabel: 'Color picker panel');
-  double _panelShift = 0;
-  late Color _internalColor =
-      beuiColorFromHex(widget.defaultValue) ?? const Color(0xff3478f6);
+  final _panelKey = GlobalKey();
+
+  /// Where the panel sits, from the trigger's bottom left corner.
+  Offset _panelOffset = const Offset(0, 8);
   late bool _internalOpen = widget.defaultOpen;
 
-  Color get _color => widget.value == null
-      ? _internalColor
-      : (beuiColorFromHex(widget.value!) ?? _internalColor);
+  /// The color as the thumbs hold it. A hex cannot carry the hue of a gray or
+  /// the saturation of black, and rounds a small step on a dark color away, so
+  /// it is not read back from one while the picker itself is the source.
+  late HSVColor _hsv;
+
+  /// The hex [_hsv] stands for: the last value read, or the last one emitted.
+  String? _source;
+
   bool get _open => widget.open ?? _internalOpen;
 
-  void _setColor(Color value, {bool commit = false}) {
+  Color get _color => _hsv.toColor();
+
+  /// Takes a controlled value the picker did not emit itself. Runs in build, so
+  /// a value the parent refused snaps back in the same frame.
+  void _readValue() {
+    final value = widget.value;
+    if (value != null && value != _source) {
+      _source = value;
+      final color = beuiColorFromHex(value);
+      if (color != null) _hsv = _hsvOf(color, _hsv);
+    }
+    if (!widget.alpha && _hsv.alpha != 1) _hsv = _hsv.withAlpha(1);
+  }
+
+  void _setHsv(HSVColor value, {bool commit = false}) {
     if (!widget.enabled || (widget.trigger != null && !_open)) return;
-    final next = widget.alpha ? value : value.withAlpha(255);
-    if (widget.value == null) setState(() => _internalColor = next);
-    final hex = beuiColorToHex(next);
+    final hex = beuiColorToHex(
+      (widget.alpha ? value : value.withAlpha(1)).toColor(),
+    );
+    setState(() {
+      _hsv = widget.alpha ? value : value.withAlpha(1);
+      _source = hex;
+    });
     widget.onChanged?.call(hex);
     if (commit) widget.onCommit?.call(hex);
   }
+
+  void _setColor(Color value, {bool commit = false}) =>
+      _setHsv(_hsvOf(value, _hsv), commit: commit);
 
   void _setOpen(bool value) {
     if (value == _open) return;
@@ -182,18 +360,47 @@ class _BeuiColorPickerState extends State<BeuiColorPicker> {
       final viewport =
           Overlay.of(context, rootOverlay: true).context.findRenderObject()
               as RenderBox;
-      final left = viewport
-          .globalToLocal(trigger.localToGlobal(Offset.zero))
-          .dx;
-      final width = viewport.size.width;
-      final shift =
-          left.clamp(8.0, (width - 288 - 8).clamp(8.0, double.infinity)) - left;
-      if (shift != _panelShift) setState(() => _panelShift = shift);
+      final panel = _panelKey.currentContext?.findRenderObject() as RenderBox?;
+      final origin = viewport.globalToLocal(trigger.localToGlobal(Offset.zero));
+      final screen = viewport.size;
+      final left = origin.dx.clamp(
+        8.0,
+        (screen.width - 288 - 8).clamp(8.0, double.infinity),
+      );
+      // Below the trigger, or above it where only that fits. With no room on
+      // either side it lies over the trigger, whole.
+      final below = origin.dy + trigger.size.height + 8;
+      final height = panel != null && panel.hasSize ? panel.size.height : 0.0;
+      final lowest = screen.height - 8 - height;
+      final above = origin.dy - 8 - height;
+      final top = below <= lowest
+          ? below
+          : above >= 8
+          ? above
+          : lowest.clamp(8.0, double.infinity);
+      final offset = Offset(
+        left - origin.dx,
+        top - origin.dy - trigger.size.height,
+      );
+      if (offset != _panelOffset) setState(() => _panelOffset = offset);
     });
   }
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    _hsv = HSVColor.fromColor(
+      beuiColorFromHex(widget.value ?? widget.defaultValue) ??
+          beuiColorFromHex(widget.defaultValue) ??
+          const Color(0xff3478f6),
+    );
+    _source = widget.value;
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.detach();
     _triggerFocus.dispose();
     _panelFocus.dispose();
     super.dispose();
@@ -202,13 +409,23 @@ class _BeuiColorPickerState extends State<BeuiColorPicker> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    _readValue();
     _measurePanel();
     final scope = _ColorPickerScope(
+      t: BeuiTranslator.of(
+        context,
+        'colorPicker',
+        beuiColorPickerMessages,
+        widget.labels,
+      ),
       color: _color,
+      hsv: _hsv,
       alpha: widget.alpha,
       enabled: widget.enabled && (widget.trigger == null || _open),
       reduce: MediaQuery.disableAnimationsOf(context),
       onColor: _setColor,
+      onHsv: _setHsv,
+      panelOffset: _panelOffset,
       chipKey: widget.trigger == null ? null : _chipKey,
       open: _open,
     );
@@ -216,6 +433,7 @@ class _BeuiColorPickerState extends State<BeuiColorPicker> {
       return _ColorPickerInherited(scope: scope, child: widget.child);
     }
     final panel = Stack(
+      key: _panelKey,
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
@@ -232,7 +450,7 @@ class _BeuiColorPickerState extends State<BeuiColorPicker> {
                 boxShadow: const [
                   BoxShadow(
                     color: Color(0x40000000),
-                    blurRadius: 32,
+                    blurRadius: 26.84,
                     spreadRadius: -8,
                     offset: Offset(0, 12),
                   ),
@@ -245,7 +463,7 @@ class _BeuiColorPickerState extends State<BeuiColorPicker> {
           scopesRoute: true,
           namesRoute: true,
           explicitChildNodes: true,
-          label: widget.label,
+          label: widget.label ?? scope.t('dialog'),
           child: Align(
             alignment: Alignment.topLeft,
             widthFactor: 1,
@@ -271,7 +489,7 @@ class _BeuiColorPickerState extends State<BeuiColorPicker> {
               link: link,
               targetAnchor: Alignment.bottomLeft,
               followerAnchor: Alignment.topLeft,
-              offset: Offset(_panelShift, 8),
+              offset: _panelOffset,
               child: IgnorePointer(
                 ignoring: !_open,
                 child: ExcludeFocus(
@@ -283,31 +501,103 @@ class _BeuiColorPickerState extends State<BeuiColorPicker> {
                 ),
               ),
             ),
-        child: InkWell(
-          key: _triggerKey,
-          focusNode: _triggerFocus,
-          onTap: widget.enabled ? () => _setOpen(!_open) : null,
-          child: widget.trigger!,
+        child: MergeSemantics(
+          child: Semantics(
+            button: true,
+            enabled: widget.enabled,
+            expanded: _open,
+            child: InkWell(
+              key: _triggerKey,
+              focusNode: _triggerFocus,
+              onTap: widget.enabled ? () => _setOpen(!_open) : null,
+              // The trigger draws its own states; ink would show as a square
+              // behind the pill.
+              splashFactory: NoSplash.splashFactory,
+              overlayColor: const WidgetStatePropertyAll(Color(0x00000000)),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([
+                  _triggerFocus,
+                  BeuiInputModality.keyboard,
+                ]),
+                child: widget.trigger,
+                builder: (context, child) => BeuiFocusRing(
+                  focused:
+                      _triggerFocus.hasFocus &&
+                      BeuiInputModality.keyboard.value,
+                  borderRadius: BorderRadius.circular(999),
+                  child: child!,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
+/// [color] in HSV. A gray keeps the hue of [previous] and black its saturation
+/// too, which RGB cannot carry (source `rgbaToHsva`).
+HSVColor _hsvOf(Color color, HSVColor previous) {
+  final hsv = HSVColor.fromColor(color);
+  if (previous.toColor().toARGB32() == color.toARGB32()) return previous;
+  return HSVColor.fromAHSV(
+    hsv.alpha,
+    hsv.saturation == 0 ? previous.hue : hsv.hue,
+    hsv.value == 0 ? previous.saturation : hsv.saturation,
+    hsv.value,
+  );
+}
+
+/// [hsv] in HSL, with its hue kept (source `hsvToHsl`).
+HSLColor _hslOf(HSVColor hsv) {
+  final l = hsv.value * (1 - hsv.saturation / 2);
+  final room = l < 0.5 ? l : 1 - l;
+  return HSLColor.fromAHSL(
+    hsv.alpha,
+    hsv.hue,
+    room <= 0 ? 0 : ((hsv.value - l) / room).clamp(0.0, 1.0),
+    l.clamp(0.0, 1.0),
+  );
+}
+
+/// HSL back to HSV. Black keeps the saturation of [previous] (source
+/// `hslToHsv`).
+HSVColor _hsvOfHsl(HSLColor hsl, HSVColor previous) {
+  final l = hsl.lightness;
+  final v = l + hsl.saturation * (l < 0.5 ? l : 1 - l);
+  return HSVColor.fromAHSV(
+    hsl.alpha,
+    hsl.hue,
+    v == 0 ? previous.saturation : (2 * (1 - l / v)).clamp(0.0, 1.0),
+    v.clamp(0.0, 1.0),
+  );
+}
+
 @immutable
 class _ColorPickerScope {
   const _ColorPickerScope({
+    required this.t,
     required this.color,
+    required this.hsv,
     required this.alpha,
     required this.enabled,
     required this.reduce,
     required this.onColor,
+    required this.onHsv,
+    required this.panelOffset,
     this.chipKey,
     this.open = false,
   });
+  final BeuiTranslator t;
   final Color color;
+  final HSVColor hsv;
   final bool alpha, enabled, reduce;
   final void Function(Color, {bool commit}) onColor;
+  final void Function(HSVColor, {bool commit}) onHsv;
+
+  /// Where the panel sits. The area morphs out of the chip from there.
+  final Offset panelOffset;
   final GlobalKey? chipKey;
   final bool open;
 }
@@ -327,7 +617,10 @@ class _ColorPickerInherited extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_ColorPickerInherited old) =>
-      scope.color != old.scope.color ||
+      scope.hsv != old.scope.hsv ||
+      scope.alpha != old.scope.alpha ||
+      scope.panelOffset != old.scope.panelOffset ||
+      !mapEquals(scope.t.labels, old.scope.t.labels) ||
       scope.enabled != old.scope.enabled ||
       scope.open != old.scope.open ||
       scope.reduce != old.scope.reduce;
@@ -336,13 +629,10 @@ class _ColorPickerInherited extends InheritedWidget {
 /// Saturation/value 2D control with arrow-key operation.
 class BeuiColorPickerArea extends StatefulWidget {
   /// Creates the picker area.
-  const BeuiColorPickerArea({
-    this.label = 'Saturation and brightness',
-    super.key,
-  });
+  const BeuiColorPickerArea({this.label, super.key});
 
-  /// Accessible name.
-  final String label;
+  /// Accessible name. Null uses the translated default.
+  final String? label;
 
   @override
   State<BeuiColorPickerArea> createState() => _BeuiColorPickerAreaState();
@@ -351,7 +641,11 @@ class BeuiColorPickerArea extends StatefulWidget {
 class _BeuiColorPickerAreaState extends State<BeuiColorPickerArea> {
   Offset? _loupePosition;
   Color? _loupeColor;
-  late Color _gestureColor;
+  bool _focused = false;
+
+  /// The color the running drag last asked for. It is what the drag commits,
+  /// whether or not the parent took it.
+  HSVColor? _gesture;
 
   void _showLoupe(Offset position, Size size, HSVColor hsv, double alpha) {
     final color = HSVColor.fromAHSV(
@@ -377,7 +671,7 @@ class _BeuiColorPickerAreaState extends State<BeuiColorPickerArea> {
   @override
   Widget build(BuildContext context) {
     final scope = _ColorPickerInherited.of(context);
-    final hsv = HSVColor.fromColor(scope.color);
+    final hsv = scope.hsv;
     final colors = BeuiColors.resolve(context);
     final thumbMotion = motionFor(context, beuiSpringLayout, isMovement: true);
     final thumbSurface = Container(
@@ -395,41 +689,51 @@ class _BeuiColorPickerAreaState extends State<BeuiColorPickerArea> {
         ],
       ),
     );
+    final ringed = _focused && BeuiInputModality.keyboard.value
+        ? BeuiFocusRing(
+            focused: true,
+            borderRadius: BorderRadius.circular(8),
+            offset: 2,
+            color: colors.foreground,
+            child: thumbSurface,
+          )
+        : thumbSurface;
     final thumb = scope.chipKey == null
-        ? thumbSurface
+        ? ringed
         : _PickerReveal(
             open: scope.open,
             delay: const Duration(milliseconds: 220),
             duration: const Duration(milliseconds: 200),
             movement: false,
-            child: thumbSurface,
+            child: ringed,
           );
     void update(Offset p, Size size) {
-      _gestureColor = HSVColor.fromAHSV(
-        scope.color.a,
-        hsv.hue,
-        (p.dx / size.width).clamp(0.0, 1.0),
-        (1 - p.dy / size.height).clamp(0.0, 1.0),
-      ).toColor();
-      scope.onColor(_gestureColor);
+      scope.onHsv(
+        _gesture = hsv
+            .withSaturation((p.dx / size.width).clamp(0.0, 1.0))
+            .withValue((1 - p.dy / size.height).clamp(0.0, 1.0)),
+      );
+    }
+
+    void settle() {
+      final color = _gesture;
+      _gesture = null;
+      if (color != null) scope.onHsv(color, commit: true);
     }
 
     return LayoutBuilder(
       builder: (context, box) {
         final size = Size(box.maxWidth, 160);
-        String describe(double saturation) =>
-            'Saturation ${(saturation * 100).round()}%, brightness ${(hsv.value * 100).round()}%';
-        void adjust(double delta) => scope.onColor(
-          HSVColor.fromAHSV(
-            scope.color.a,
-            hsv.hue,
-            (hsv.saturation + delta).clamp(0.0, 1.0),
-            hsv.value,
-          ).toColor(),
+        String describe(double saturation) => scope.t('areaValue', {
+          'saturation': (saturation * 100).round(),
+          'brightness': (hsv.value * 100).round(),
+        });
+        void adjust(double delta) => scope.onHsv(
+          hsv.withSaturation((hsv.saturation + delta).clamp(0.0, 1.0)),
           commit: true,
         );
         return Semantics(
-          label: widget.label,
+          label: widget.label ?? scope.t('area'),
           value: describe(hsv.saturation),
           slider: true,
           enabled: scope.enabled,
@@ -438,8 +742,10 @@ class _BeuiColorPickerAreaState extends State<BeuiColorPickerArea> {
           onIncrease: scope.enabled ? () => adjust(.01) : null,
           onDecrease: scope.enabled ? () => adjust(-.01) : null,
           child: Focus(
+            canRequestFocus: scope.enabled,
+            onFocusChange: (focused) => setState(() => _focused = focused),
             onKeyEvent: (node, event) {
-              if (!scope.enabled || event is! KeyDownEvent) {
+              if (!scope.enabled || event is KeyUpEvent) {
                 return KeyEventResult.ignored;
               }
               final step = HardwareKeyboard.instance.isShiftPressed ? .1 : .01;
@@ -459,19 +765,16 @@ class _BeuiColorPickerAreaState extends State<BeuiColorPickerArea> {
                 case LogicalKeyboardKey.end:
                   saturation = 1;
                 case LogicalKeyboardKey.pageDown:
-                  brightness = 0;
+                  brightness -= .1;
                 case LogicalKeyboardKey.pageUp:
-                  brightness = 1;
+                  brightness += .1;
                 default:
                   return KeyEventResult.ignored;
               }
-              scope.onColor(
-                HSVColor.fromAHSV(
-                  scope.color.a,
-                  hsv.hue,
-                  saturation.clamp(0.0, 1.0),
-                  brightness.clamp(0.0, 1.0),
-                ).toColor(),
+              scope.onHsv(
+                hsv
+                    .withSaturation(saturation.clamp(0.0, 1.0))
+                    .withValue(brightness.clamp(0.0, 1.0)),
                 commit: true,
               );
               return KeyEventResult.handled;
@@ -492,9 +795,11 @@ class _BeuiColorPickerAreaState extends State<BeuiColorPickerArea> {
                   onPanUpdate: scope.enabled
                       ? (e) => update(e.localPosition, size)
                       : null,
-                  onPanEnd: scope.enabled
-                      ? (_) => scope.onColor(_gestureColor, commit: true)
-                      : null,
+                  onPanEnd: scope.enabled ? (_) => settle() : null,
+                  // A tap, or a drag that a scroll view took over: the color
+                  // has already moved.
+                  onPanCancel: scope.enabled ? settle : null,
+                  excludeFromSemantics: true,
                   child: _PickerAreaMorph(
                     builder: (radius) => Stack(
                       clipBehavior: Clip.none,
@@ -637,10 +942,10 @@ class _BeuiColorPickerAreaState extends State<BeuiColorPickerArea> {
 /// Hue slider.
 class BeuiColorPickerHue extends StatelessWidget {
   /// Creates a hue slider.
-  const BeuiColorPickerHue({this.label = 'Hue', super.key});
+  const BeuiColorPickerHue({this.label, super.key});
 
-  /// Accessible name.
-  final String label;
+  /// Accessible name. Null uses the translated default.
+  final String? label;
   @override
   Widget build(BuildContext context) =>
       _ColorSlider(label: label, alpha: false);
@@ -649,17 +954,17 @@ class BeuiColorPickerHue extends StatelessWidget {
 /// Alpha slider, hidden when alpha is disabled on the root.
 class BeuiColorPickerAlpha extends StatelessWidget {
   /// Creates an alpha slider.
-  const BeuiColorPickerAlpha({this.label = 'Opacity', super.key});
+  const BeuiColorPickerAlpha({this.label, super.key});
 
-  /// Accessible name.
-  final String label;
+  /// Accessible name. Null uses the translated default.
+  final String? label;
   @override
   Widget build(BuildContext context) => _ColorSlider(label: label, alpha: true);
 }
 
 class _ColorSlider extends StatefulWidget {
   const _ColorSlider({required this.label, required this.alpha});
-  final String label;
+  final String? label;
   final bool alpha;
 
   @override
@@ -667,52 +972,49 @@ class _ColorSlider extends StatefulWidget {
 }
 
 class _ColorSliderState extends State<_ColorSlider> {
-  late Color _gestureColor;
+  bool _focused = false;
+
+  /// The color the running drag last asked for, which it commits.
+  HSVColor? _gesture;
 
   @override
   Widget build(BuildContext context) {
     final alpha = widget.alpha;
     final scope = _ColorPickerInherited.of(context);
     if (alpha && !scope.alpha) return const SizedBox.shrink();
-    final hsv = HSVColor.fromColor(scope.color);
-    final value = alpha ? scope.color.a : hsv.hue / 360;
+    final hsv = scope.hsv;
+    final value = alpha ? hsv.alpha : hsv.hue / 360;
     final colors = BeuiColors.resolve(context);
-    void set(double dx, double width, {bool commit = false}) {
-      final t = (dx / width).clamp(0.0, 1.0);
-      _gestureColor = alpha
-          ? scope.color.withValues(alpha: t)
-          : HSVColor.fromAHSV(
-              scope.color.a,
-              t * 360,
-              hsv.saturation,
-              hsv.value,
-            ).toColor();
-      scope.onColor(_gestureColor, commit: commit);
+    HSVColor at(double t) => alpha ? hsv.withAlpha(t) : hsv.withHue(t * 360);
+    void set(double dx, double width) =>
+        scope.onHsv(_gesture = at((dx / width).clamp(0.0, 1.0)));
+    void settle() {
+      final color = _gesture;
+      _gesture = null;
+      if (color != null) scope.onHsv(color, commit: true);
     }
 
     final maximum = alpha ? 100.0 : 360.0;
     final step = 1 / maximum;
+    final t = scope.t;
     String describe(double value) => alpha
-        ? '${(value * 100).round()}%'
-        : '${(value * 360).round()} degrees';
+        ? t('opacityValue', {'value': (value * 100).round()})
+        : t('hueValue', {'value': (value * 360).round()});
     void adjust(double delta) {
       final t = ((value * maximum).round() / maximum + delta).clamp(0.0, 1.0);
-      scope.onColor(
-        alpha
-            ? scope.color.withValues(alpha: t)
-            : HSVColor.fromAHSV(
-                scope.color.a,
-                t * 360,
-                hsv.saturation,
-                hsv.value,
-              ).toColor(),
-        commit: true,
-      );
+      scope.onHsv(at(t), commit: true);
     }
 
+    final thumb = BeuiFocusRing(
+      focused: _focused && BeuiInputModality.keyboard.value,
+      borderRadius: BorderRadius.circular(9),
+      offset: 2,
+      color: colors.foreground,
+      child: _ColorSliderThumb(colors: colors),
+    );
     return LayoutBuilder(
       builder: (context, box) => Semantics(
-        label: widget.label,
+        label: widget.label ?? t(alpha ? 'opacity' : 'hue'),
         slider: true,
         enabled: scope.enabled,
         value: describe(value),
@@ -721,8 +1023,10 @@ class _ColorSliderState extends State<_ColorSlider> {
         onIncrease: scope.enabled ? () => adjust(step) : null,
         onDecrease: scope.enabled ? () => adjust(-step) : null,
         child: Focus(
+          canRequestFocus: scope.enabled,
+          onFocusChange: (focused) => setState(() => _focused = focused),
           onKeyEvent: (node, event) {
-            if (!scope.enabled || event is! KeyDownEvent) {
+            if (!scope.enabled || event is KeyUpEvent) {
               return KeyEventResult.ignored;
             }
             final step =
@@ -747,17 +1051,7 @@ class _ColorSliderState extends State<_ColorSlider> {
                 return KeyEventResult.ignored;
             }
             final t = next.clamp(0.0, 1.0);
-            scope.onColor(
-              alpha
-                  ? scope.color.withValues(alpha: t)
-                  : HSVColor.fromAHSV(
-                      scope.color.a,
-                      t * 360,
-                      hsv.saturation,
-                      hsv.value,
-                    ).toColor(),
-              commit: true,
-            );
+            scope.onHsv(at(t), commit: true);
             return KeyEventResult.handled;
           },
           child: GestureDetector(
@@ -767,9 +1061,9 @@ class _ColorSliderState extends State<_ColorSlider> {
             onPanUpdate: scope.enabled
                 ? (e) => set(e.localPosition.dx, box.maxWidth)
                 : null,
-            onPanEnd: scope.enabled
-                ? (_) => scope.onColor(_gestureColor, commit: true)
-                : null,
+            onPanEnd: scope.enabled ? (_) => settle() : null,
+            onPanCancel: scope.enabled ? settle : null,
+            excludeFromSemantics: true,
             child: SizedBox(
               height: 14,
               child: Stack(
@@ -803,7 +1097,7 @@ class _ColorSliderState extends State<_ColorSlider> {
                   if (scope.reduce)
                     Align(
                       alignment: Alignment((value * 2 - 1).clamp(-1.0, 1.0), 0),
-                      child: _ColorSliderThumb(colors: colors),
+                      child: thumb,
                     )
                   else
                     SingleMotionBuilder(
@@ -820,7 +1114,7 @@ class _ColorSliderState extends State<_ColorSlider> {
                         ),
                         child: child,
                       ),
-                      child: _ColorSliderThumb(colors: colors),
+                      child: thumb,
                     ),
                 ],
               ),
@@ -863,6 +1157,10 @@ class _ColorSliderThumb extends StatelessWidget {
   );
 }
 
+/// `h-9`, and taller when large text needs it.
+double _fieldHeight(BuildContext context) =>
+    math.max(36, MediaQuery.textScalerOf(context).scale(20) + 16);
+
 /// Editable CSS hex text field; commits valid colors on Enter or focus loss.
 class BeuiColorPickerHex extends StatefulWidget {
   /// Creates the hex input.
@@ -875,6 +1173,7 @@ class _BeuiColorPickerHexState extends State<BeuiColorPickerHex> {
   late final TextEditingController _controller;
   final _focus = FocusNode();
   bool _draft = false;
+  int _rejects = 0;
   @override
   void initState() {
     super.initState();
@@ -897,53 +1196,139 @@ class _BeuiColorPickerHexState extends State<BeuiColorPickerHex> {
     final hex = beuiColorToHex(scope.color).substring(1).toUpperCase();
     if (!_draft && _controller.text != hex) _controller.text = hex;
 
-    return SizedBox(
-      height: 36,
-      child: TextField(
-        controller: _controller,
-        focusNode: _focus,
-        enabled: scope.enabled,
-        maxLength: 9,
-        onChanged: (text) {
-          _draft = true;
-          final raw = text.replaceFirst('#', '');
-          final color = beuiColorFromHex(raw);
-          if ((raw.length == 6 || raw.length == 8) && color != null) {
-            scope.onColor(color);
-          }
-        },
-        onSubmitted: (_) => _settle(),
-        decoration: InputDecoration(
-          hintText: 'Hex color',
-          prefixText: '#',
-          counterText: '',
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
+    final field = SizedBox(
+      height: _fieldHeight(context),
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _revert},
+        child: Semantics(
+          label: scope.t('hex'),
+          child: _FieldRing(
+            focus: _focus,
+            child: TextField(
+              controller: _controller,
+              focusNode: _focus,
+              enabled: scope.enabled,
+              maxLength: 9,
+              onChanged: (text) {
+                _draft = true;
+                final raw = text.replaceFirst('#', '');
+                final color = beuiColorFromHex(raw);
+                // Live once six or eight digits are typed, as the source does.
+                if ((raw.length == 6 || raw.length == 8) && color != null) {
+                  scope.onColor(color);
+                }
+              },
+              onSubmitted: (_) => _settle(),
+              autocorrect: false,
+              enableSuggestions: false,
+              inputFormatters: const [_UpperCase()],
+              decoration: _pillField(context, horizontal: 12, prefix: '#'),
+              style: const TextStyle(
+                fontFamily: 'Geist Mono',
+                fontSize: 14,
+                height: 20 / 14,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-        style: const TextStyle(
-          fontFamily: 'Geist Mono',
-          fontSize: 14,
-          height: 20 / 14,
-          fontFeatures: [FontFeature.tabularFigures()],
         ),
       ),
     );
+    return _RejectShake(serial: _rejects, child: field);
+  }
+
+  /// Escape drops a half-typed value and shows the color that is set.
+  void _revert() {
+    _draft = false;
+    _controller.text = beuiColorToHex(
+      _ColorPickerInherited.of(context).color,
+    ).substring(1).toUpperCase();
+    setState(() {});
   }
 
   void _settle() {
     if (!_draft) return;
     final scope = _ColorPickerInherited.of(context);
     final color = beuiColorFromHex(_controller.text);
-    if (color != null) scope.onColor(color, commit: true);
+    if (color != null) {
+      scope.onColor(color, commit: true);
+    } else {
+      setState(() => _rejects++);
+    }
     _draft = false;
     _controller.text = beuiColorToHex(
       color ?? scope.color,
     ).substring(1).toUpperCase();
   }
+}
+
+/// Shakes [child] sideways each time [serial] changes. Reduced motion holds it.
+class _RejectShake extends StatefulWidget {
+  const _RejectShake({required this.serial, required this.child});
+  final int serial;
+  final Widget child;
+  @override
+  State<_RejectShake> createState() => _RejectShakeState();
+}
+
+class _RejectShakeState extends State<_RejectShake>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shake;
+
+  @override
+  void initState() {
+    super.initState();
+    _shake = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      value: 1,
+    );
+  }
+
+  @override
+  void didUpdateWidget(_RejectShake old) {
+    super.didUpdateWidget(old);
+    if (old.serial != widget.serial &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _shake.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _shake.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _shake,
+    child: widget.child,
+    builder: (context, child) => Transform.translate(
+      offset: Offset(
+        beuiShakeOffset(_shake.value, const [
+          0,
+          -5,
+          5,
+          -3,
+          3,
+          0,
+        ], Curves.easeInOut),
+        0,
+      ),
+      child: child,
+    ),
+  );
+}
+
+/// Shows typed hex digits in capitals (source `uppercase`).
+class _UpperCase extends TextInputFormatter {
+  const _UpperCase();
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) => newValue.copyWith(text: newValue.text.toUpperCase());
 }
 
 /// RGB or HSL channel editors.
@@ -957,7 +1342,7 @@ class BeuiColorPickerChannels extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = _ColorPickerInherited.of(context);
     final color = scope.color;
-    final hsl = HSLColor.fromColor(color);
+    final hsl = _hslOf(scope.hsv);
     final values = format == BeuiColorFormat.rgb
         ? [
             (color.r * 255.0).round().clamp(0, 255),
@@ -969,12 +1354,13 @@ class BeuiColorPickerChannels extends StatelessWidget {
             (hsl.saturation * 100).round(),
             (hsl.lightness * 100).round(),
           ];
+    final t = scope.t;
     final labels = format == BeuiColorFormat.rgb
-        ? ['Red', 'Green', 'Blue']
-        : ['Hue', 'Saturation', 'Lightness'];
+        ? [t('red'), t('green'), t('blue')]
+        : [t('hue'), t('saturation'), t('lightness')];
     if (scope.alpha) {
       values.add((color.a * 100).round());
-      labels.add('Opacity');
+      labels.add(t('opacityPercent'));
     }
     return Row(
       children: [
@@ -986,7 +1372,10 @@ class BeuiColorPickerChannels extends StatelessWidget {
                 key: ValueKey('$format-$i'),
                 enabled: scope.enabled,
                 label: labels[i],
-                short: (i == 3 ? 'A' : labels[i].substring(0, 1)),
+                // The letters are the same in every language.
+                short: i == 3
+                    ? 'A'
+                    : (format == BeuiColorFormat.rgb ? 'RGB' : 'HSL')[i],
                 value: values[i],
                 max: i == 3
                     ? 100
@@ -994,22 +1383,26 @@ class BeuiColorPickerChannels extends StatelessWidget {
                     ? 255
                     : (i == 0 ? 360 : 100),
                 onChanged: (n, commit) {
-                  final next = i == 3
-                      ? color.withValues(alpha: n / 100)
-                      : format == BeuiColorFormat.rgb
-                      ? Color.fromARGB(
-                          (color.a * 255.0).round().clamp(0, 255),
-                          i == 0 ? n : (color.r * 255.0).round().clamp(0, 255),
-                          i == 1 ? n : (color.g * 255.0).round().clamp(0, 255),
-                          i == 2 ? n : (color.b * 255.0).round().clamp(0, 255),
-                        )
-                      : HSLColor.fromAHSL(
-                          color.a,
-                          i == 0 ? n.toDouble() : hsl.hue,
-                          i == 1 ? n / 100 : hsl.saturation,
-                          i == 2 ? n / 100 : hsl.lightness,
-                        ).toColor();
-                  scope.onColor(next, commit: commit);
+                  if (i == 3) {
+                    scope.onHsv(scope.hsv.withAlpha(n / 100), commit: commit);
+                  } else if (format == BeuiColorFormat.hsl) {
+                    final next = switch (i) {
+                      0 => hsl.withHue(n.toDouble()),
+                      1 => hsl.withSaturation(n / 100),
+                      _ => hsl.withLightness(n / 100),
+                    };
+                    scope.onHsv(_hsvOfHsl(next, scope.hsv), commit: commit);
+                  } else {
+                    scope.onColor(
+                      Color.fromARGB(
+                        (color.a * 255.0).round().clamp(0, 255),
+                        i == 0 ? n : values[0],
+                        i == 1 ? n : values[1],
+                        i == 2 ? n : values[2],
+                      ),
+                      commit: commit,
+                    );
+                  }
                 },
               ),
             ),
@@ -1098,44 +1491,38 @@ class _ColorChannelInputState extends State<_ColorChannelInput> {
                 _nudge(-10),
           },
           child: SizedBox(
-            height: 36,
+            height: _fieldHeight(context),
             child: Semantics(
               label: widget.label,
-              child: TextField(
-                enabled: widget.enabled,
-                focusNode: _focus,
-                controller: _controller,
-                keyboardType: TextInputType.number,
-                textAlign: TextAlign.center,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(3),
-                ],
-                style: const TextStyle(
-                  fontSize: 14,
-                  height: 20 / 14,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 8,
+              child: _FieldRing(
+                focus: _focus,
+                child: TextField(
+                  enabled: widget.enabled,
+                  focusNode: _focus,
+                  controller: _controller,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ],
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 20 / 14,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                  decoration: _pillField(context, horizontal: 4),
+                  onChanged: (text) {
+                    _draft = true;
+                    if (text.isNotEmpty) {
+                      widget.onChanged(
+                        int.parse(text).clamp(0, widget.max),
+                        false,
+                      );
+                    }
+                  },
+                  onSubmitted: (_) => _settle(),
                 ),
-                onChanged: (text) {
-                  _draft = true;
-                  if (text.isNotEmpty) {
-                    widget.onChanged(
-                      int.parse(text).clamp(0, widget.max),
-                      false,
-                    );
-                  }
-                },
-                onSubmitted: (_) => _settle(),
               ),
             ),
           ),
@@ -1159,35 +1546,16 @@ class _ColorChannelInputState extends State<_ColorChannelInput> {
 /// Selects between RGB and HSL channel display.
 enum BeuiColorFormat { rgb, hsl }
 
-/// Eye-dropper action. Flutter platforms do not expose a screen sampling API;
-/// this control intentionally does nothing and remains available to compose.
+/// Eye-dropper action. Draws nothing, as the source does where there is no
+/// screen sampling: Flutter has no such API on any platform.
 class BeuiColorPickerEyeDropper extends StatelessWidget {
-  /// Creates the no-op eye-dropper action.
-  const BeuiColorPickerEyeDropper({
-    this.label = 'Pick a color from the screen',
-    super.key,
-  });
+  /// Creates the eye-dropper action.
+  const BeuiColorPickerEyeDropper({this.label, super.key});
 
-  /// Accessible label.
-  final String label;
+  /// Accessible label. Unused while no platform can sample the screen.
+  final String? label;
   @override
-  Widget build(BuildContext context) {
-    final colors = BeuiColors.resolve(context);
-    return IconButton(
-      tooltip: '$label (unavailable on this platform)',
-      onPressed: null,
-      constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-      padding: EdgeInsets.zero,
-      style: IconButton.styleFrom(
-        minimumSize: const Size(36, 36),
-        maximumSize: const Size(36, 36),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        side: BorderSide(color: colors.border),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      icon: Icon(LucideIcons.pipette, size: 16, color: colors.mutedForeground),
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// Preset swatch row.
@@ -1218,40 +1586,38 @@ class BeuiColorPickerPreset extends StatelessWidget {
     final color = beuiColorFromHex(item.value);
     final selected =
         color != null && color.toARGB32() == scope.color.toARGB32();
-    return Semantics(
-      button: true,
-      label: item.label ?? item.value,
-      selected: selected,
-      child: GestureDetector(
-        onTap: scope.enabled && color != null
-            ? () => scope.onColor(color, commit: true)
-            : null,
+    final colors = BeuiColors.resolve(context);
+    // `-inset-[3px] border-2`: the ring sits outside the 24px dot.
+    Widget ring(Color color, double inset) => Positioned(
+      left: -inset,
+      top: -inset,
+      right: -inset,
+      bottom: -inset,
+      child: IgnorePointer(
         child: AnimatedContainer(
           duration: Duration(milliseconds: scope.reduce ? 0 : 180),
-          width: 24,
-          height: 24,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: color ?? BeuiColors.resolve(context).mutedForeground,
-            border: Border.all(
-              color: selected
-                  ? BeuiColors.resolve(context).foreground
-                  : BeuiColors.resolve(context).border,
-              width: selected ? 2 : 1,
-            ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: BeuiColors.resolve(
-                        context,
-                      ).ring.withValues(alpha: .25),
-                      blurRadius: 0,
-                      spreadRadius: 3,
-                    ),
-                  ]
-                : null,
+            border: Border.all(color: color, width: 2),
           ),
         ),
+      ),
+    );
+    return BeuiPressTarget(
+      label: item.label ?? item.value,
+      toggled: selected,
+      available: scope.enabled && color != null,
+      pressScale: 0.88,
+      onActivate: (_) {
+        if (color != null) scope.onColor(color, commit: true);
+      },
+      builder: (context, state) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          _Dot(color: color ?? colors.mutedForeground, size: 24),
+          ring(colors.foreground.withValues(alpha: selected ? 0.7 : 0), 3),
+          if (state.focusVisible) ring(colors.foreground, 5),
+        ],
       ),
     );
   }
@@ -1269,38 +1635,108 @@ class BeuiColorPickerTrigger extends StatelessWidget {
     final scope = _ColorPickerInherited.of(context);
     final colors = BeuiColors.resolve(context);
     return Container(
-      height: 40,
-      padding: const EdgeInsets.only(left: 10, right: 14),
+      constraints: const BoxConstraints(minHeight: 40),
+      padding: const EdgeInsets.only(left: 8, right: 16),
       decoration: BoxDecoration(
         color: colors.background,
         border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            key: scope.chipKey,
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-              color: scope.open && !scope.reduce
-                  ? Colors.transparent
-                  : scope.color,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: colors.border),
-            ),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              if (scope.open)
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CustomPaint(
+                    painter: BeuiDashedFramePainter(
+                      color: colors.foreground.withValues(alpha: 0.2),
+                      radius: 12,
+                    ),
+                  ),
+                ),
+              SizedBox.square(
+                key: scope.chipKey,
+                dimension: 24,
+                child: scope.open && !scope.reduce
+                    ? null
+                    : _Dot(color: scope.color, size: 24),
+              ),
+            ],
           ),
           const SizedBox(width: 10),
-          child ??
-              Text(
-                beuiColorToHex(scope.color),
-                style: TextStyle(
-                  fontFamily: 'Geist Mono',
-                  fontSize: 14,
-                  color: colors.foreground,
+          child ?? _TriggerHex(color: scope.color),
+        ],
+      ),
+    );
+  }
+}
+
+/// The hex beside the chip. The trigger glides wider when an opacity pair
+/// joins it, and back when it goes.
+class _TriggerHex extends StatefulWidget {
+  const _TriggerHex({required this.color});
+  final Color color;
+  @override
+  State<_TriggerHex> createState() => _TriggerHexState();
+}
+
+class _TriggerHexState extends State<_TriggerHex> {
+  // The pair stays readable while it leaves.
+  String _alpha = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BeuiColors.resolve(context);
+    final hex = beuiColorToHex(widget.color).toUpperCase();
+    final alpha = hex.substring(7);
+    if (alpha.isNotEmpty) _alpha = alpha;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final style = TextStyle(
+      fontFamily: 'Geist Mono',
+      fontSize: 14,
+      height: 20 / 14,
+      color: colors.foreground,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Semantics(
+      label: hex,
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(hex.substring(0, 7), style: style),
+          SingleMotionBuilder(
+            value: alpha.isEmpty ? 0.0 : 1.0,
+            motion: motionFor(context, beuiSpringLayout, isMovement: true),
+            child: Text(
+              _alpha,
+              style: style.copyWith(color: colors.mutedForeground),
+            ),
+            builder: (context, v, child) {
+              if (v <= 0.004) return const SizedBox.shrink();
+              final p = v.clamp(0.0, 1.0);
+              return ClipRect(
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: p,
+                  child: p >= 0.996
+                      ? child
+                      : Opacity(
+                          opacity: p,
+                          child: Transform.translate(
+                            offset: Offset(reduce ? 0 : -4 * (1 - p), 0),
+                            child: _blurred(reduce ? 0 : 3 * (1 - p), child!),
+                          ),
+                        ),
                 ),
-              ),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -1343,6 +1779,20 @@ class BeuiColorPickerContent extends StatelessWidget {
   }
 }
 
+/// [child] under a CSS `blur([px])`.
+Widget _blurred(double px, Widget child) {
+  final sigma = beuiBlurSigma(math.max(0, px));
+  return ImageFiltered(
+    enabled: sigma > 0.05,
+    imageFilter: ImageFilter.blur(
+      sigmaX: sigma,
+      sigmaY: sigma,
+      tileMode: TileMode.decal,
+    ),
+    child: child,
+  );
+}
+
 class _PickerReveal extends StatefulWidget {
   const _PickerReveal({
     required this.open,
@@ -1365,6 +1815,10 @@ class _PickerReveal extends StatefulWidget {
 class _PickerRevealState extends State<_PickerReveal> {
   Timer? _timer;
   bool _visible = false;
+
+  /// How far the child is from its place, 1 to 0. It holds still while the
+  /// child leaves: the source only fades it out.
+  double _away = 1;
   @override
   void initState() {
     super.initState();
@@ -1403,12 +1857,18 @@ class _PickerRevealState extends State<_PickerReveal> {
       beuiEaseOut,
     ),
     child: widget.child,
-    builder: (context, p, child) => Opacity(
-      opacity: (widget.invert ? 1 - p : p).clamp(0, 1),
-      child: widget.movement && !MediaQuery.disableAnimationsOf(context)
-          ? Transform.translate(offset: Offset(0, -6 * (1 - p)), child: child)
-          : child,
-    ),
+    builder: (context, p, child) {
+      if (_visible || p <= 0) _away = 1 - p;
+      return Opacity(
+        opacity: (widget.invert ? 1 - p : p).clamp(0, 1),
+        child: widget.movement && !MediaQuery.disableAnimationsOf(context)
+            ? Transform.translate(
+                offset: Offset(0, -6 * _away),
+                child: _blurred(4 * _away, child!),
+              )
+            : child,
+      );
+    },
   );
 }
 
@@ -1463,7 +1923,7 @@ class _PickerAreaMorphState extends State<_PickerAreaMorph> {
               final rect = Rect.lerp(_chip ?? target, target, p)!;
               final scaleX = rect.width / target.width;
               final scaleY = rect.height / target.height;
-              final corner = 6 + 6 * p.clamp(0.0, 1.0);
+              const corner = 12.0;
               final radius = BorderRadius.all(
                 Radius.elliptical(corner / scaleX, corner / scaleY),
               );
@@ -1506,21 +1966,15 @@ class _PickerAreaMorphState extends State<_PickerAreaMorph> {
 /// Live color swatch displaying the current selection.
 class BeuiColorPickerSwatch extends StatelessWidget {
   /// Creates a color swatch.
-  const BeuiColorPickerSwatch({this.size = 28, super.key});
+  const BeuiColorPickerSwatch({this.size = 36, super.key});
 
   /// Swatch edge length.
   final double size;
   @override
   Widget build(BuildContext context) {
     final scope = _ColorPickerInherited.of(context);
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: scope.color,
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: BeuiColors.resolve(context).border),
-      ),
+    return ExcludeSemantics(
+      child: _Dot(color: scope.color, size: size),
     );
   }
 }

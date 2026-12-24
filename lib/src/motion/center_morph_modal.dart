@@ -1,22 +1,42 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_screen_insets.dart';
+import 'micro/_micro_button.dart';
+import 'tooltip.dart';
+
+/// English defaults for the modal's strings (source `centerMorphModalMessages`).
+const BeuiMessages beuiCenterMorphModalMessages = {
+  'close': 'Close modal',
+  'dismiss': 'Dismiss modal',
+};
 
 /// Source unfold easing `cubic-bezier(0.2, 0, 0.2, 1)` — deliberately not a
 /// spring: complex inset clip-paths can snap when a spring settles its last
-/// distance, so the source keeps a fixed-radius cubic over 430ms.
+/// distance, so the source keeps a fixed-radius cubic.
 const _centerUnfoldEase = Cubic(0.2, 0, 0.2, 1);
 
-/// Folded clip: `inset(48% 48% 48% 48% round 30px)` — a 4% sliver at center.
+/// The unfold runs 430ms (source `CENTER_UNFOLD_TRANSITION`). The fold back
+/// runs 300ms on the same curve, since the user is done with it (source
+/// `CENTER_FOLD_TRANSITION`).
+const Duration _unfoldDuration = Duration(milliseconds: 430);
+const Duration _foldDuration = Duration(milliseconds: 300);
+
+/// Reduced motion fades opacity over 140ms (source `duration: 0.14`).
+const Duration _reducedDuration = Duration(milliseconds: 140);
+
+/// Folded clip: `inset(48% 48% 48% 48% round 16px)` — a 4% sliver at center.
 const _foldedInset = 0.48;
 
-/// Panel corner radius (source `rounded-[30px]` / clip-path `round 30px`).
-const _panelRadius = 30.0;
+/// Panel corner radius (source `rounded-2xl` / clip-path `round 16px`).
+const _panelRadius = 16.0;
 
 /// Max panel width (source `max-w-[26rem]`).
 const _maxPanelWidth = 26 * 16.0; // 416
@@ -27,12 +47,15 @@ const _maxPanelWidth = 26 * 16.0; // 416
 ///
 /// Driven by controlled [open] + [onOpenChange]. The panel rides a 430ms
 /// `cubic-bezier(0.2, 0, 0.2, 1)` inset clip-path morph (not a spring — see
-/// [_centerUnfoldEase]); the frosted backdrop fades 280ms [beuiEaseOut].
+/// [_centerUnfoldEase]), and folds back in 300ms on the same curve. The
+/// frosted backdrop fades in over 280ms and out over 200ms on [beuiEaseOut].
 /// Reduced motion drops the clip morph and fades opacity only (140ms panel,
-/// 100ms barrier).
+/// 100ms backdrop).
 ///
 /// Close on backdrop tap / Esc when [dismissible]; the inset close button
-/// always calls [onOpenChange] with `false`.
+/// always calls [onOpenChange] with `false`. The backdrop is announced as
+/// "Dismiss modal", and the close button as "Close modal", both overridable
+/// through [labels].
 class BeuiCenterMorphModal extends StatelessWidget {
   /// Creates a center-morph modal whose [child] is the panel content.
   const BeuiCenterMorphModal({
@@ -42,8 +65,9 @@ class BeuiCenterMorphModal extends StatelessWidget {
     this.label,
     this.dismissible = true,
     this.showCloseButton = true,
-    this.closeButtonLabel = 'Close modal',
+    this.closeButtonLabel,
     this.closeIcon,
+    this.labels,
     super.key,
   });
 
@@ -65,40 +89,57 @@ class BeuiCenterMorphModal extends StatelessWidget {
   /// Render the inset close control in the panel's top-right. Default `true`.
   final bool showCloseButton;
 
-  /// Semantics label for the close control.
-  final String closeButtonLabel;
+  /// Accessible name and tooltip for the close control. Defaults to the
+  /// translated `close` string, "Close modal".
+  final String? closeButtonLabel;
 
   /// Glyph for the close control. Defaults to [LucideIcons.x].
   final IconData? closeIcon;
+
+  /// Overrides for the modal's built-in strings, keyed like the English
+  /// defaults (`close`, `dismiss`). Missing keys fall back to the nearest locale
+  /// provider, then to English.
+  final BeuiMessages? labels;
 
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final colors = BeuiColors.resolve(context);
+    final t = BeuiTranslator.of(
+      context,
+      'centerMorphModal',
+      beuiCenterMorphModalMessages,
+      labels,
+    );
 
     return BeuiOverlay(
       open: open,
       barrier: true,
       // source: bg-background/10 + backdrop-blur-sm
       barrierColor: colors.background.withValues(alpha: 0.10),
-      barrierBlur: beuiBlurSigma(4), // blur-sm (4px) → σ2
+      barrierBlur: beuiBlurSigma(8), // backdrop-blur-sm
       barrierDismissible: dismissible,
+      barrierLabel: t('dismiss'),
       barrierEnterDuration: Duration(milliseconds: reduce ? 100 : 280),
-      barrierExitDuration: Duration(milliseconds: reduce ? 100 : 280),
+      barrierExitDuration: Duration(milliseconds: reduce ? 100 : 200),
       barrierCurve: beuiEaseOut,
-      onDismiss: dismissible ? () => onOpenChange(false) : null,
-      // Panel envelope matches CENTER_UNFOLD_TRANSITION (430ms) so exit keeps
-      // the portal mounted until the fold has finished. Reduced: 140ms fade.
-      enterDuration: Duration(milliseconds: reduce ? 140 : 430),
-      exitDuration: Duration(milliseconds: reduce ? 140 : 430),
+      // Always given, so Escape stops here when the modal may not close.
+      onDismiss: () {
+        if (dismissible) onOpenChange(false);
+      },
+      // The envelope keeps the overlay mounted for the whole morph: 430ms to
+      // open, 300ms to fold. Reduced: a 140ms fade both ways.
+      enterDuration: reduce ? _reducedDuration : _unfoldDuration,
+      exitDuration: reduce ? _reducedDuration : _foldDuration,
       overlayBuilder: (context, animation, link) => _CenterMorphPanel(
         animation: animation,
         colors: colors,
         label: label,
         showCloseButton: showCloseButton,
-        closeButtonLabel: closeButtonLabel,
+        closeButtonLabel: closeButtonLabel ?? t('close'),
         closeIcon: closeIcon ?? LucideIcons.x,
         onClose: () => onOpenChange(false),
+        onTapOutside: dismissible ? () => onOpenChange(false) : null,
         child: child,
       ),
       child: const SizedBox.shrink(),
@@ -115,6 +156,7 @@ class _CenterMorphPanel extends StatelessWidget {
     required this.closeButtonLabel,
     required this.closeIcon,
     required this.onClose,
+    required this.onTapOutside,
     required this.child,
   });
 
@@ -125,44 +167,57 @@ class _CenterMorphPanel extends StatelessWidget {
   final String closeButtonLabel;
   final IconData closeIcon;
   final VoidCallback onClose;
+
+  /// A press beside the panel. The scroll layer lies over the barrier there.
+  final VoidCallback? onTapOutside;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final width = math.min(
-      _maxPanelWidth,
-      MediaQuery.sizeOf(context).width - 32, // p-4 gutters
-    );
+    final size = MediaQuery.sizeOf(context);
+    final width = math.min(_maxPanelWidth, size.width - 32); // p-4 gutters
 
     return AnimatedBuilder(
       animation: animation,
       builder: (context, _) {
         final raw = animation.value.clamp(0.0, 1.0);
-        final t = reduce
-            ? beuiEaseOut.transform(raw)
-            : _centerUnfoldEase.transform(raw);
+        final exiting =
+            animation.status == AnimationStatus.reverse ||
+            animation.status == AnimationStatus.dismissed;
+        // Enter: the curve runs forward over the open. Exit: the fold runs
+        // forward too, from wherever the panel is, so it is the mirror of the
+        // open and not the open played backwards.
+        final double progress;
+        if (exiting) {
+          final elapsed = 1 - raw; // 0 → 1 over the fold
+          progress = reduce
+              ? 1 - beuiEaseOut.transform(elapsed)
+              : 1 - _centerUnfoldEase.transform(elapsed);
+        } else {
+          progress = reduce
+              ? beuiEaseOut.transform(raw)
+              : _centerUnfoldEase.transform(raw);
+        }
 
         final interactive =
             animation.status == AnimationStatus.forward ||
             animation.status == AnimationStatus.completed;
 
-        // Close button: delay 160ms / 200ms of the 430ms envelope
-        // (source delay 0.16, duration 0.2). Exit fades faster (100ms).
+        // The close button enters after 160ms and takes 200ms (source delay 0.16,
+        // duration 0.2 of the 430ms envelope). It leaves in 100ms.
         final double closeOpacity;
         final double closeScale;
         if (reduce) {
-          closeOpacity = beuiEaseOut.transform(raw);
+          final e = beuiEaseOut.transform(exiting ? 1 - raw : raw);
+          closeOpacity = exiting ? 1 - e : e;
           closeScale = 1.0;
-        } else if (animation.status == AnimationStatus.reverse ||
-            animation.status == AnimationStatus.dismissed) {
-          // Exit: opacity 0 + scale 0.88 over ~100ms of the reverse.
-          final p = (1 - raw).clamp(0.0, 1.0);
-          final e = beuiEaseOut.transform(math.min(1.0, p / (100 / 430)));
+        } else if (exiting) {
+          final elapsedMs = (1 - raw) * _foldDuration.inMilliseconds;
+          final e = beuiEaseOut.transform(math.min(1.0, elapsedMs / 100));
           closeOpacity = 1 - e;
           closeScale = 1 - 0.12 * e; // → 0.88
         } else {
-          // Enter: idle until 160ms, then 200ms ease to full.
           const start = 160 / 430;
           const end = (160 + 200) / 430;
           final local = ((raw - start) / (end - start)).clamp(0.0, 1.0);
@@ -179,10 +234,13 @@ class _CenterMorphPanel extends StatelessWidget {
             namesRoute: true,
             label: label,
             explicitChildNodes: true,
-            child: DecoratedBox(
+            child: Container(
+              // w-full: fill the panel's width, not the content's.
+              width: double.infinity,
+              clipBehavior: Clip.antiAlias, // overflow-hidden
               decoration: BoxDecoration(
-                color: colors.background,
-                border: Border.all(color: colors.border),
+                color: colors.background, // bg-background
+                border: Border.all(color: colors.border), // border-border
                 borderRadius: BorderRadius.circular(_panelRadius),
               ),
               child: DefaultTextStyle.merge(
@@ -215,54 +273,103 @@ class _CenterMorphPanel extends StatelessWidget {
           ),
         );
 
-        // Clip-path unfold (source inset 48% → 0%, constant 30px radius).
-        // Drop-shadow-2xl rides the panel; under motion the clip hides most of
-        // the panel so the soft shadow reads as following the silhouette.
-        Widget surface = DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(_panelRadius),
-            boxShadow: [
-              BoxShadow(
-                color: Color.fromRGBO(0, 0, 0, 0.25 * (reduce ? t : 1.0)),
-                blurRadius: 50,
-                spreadRadius: -12,
-                offset: const Offset(0, 25),
-              ),
-            ],
-          ),
-          child: reduce
-              ? panel
-              : ClipPath(
-                  clipper: _CenterInsetClipper(
-                    progress: t,
-                    radius: _panelRadius,
-                  ),
-                  child: panel,
-                ),
-        );
         if (reduce) {
-          surface = Opacity(opacity: t.clamp(0.0, 1.0), child: surface);
+          return Align(
+            alignment: Alignment.center,
+            child: _frame(
+              width: width,
+              interactive: interactive,
+              child: Opacity(opacity: progress.clamp(0.0, 1.0), child: panel),
+            ),
+          );
         }
 
-        return Align(
-          alignment: Alignment.center,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
-            child: IgnorePointer(
-              ignoring: !interactive,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: width),
-                child: surface,
+        // The clip-path unfold, then a drop-shadow that follows the clipped
+        // silhouette (CSS `drop-shadow-2xl`: 0 25px 25px, black at 15%).
+        final clipper = _CenterInsetClipper(
+          progress: progress,
+          radius: _panelRadius,
+        );
+        final shadow = Positioned.fill(
+          child: Transform.translate(
+            offset: const Offset(0, 25),
+            child: ImageFiltered(
+              // A CSS drop-shadow blur is a standard deviation: sigma 25.
+              imageFilter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
+              child: ClipPath(
+                clipper: clipper,
+                child: const ColoredBox(color: Color(0x26000000)),
               ),
             ),
           ),
         );
+        final surface = Stack(
+          clipBehavior: Clip.none,
+          children: [
+            shadow,
+            ClipPath(clipper: clipper, child: panel),
+          ],
+        );
+
+        return Align(
+          alignment: Alignment.center,
+          child: _frame(width: width, interactive: interactive, child: surface),
+        );
       },
+    );
+  }
+
+  /// Sizes the panel to its width, keeps 16px gutters on each side and 32px of
+  /// air above and below, and scrolls when a tall panel is taller than the
+  /// screen (source `inset-4` with `py-8`, `overflow-y-auto`).
+  Widget _frame({
+    required double width,
+    required bool interactive,
+    required Widget child,
+  }) {
+    return BeuiScreenInsets(
+      builder: (context, keyboard, _) => Padding(
+        // inset-4, above the on-screen keyboard.
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + keyboard),
+        child: LayoutBuilder(
+          builder: (context, constraints) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onTapOutside,
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32), // py-8
+                    child: IgnorePointer(
+                      ignoring: !interactive,
+                      // w-full: the panel fills its capped width, whatever its
+                      // content.
+                      child: SizedBox(
+                        width: width,
+                        // A press on the panel is not a press beside it.
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: () {},
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
-/// Inset close control — 32×32 circle, muted glyph, soft hover fill.
+/// Inset close control — 32×32 circle, muted glyph, soft hover fill, scales to
+/// 0.95 on press (source `whileTap`), and a 2px ring when focused.
 class _CloseButton extends StatefulWidget {
   const _CloseButton({
     required this.label,
@@ -281,26 +388,51 @@ class _CloseButton extends StatefulWidget {
 }
 
 class _CloseButtonState extends State<_CloseButton> {
+  final FocusNode _focus = FocusNode(debugLabel: 'beui close button');
   bool _hover = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocus);
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocus);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onFocus() {
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
-    return Semantics(
-      button: true,
-      label: widget.label,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: Material(
-          color: colors.foreground.withValues(alpha: _hover ? 0.08 : 0.05),
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: widget.onPressed,
-            child: SizedBox(
-              width: 32,
-              height: 32,
+    return BeuiTooltip(
+      content: Text(widget.label),
+      side: BeuiTooltipSide.left,
+      child: MicroPressable(
+        label: widget.label,
+        onActivate: widget.onPressed,
+        pressScale: 0.95,
+        borderRadius: BorderRadius.circular(999),
+        focusNode: _focus,
+        onHoverChanged: (hover) => setState(() => _hover = hover),
+        child: SizedBox(
+          width: 32, // h-8 w-8
+          height: 32,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.foreground.withValues(alpha: _hover ? 0.08 : 0.05),
+              border: _focus.hasFocus
+                  ? Border.all(color: colors.ring, width: 2) // ring-2 ring-ring
+                  : null,
+            ),
+            child: Center(
               child: Icon(
                 widget.icon,
                 size: 16,

@@ -3,11 +3,12 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart' show SingleMotionBuilder, SpringMotion;
+import '_focusable_detector.dart';
 
 /// Which side of the trigger the panel oozes out of.
 enum BeuiPopoverSide {
@@ -42,22 +43,29 @@ enum BeuiPopoverTrigger {
 // The source runs two different goo springs — a slower one opening, a snappier
 // one closing (`open ? GOO_OPEN_SPRING : GOO_CLOSE_SPRING`), keeping the exit
 // faster than the entrance. Framer's `{visualDuration, bounce}` converts to a
-// [SpringDescription] at mass 1 by `ω = 2π/visualDuration`, `ζ = 1 - bounce`,
+// [SpringDescription] at mass 1 by `ω = 2π/(1.2 × visualDuration)`, `ζ = 1 - bounce`,
 // `stiffness = ω²`, `damping = 2ζω`.
 
 /// `GOO_OPEN_SPRING` — Framer `{visualDuration: 0.3, bounce: 0.15}`:
-/// `ω = 2π/0.3 ≈ 20.94`, `ζ = 0.85`.
+/// `ω = 2π/0.36 ≈ 17.45`, `ζ = 0.85`.
 const _gooOpenSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 438.6, damping: 35.6),
+  SpringDescription(mass: 1, stiffness: 304.617, damping: 29.671),
 );
 
 /// `GOO_CLOSE_SPRING` — Framer `{visualDuration: 0.21, bounce: 0.15}`:
-/// `ω = 2π/0.21 ≈ 29.92`, `ζ = 0.85`.
+/// `ω = 2π/0.252 ≈ 24.93`, `ζ = 0.85`.
 const _gooCloseSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 895.2, damping: 50.9),
+  SpringDescription(mass: 1, stiffness: 621.668, damping: 42.387),
 );
 
+// A pointer crossing the trigger on its way elsewhere should not burst the
+// panel open; one that stops for a moment means it.
+const int _hoverOpenDelayMs = 100;
 const int _hoverCloseDelayMs = 120;
+
+// Reduced motion trades the morph for a plain fade, out faster than in.
+const Duration _fadeInDuration = Duration(milliseconds: 150);
+const Duration _fadeOutDuration = Duration(milliseconds: 120);
 
 /// A popover whose panel **oozes** out of the trigger like liquid — the Flutter
 /// port of beUI's `popover` (gooey variant).
@@ -75,9 +83,10 @@ const int _hoverCloseDelayMs = 120;
 /// the source's context-wired parts.
 ///
 /// Controlled ([open] + [onOpenChange]) or uncontrolled ([defaultOpen]). Closes
-/// on Escape, tap-outside (click mode), or blur (hover mode). Reduced motion
-/// drops the goo filter and the melt — the panel simply appears (the morph runs
-/// briefly, no liquid neck).
+/// on Escape, tap-outside (click mode), or blur (hover mode). A pointer opens a
+/// hover popover after a 100ms intent delay; keyboard focus opens it at once.
+/// Reduced motion drops the goo filter and the melt: the panel holds its full
+/// size and fades in over 150ms, or out over 120ms.
 class BeuiPopover extends StatefulWidget {
   /// Creates a popover around [child].
   const BeuiPopover({
@@ -95,7 +104,9 @@ class BeuiPopover extends StatefulWidget {
     super.key,
   });
 
-  /// The trigger.
+  /// The trigger. A press anywhere on it toggles the popover, unless the child
+  /// handles the press itself. To use a real button, which also takes the
+  /// keyboard, give it an `onPressed` that flips [open].
   final Widget child;
 
   /// The panel body.
@@ -144,6 +155,24 @@ class _BeuiPopoverState extends State<BeuiPopover> {
   /// mounted across the whole open/close cycle — see the note in [build].
   final FocusNode _focusNode = FocusNode(debugLabel: 'BeuiPopover');
 
+  /// Around a hover trigger. It is a Tab stop of its own only when the trigger
+  /// has none.
+  final FocusNode _hoverFocus = FocusNode(debugLabel: 'BeuiPopover hover');
+
+  /// Pending hover-intent open. Cancelled by a close, a focus open, or dispose.
+  Timer? _openTimer;
+
+  /// Reduced motion only: the fade has finished and the panel is folded away.
+  bool _folded = false;
+
+  /// Whether a press elsewhere is what closes the panel. Focus belongs to
+  /// whatever was pressed.
+  bool _outside = false;
+
+  void _outsideTap(PointerDownEvent event) {
+    _setOpen(false, outside: true);
+  }
+
   bool get _open => widget.open ?? _internalOpen;
 
   @override
@@ -160,7 +189,9 @@ class _BeuiPopoverState extends State<BeuiPopover> {
   @override
   void dispose() {
     _closeTimer?.cancel();
+    _openTimer?.cancel();
     _focusNode.dispose();
+    _hoverFocus.dispose();
     super.dispose();
   }
 
@@ -174,29 +205,92 @@ class _BeuiPopoverState extends State<BeuiPopover> {
   /// open — `autofocus` only ever fired once, and so does this.
   bool? _focusSyncedOpen;
 
+  /// The control in the trigger that had focus when the panel opened. Focus goes
+  /// back there when the panel closes from inside.
+  FocusNode? _returnFocus;
+
+  /// Whether the close in progress hands focus back. Read when the close is
+  /// asked for: closing turns [_focusNode] off, which drops focus with it.
+  bool _restoreFocus = false;
+
+  bool _isInsideTrigger(FocusNode node) {
+    var inside = false;
+    node.context?.visitAncestorElements((ancestor) {
+      inside = ancestor == _triggerKey.currentContext;
+      return !inside;
+    });
+    return inside;
+  }
+
   void _syncFocus() {
     if (widget.trigger != BeuiPopoverTrigger.click) return;
     if (_focusSyncedOpen == _open) return;
     _focusSyncedOpen = _open;
     if (_open) {
+      final primary = FocusManager.instance.primaryFocus;
+      _restoreFocus = false;
+      _returnFocus = primary != null && _isInsideTrigger(primary)
+          ? primary
+          : _focusNode.traversalDescendants.where(_isInsideTrigger).firstOrNull;
       _focusNode.requestFocus();
+      return;
+    }
+    final target = _returnFocus;
+    _returnFocus = null;
+    if (_restoreFocus && target?.context != null && target!.canRequestFocus) {
+      target.requestFocus();
     } else if (_focusNode.hasFocus) {
       _focusNode.unfocus();
     }
   }
 
-  void _setOpen(bool next) {
+  @override
+  void didUpdateWidget(BeuiPopover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A close made by the owner. The panel still holds focus here.
+    if (oldWidget.open == true && widget.open == false && !_outside) {
+      _restoreFocus = _restoreFocus || _focusNode.hasFocus;
+    }
+    // The owner kept it open: that press closed nothing.
+    if (_open) _outside = false;
+  }
+
+  void _setOpen(bool next, {bool outside = false}) {
     // Re-hovering (or refocusing) inside the close delay cancels it — a
     // pointer that dips out and back in should never see the panel close.
     if (next) {
       _closeTimer?.cancel();
       _closeTimer = null;
     }
+    _openTimer?.cancel();
+    _openTimer = null;
     final was = _open;
+    _outside = outside;
+    if (was && !next) _restoreFocus = !_outside && _focusNode.hasFocus;
     if (widget.open == null) {
       setState(() => _internalOpen = next);
     }
     if (was != next) widget.onOpenChange?.call(next);
+  }
+
+  /// How far the panel must move sideways to stay 8px inside the screen. The
+  /// trigger's screen position comes from the last layout, so this is read at
+  /// build and follows the next rebuild.
+  double _edgeShift(BuildContext context) {
+    final box = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        _panelSize == Size.zero) {
+      return 0;
+    }
+    final tW = _triggerSize.width, cW = _panelSize.width;
+    final base = switch (widget.align) {
+      BeuiPopoverAlign.start => 0.0,
+      BeuiPopoverAlign.end => tW - cW,
+      BeuiPopoverAlign.center => (tW - cW) / 2,
+    };
+    return _edgeFit(base, cW, beuiScreenIn(box, MediaQuery.sizeOf(context)));
   }
 
   void _measure() {
@@ -216,9 +310,13 @@ class _BeuiPopoverState extends State<BeuiPopover> {
       if (!mounted) return;
       _measure();
       _syncFocus();
+      _hoverFocus.skipTraversal = _hoverFocus.traversalDescendants.isNotEmpty;
     });
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    if (_open) _folded = false;
+    // Reduced motion holds the panel at full size while it fades out, then folds it away.
+    final shown = _open || (reduce && !_folded);
 
     final geo = _buildGeo(
       _triggerSize,
@@ -227,129 +325,230 @@ class _BeuiPopoverState extends State<BeuiPopover> {
       widget.align,
       widget.sideOffset,
       widget.panelRadius,
+      shift: _edgeShift(context),
     );
 
     final trigger = KeyedSubtree(key: _triggerKey, child: widget.child);
 
-    Widget triggerWrapped = widget.trigger == BeuiPopoverTrigger.click
-        ? GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _setOpen(!_open),
-            child: trigger,
+    final isClick = widget.trigger == BeuiPopoverTrigger.click;
+    final tapGroups = [...BeuiTapGroups.of(context), this];
+    final Widget triggerWrapped = isClick
+        // One node with the trigger's own name, that says whether it is open.
+        ? MergeSemantics(
+            child: Semantics(
+              button: true,
+              expanded: _open,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _setOpen(!_open),
+                child: trigger,
+              ),
+            ),
           )
-        : FocusableActionDetector(
-            onShowHoverHighlight: (h) => h ? _setOpen(true) : _scheduleClose(),
+        : BeuiFocusableDetector(
+            focusNode: _hoverFocus,
+            includeFocusSemantics: false,
+            // A pointer waits a beat; keyboard focus is deliberate and opens at once.
+            onShowHoverHighlight: (h) => h ? _scheduleOpen() : _scheduleClose(),
             onFocusChange: (f) => f ? _setOpen(true) : _scheduleClose(),
             child: trigger,
           );
 
-    final stack = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // Off-stage measurement of the panel content at its natural size.
-        Positioned(
-          left: 0,
-          top: 0,
-          child: Offstage(
-            child: ConstrainedBox(
-              key: _measureKey,
-              // Source: `max-w-[min(92vw,20rem)]` — the 20rem arm was missing.
-              constraints: BoxConstraints(
-                maxWidth: math.min(
-                  MediaQuery.sizeOf(context).width * 0.92,
-                  320,
+    // The panel lives in the root overlay, as the source's portal does: over
+    // everything on the page, and able to take taps outside the trigger's box.
+    // The overlay's shared stack also gives Escape to the innermost open layer,
+    // so a popover inside a modal closes first, then the modal.
+    final popover = SingleMotionBuilder(
+      // Under reduced motion the morph is a snap, so `shown` holds the panel
+      // at full size for the whole fade-out (the fade is in [_fadeLayer]).
+      value: shown ? 1.0 : 0.0,
+      motion: motionFor(
+        context,
+        _open ? _gooOpenSpring : _gooCloseSpring,
+        isMovement: true,
+        reducedFallback: beuiSpringSnap,
+      ),
+      builder: (context, spring, _) {
+        // Reduced motion has no morph: the panel is wholly there or wholly
+        // gone at once, and the fade carries the change. The spring is
+        // only a settle under normal motion.
+        final p = reduce ? (shown ? 1.0 : 0.0) : spring;
+        return BeuiOverlay(
+          open: _open,
+          barrier: false,
+          trapFocus: false,
+          onDismiss: () => _setOpen(false),
+          // Outlasts the close spring, which folds the panel away itself.
+          exitDuration: const Duration(milliseconds: 400),
+          overlayBuilder: (context, animation, link) =>
+              geo == null || (p <= 0.001 && !shown)
+              ? const SizedBox.shrink()
+              // Sized here, so a layer taller than the screen is not cut to it.
+              : Positioned(
+                  left: 0,
+                  top: 0,
+                  width: geo.layerW,
+                  height: geo.layerH,
+                  child: CompositedTransformFollower(
+                    link: link,
+                    showWhenUnlinked: false,
+                    offset: Offset(geo.left, geo.top),
+                    child: _fadeLayer(
+                      reduce: reduce,
+                      open: _open,
+                      child: _panel(geo, p, colors, reduce, tapGroups),
+                    ),
+                  ),
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: widget.content,
-              ),
-            ),
+          // It never fades: only the panel does.
+          child: FocusTraversalOrder(
+            order: const NumericFocusOrder(0),
+            child: triggerWrapped,
           ),
-        ),
-        SingleMotionBuilder(
-          value: _open ? 1.0 : 0.0,
-          motion: motionFor(
-            context,
-            _open ? _gooOpenSpring : _gooCloseSpring,
-            isMovement: true,
-            reducedFallback: beuiSpringSnap,
-          ),
-          builder: (context, p, _) {
-            return Stack(
-              clipBehavior: Clip.none,
-              children: [
-                // Goo body (behind the trigger): blurred + thresholded blend of
-                // the static trigger pill and the morphing blob.
-                if (geo != null && (p > 0.001 || _open))
-                  Positioned(
-                    left: geo.left,
-                    top: geo.top,
-                    width: geo.layerW,
-                    height: geo.layerH,
-                    child: IgnorePointer(
-                      child: _GooBody(
-                        geo: geo,
-                        progress: p,
-                        color: colors.popover,
-                        gooStrength: widget.gooStrength,
-                        reduce: reduce,
+        );
+      },
+    );
+
+    return Focus(
+      focusNode: _focusNode,
+      canRequestFocus: _open && isClick,
+      // It has no name, so a screen reader would stop here and say nothing.
+      includeSemantics: false,
+      // Tab goes from the trigger into the panel, not to the page beside it.
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: TapRegion(
+          groupId: this,
+          onTapOutside: _open && isClick ? _outsideTap : null,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // The panel's content, measured off stage at its natural size.
+              Positioned(
+                left: 0,
+                top: 0,
+                child: Offstage(
+                  // This copy is never seen, so Tab must not reach it.
+                  child: ExcludeFocus(
+                    child: ConstrainedBox(
+                      key: _measureKey,
+                      // The source's min(92vw, 20rem), and never wider than the
+                      // screen less 16px, so a narrow screen keeps the panel
+                      // inside its margins.
+                      constraints: BoxConstraints(
+                        maxWidth: math.min(
+                          MediaQuery.sizeOf(context).width - 16,
+                          math.min(
+                            MediaQuery.sizeOf(context).width * 0.92,
+                            320,
+                          ),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: BeuiPanelText(child: widget.content),
                       ),
                     ),
                   ),
-                // Trigger.
-                triggerWrapped,
-                // Content, clipped by the same morph.
-                if (geo != null && p > 0.001)
-                  Positioned(
-                    left: geo.left,
-                    top: geo.top,
-                    width: geo.layerW,
-                    height: geo.layerH,
-                    child: _GooContent(
-                      geo: geo,
-                      progress: p,
-                      interactive: _open,
-                      color: colors.popoverForeground,
-                      content: widget.content,
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-
-    // The dismiss wrapper is mounted **unconditionally** and only its behaviour
-    // is gated on [_open]. Mounting it just while open changes the depth of the
-    // tree above the goo's `SingleMotionBuilder`, so Flutter cannot match the
-    // old element on a toggle: it discards the state and builds a fresh
-    // `MotionController` seeded at `initialValue: value` — i.e. already *at* the
-    // target. The result was that neither goo spring ever ran; the panel snapped
-    // open and snapped shut in a single frame. Keep this structure stable.
-    //
-    // `stack` is the inline-flex isolate: it sizes to the trigger.
-    final isClick = widget.trigger == BeuiPopoverTrigger.click;
-    return CallbackShortcuts(
-      bindings: _open
-          ? {
-              const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  _setOpen(false),
-            }
-          : const <ShortcutActivator, VoidCallback>{},
-      child: Focus(
-        focusNode: _focusNode,
-        canRequestFocus: _open && isClick,
-        child: TapRegion(
-          onTapOutside: _open && isClick ? (_) => _setOpen(false) : null,
-          child: stack,
+                ),
+              ),
+              popover,
+            ],
+          ),
         ),
       ),
     );
   }
 
+  /// The goo and, over it, the content clipped by the same morph.
+  Widget _panel(
+    _Geo geo,
+    double p,
+    BeuiColors colors,
+    bool reduce,
+    List<Object> tapGroups,
+  ) {
+    Widget content = _GooContent(
+      geo: geo,
+      progress: p,
+      interactive: _open,
+      color: colors.popoverForeground,
+      group: this,
+      content: widget.content,
+    );
+    if (widget.trigger == BeuiPopoverTrigger.hover) {
+      // The pointer may cross to the panel, and stay there.
+      content = MouseRegion(
+        hitTestBehavior: HitTestBehavior.deferToChild,
+        onEnter: (_) => _setOpen(true),
+        onExit: (_) => _scheduleClose(),
+        child: content,
+      );
+    }
+    content = BeuiTapGroups(
+      groups: tapGroups,
+      child: FocusTraversalOrder(
+        order: const NumericFocusOrder(1),
+        child: content,
+      ),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      clipBehavior: Clip.none,
+      children: [
+        IgnorePointer(
+          child: ClipPath(
+            clipper: _TriggerCutout(geo),
+            child: _GooBody(
+              geo: geo,
+              progress: p,
+              color: colors.popover,
+              gooStrength: widget.gooStrength,
+              reduce: reduce,
+            ),
+          ),
+        ),
+        content,
+      ],
+    );
+  }
+
+  /// Reduced motion: the panel fades instead of morphing. Only the fade runs
+  /// here; under normal motion [child] is shown as it is.
+  Widget _fadeLayer({
+    required bool reduce,
+    required bool open,
+    required Widget child,
+  }) {
+    return !reduce
+        ? child
+        : TweenAnimationBuilder<double>(
+            // Begins at 0 so a panel that mounts while opening fades in.
+            tween: Tween<double>(begin: 0, end: open ? 1 : 0),
+            duration: open ? _fadeInDuration : _fadeOutDuration,
+            onEnd: () {
+              if (mounted && !_open) setState(() => _folded = true);
+            },
+            builder: (context, value, child) =>
+                Opacity(opacity: value, child: child),
+            child: child,
+          );
+  }
+
+  void _scheduleOpen() {
+    _closeTimer?.cancel();
+    _closeTimer = null;
+    // Already open, or about to be: nothing to schedule.
+    if (_open || _openTimer != null) return;
+    _openTimer = Timer(const Duration(milliseconds: _hoverOpenDelayMs), () {
+      _openTimer = null;
+      if (mounted) _setOpen(true);
+    });
+  }
+
   void _scheduleClose() {
+    _openTimer?.cancel();
+    _openTimer = null;
     _closeTimer?.cancel();
     _closeTimer = Timer(const Duration(milliseconds: _hoverCloseDelayMs), () {
       if (mounted && widget.trigger == BeuiPopoverTrigger.hover) {
@@ -387,22 +586,38 @@ class _RRect {
   final double r;
 }
 
+/// Keeps a panel [margin] inside the [screen]: the horizontal shift that brings
+/// a panel spanning [left]..[left] + [width] back within the screen edges.
+/// Zero when it already fits.
+double _edgeFit(double left, double width, Rect screen) {
+  const margin = 8.0;
+  if (left < screen.left + margin) return screen.left + margin - left;
+  if (left + width > screen.right - margin) {
+    return screen.right - margin - (left + width);
+  }
+  return 0;
+}
+
 _Geo? _buildGeo(
   Size t,
   Size c,
   BeuiPopoverSide side,
   BeuiPopoverAlign align,
   double gap,
-  double panelRadius,
-) {
+  double panelRadius, {
+  double shift = 0,
+}) {
   if (t == Size.zero || c == Size.zero) return null;
   final tW = t.width, tH = t.height, cW = c.width, cH = c.height;
   final py = side == BeuiPopoverSide.bottom ? tH + gap : -(gap + cH);
-  final px = switch (align) {
-    BeuiPopoverAlign.start => 0.0,
-    BeuiPopoverAlign.end => tW - cW,
-    BeuiPopoverAlign.center => (tW - cW) / 2,
-  };
+  // [shift] moves the panel, not the trigger: the neck still joins the trigger.
+  final px =
+      shift +
+      switch (align) {
+        BeuiPopoverAlign.start => 0.0,
+        BeuiPopoverAlign.end => tW - cW,
+        BeuiPopoverAlign.center => (tW - cW) / 2,
+      };
 
   final left = px < 0 ? px : 0.0;
   final top = py < 0 ? py : 0.0;
@@ -491,16 +706,28 @@ class _GooBody extends StatelessWidget {
     // of the source SVG `feGaussianBlur` + `feColorMatrix (…22 -10)`. Flutter's
     // matrix works in 0..255, so the SVG's `alpha*22 - 10` (0..1) becomes
     // `alpha*22 - 10*255`.
-    final goo = ImageFilter.compose(
-      outer: const ColorFilter.matrix(<double>[
+    //
+    // The threshold is a layer of its own, not composed with the blur: Impeller
+    // blurs at a low resolution, and a composed threshold would turn those
+    // large pixels into a blocky edge.
+    return ColorFiltered(
+      colorFilter: const ColorFilter.matrix(<double>[
         1, 0, 0, 0, 0, //
         0, 1, 0, 0, 0, //
         0, 0, 1, 0, 0, //
         0, 0, 0, 22, -2550, //
       ]),
-      inner: ImageFilter.blur(sigmaX: gooStrength, sigmaY: gooStrength),
+      child: ImageFiltered(
+        // Without a tile mode the blur smears its edge pixels outward, and the
+        // threshold turns the smear into hard corners.
+        imageFilter: ImageFilter.blur(
+          sigmaX: gooStrength,
+          sigmaY: gooStrength,
+          tileMode: TileMode.decal,
+        ),
+        child: shapes,
+      ),
     );
-    return ImageFiltered(imageFilter: goo, child: shapes);
   }
 }
 
@@ -511,6 +738,7 @@ class _GooContent extends StatelessWidget {
     required this.progress,
     required this.interactive,
     required this.color,
+    required this.group,
     required this.content,
   });
 
@@ -518,6 +746,9 @@ class _GooContent extends StatelessWidget {
   final double progress;
   final bool interactive;
   final Color color;
+
+  /// The tap region the trigger is in: a press on the panel is not outside.
+  final Object group;
   final Widget content;
 
   @override
@@ -534,11 +765,15 @@ class _GooContent extends StatelessWidget {
               top: geo.panel.y,
               width: geo.panel.w,
               height: geo.panel.h,
-              child: DefaultTextStyle.merge(
-                style: TextStyle(color: color),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: content,
+              child: TapRegion(
+                groupId: group,
+                behavior: HitTestBehavior.opaque,
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: color),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: content,
+                  ),
                 ),
               ),
             ),
@@ -566,4 +801,28 @@ class _RRectClipper extends CustomClipper<RRect> {
       old.rect.w != rect.w ||
       old.rect.h != rect.h ||
       old.rect.r != rect.r;
+}
+
+/// Everything but the trigger's own shape. The goo is drawn over the page, so
+/// without this it would cover the trigger (source `triggerCutout`).
+class _TriggerCutout extends CustomClipper<Path> {
+  const _TriggerCutout(this.geo);
+  final _Geo geo;
+
+  @override
+  Path getClip(Size size) {
+    final t = geo.trigger;
+    return Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(t.x, t.y, t.w, t.h),
+          Radius.circular(t.r),
+        ),
+      );
+  }
+
+  @override
+  bool shouldReclip(_TriggerCutout old) => old.geo != geo;
 }

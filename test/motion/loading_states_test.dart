@@ -255,6 +255,21 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('cascade fits a line taller than its slot', (tester) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          const BeuiReasoningText(
+            phrases: ['One', 'Two'],
+            interval: Duration(milliseconds: 600),
+            style: TextStyle(fontSize: 14, height: 1.8),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('swap cross-fades the outgoing and incoming phrase', (
       tester,
     ) async {

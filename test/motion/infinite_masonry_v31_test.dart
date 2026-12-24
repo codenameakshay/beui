@@ -483,7 +483,7 @@ void main() {
       expect(find.text('page failed'), findsOneWidget);
       expect(calls, 1);
 
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
       expect(retries, 1);
       expect(find.text('page failed'), findsNothing);

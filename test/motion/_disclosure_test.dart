@@ -41,17 +41,24 @@ Widget _app({
   return MaterialApp(home: Scaffold(body: disclosure));
 }
 
-// The reveal is `ClipRect(Align(heightFactor: v, child: content))` (or a
-// `SizedBox` in the `openHeight` branch), all wrapped in `Offstage`. The
-// child's own render box always reports its *intrinsic* height (measuring it
-// directly would show a constant 100 throughout the animation, since
-// `Align.heightFactor` scales the *container's* box, not the child's layout
-// size). `Offstage.size` is a proxy for its child (the Align/SizedBox stack)
-// when onstage, and collapses to `constraints.smallest` (zero, here) when
-// offstage — so measuring the widget's own render box is what tracks the
-// animated reveal end-to-end, including the closed/settled case.
+// The source never animates the height: the box takes it whole as it opens and
+// gives it up once the close has played. Only the clip moves. The closed box is
+// offstage, so measuring the widget's own box covers that state too.
 double _outerHeight(WidgetTester tester) =>
     tester.getSize(find.byType(BeuiAgentDisclosureInternal)).height;
+
+/// How much of the box the clip shows, 0 to 1.
+double _shown(WidgetTester tester) {
+  final clip = tester.widget<ClipRect>(
+    find
+        .descendant(
+          of: find.byType(BeuiAgentDisclosureInternal),
+          matching: find.byType(ClipRect),
+        )
+        .first,
+  );
+  return clip.clipper?.getClip(const Size(1, 1)).height ?? 1;
+}
 
 Finder _fadeOpacity() => find.descendant(
   of: find.byType(BeuiAgentDisclosureInternal),
@@ -60,7 +67,9 @@ Finder _fadeOpacity() => find.descendant(
 
 void main() {
   group('BeuiAgentDisclosureInternal reveal', () {
-    testWidgets('opens from 0 to full height', (tester) async {
+    testWidgets('opens at full height and wipes the content in', (
+      tester,
+    ) async {
       await tester.pumpWidget(_app(open: false));
       await tester.pump();
       expect(_outerHeight(tester), closeTo(0, 0.5));
@@ -68,9 +77,8 @@ void main() {
       await tester.pumpWidget(_app(open: true));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 110)); // mid 220ms open
-      final mid = _outerHeight(tester);
-      expect(mid, greaterThan(0));
-      expect(mid, lessThan(100));
+      expect(_outerHeight(tester), closeTo(100, 0.5));
+      expect(_shown(tester), inExclusiveRange(0, 1));
 
       await tester.pumpAndSettle();
       expect(_outerHeight(tester), closeTo(100, 0.5));
@@ -84,9 +92,8 @@ void main() {
       await tester.pumpWidget(_app(open: false));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 70)); // mid 140ms close
-      final mid = _outerHeight(tester);
-      expect(mid, greaterThan(0));
-      expect(mid, lessThan(100));
+      expect(_outerHeight(tester), closeTo(100, 0.5));
+      expect(_shown(tester), inExclusiveRange(0, 1));
 
       // Rest of the 140ms close, plus one settle frame of slack.
       await tester.pump(const Duration(milliseconds: 71));
@@ -102,22 +109,22 @@ void main() {
         await tester.pumpWidget(_app(open: true));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100)); // mid-open
-        final atInterruption = _outerHeight(tester);
-        expect(atInterruption, greaterThan(0));
-        expect(atInterruption, lessThan(100));
+        final atInterruption = _shown(tester);
+        expect(atInterruption, inExclusiveRange(0, 1));
 
         await tester.pumpWidget(_app(open: false));
         await tester.pump();
-        final justAfterReverse = _outerHeight(tester);
+        final justAfterReverse = _shown(tester);
         // The whole point: it reverses from the interruption point, not from
-        // a full-height start.
-        expect(justAfterReverse, lessThan(100));
+        // a fully open start.
+        expect(justAfterReverse, lessThan(1));
 
         var previous = justAfterReverse;
         for (var i = 0; i < 6; i++) {
           await tester.pump(const Duration(milliseconds: 20));
-          final h = _outerHeight(tester);
-          expect(h, lessThanOrEqualTo(previous + 0.5));
+          if (find.text('body').evaluate().isEmpty) break;
+          final h = _shown(tester);
+          expect(h, lessThanOrEqualTo(previous + 0.01));
           previous = h;
         }
         // Past the 140ms close duration; should be settled at 0.
@@ -256,7 +263,7 @@ void main() {
       expect(_outerHeight(tester), closeTo(100, 0.5));
     });
 
-    testWidgets('the outer box animates while the child stays put', (
+    testWidgets('the box and the child both stay put while the clip moves', (
       tester,
     ) async {
       const innerKey = ValueKey('inner');
@@ -269,9 +276,8 @@ void main() {
       await tester.pumpWidget(_app(open: true, openHeight: 100, child: child));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 110)); // mid-reveal
-      final mid = _outerHeight(tester);
-      expect(mid, greaterThan(0));
-      expect(mid, lessThan(100));
+      expect(_outerHeight(tester), closeTo(100, 0.5));
+      expect(_shown(tester), inExclusiveRange(0, 1));
       expect(tester.getSize(find.byKey(innerKey)).height, closeTo(100, 0.5));
 
       await tester.pumpAndSettle();

@@ -1,13 +1,30 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
-import '_focus_ring.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_input_modality.dart';
+
+/// English defaults for [BeuiPagination]. Every key is used.
+///
+/// `{count}` fills `back` and `forward`; `{page}` fills `page`. Override one
+/// string per pagination with `labels`, or app-wide with `BeuiLocaleProvider`
+/// under the `pagination` namespace.
+const Map<String, String> beuiPaginationMessages = {
+  'label': 'Pagination',
+  'previous': 'Previous page',
+  'next': 'Next page',
+  'back': 'Back {count} pages',
+  'forward': 'Forward {count} pages',
+  'page': 'Page {page}',
+};
 
 /// The two distinct gap positions emitted by [beuiPaginationRange].
 enum BeuiPaginationGap {
@@ -184,8 +201,9 @@ class BeuiPagination extends StatefulWidget {
     this.jump = 5,
     this.getHref,
     this.linkBuilder,
-    this.semanticLabel = 'Pagination',
+    this.semanticLabel,
     this.style,
+    this.labels,
     super.key,
   });
 
@@ -216,11 +234,15 @@ class BeuiPagination extends StatefulWidget {
   /// Optional router-specific link widget. Without it, controls remain buttons.
   final BeuiPaginationLinkBuilder? linkBuilder;
 
-  /// Navigation landmark label; defaults to `Pagination`.
-  final String semanticLabel;
+  /// Navigation landmark label. Null uses [labels], then the English default
+  /// `Pagination`.
+  final String? semanticLabel;
 
   /// Optional decoration for the navigation row.
   final BoxDecoration? style;
+
+  /// Overrides any built-in string (see [beuiPaginationMessages]).
+  final Map<String, String>? labels;
 
   @override
   State<BeuiPagination> createState() => _BeuiPaginationState();
@@ -245,13 +267,20 @@ class _BeuiPaginationState extends State<BeuiPagination> {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final compact = MediaQuery.sizeOf(context).width < 640;
-    final size = compact ? 32.0 : 36.0;
+    // Wider cells for large text, whose numbers would not fit.
+    final size = _cellSize(context, compact: compact);
     final current = _current;
     final entries = beuiPaginationRange(
       current,
       _total,
       siblings: widget.siblings,
       boundaries: widget.boundaries,
+    );
+    final t = BeuiTranslator.of(
+      context,
+      'pagination',
+      beuiPaginationMessages,
+      widget.labels,
     );
 
     Widget button({
@@ -326,14 +355,14 @@ class _BeuiPaginationState extends State<BeuiPagination> {
 
     final previous = button(
       target: current - 1,
-      label: 'Previous page',
+      label: t('previous'),
       disabled: current == 1,
       child: Icon(LucideIcons.chevron_left, size: 16),
       key: const ValueKey('pagination-previous'),
     );
     final next = button(
       target: current + 1,
-      label: 'Next page',
+      label: t('next'),
       disabled: current == _total,
       child: Icon(LucideIcons.chevron_right, size: 16),
       key: const ValueKey('pagination-next'),
@@ -342,32 +371,44 @@ class _BeuiPaginationState extends State<BeuiPagination> {
     return Semantics(
       container: true,
       explicitChildNodes: true,
-      label: widget.semanticLabel,
+      label: widget.semanticLabel ?? t('label'),
       child: DecoratedBox(
         decoration: widget.style ?? const BoxDecoration(),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            previous,
-            SizedBox(width: compact ? 2 : 4),
-            _PaginationWindow(
-              key: const ValueKey('pagination-window'),
-              entries: entries,
-              current: current,
-              jump: widget.jump,
-              compact: compact,
-              reduce: reduce,
-              colors: colors,
-              makeButton: button,
-            ),
-            SizedBox(width: compact ? 2 : 4),
-            next,
-          ],
+        // Shrinks as a whole where a phone has no room for every page.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              previous,
+              SizedBox(width: compact ? 2 : 4),
+              _PaginationWindow(
+                key: const ValueKey('pagination-window'),
+                entries: entries,
+                current: current,
+                jump: widget.jump,
+                compact: compact,
+                reduce: reduce,
+                colors: colors,
+                strings: t,
+                makeButton: button,
+              ),
+              SizedBox(width: compact ? 2 : 4),
+              next,
+            ],
+          ),
         ),
       ),
     );
   }
 }
+
+/// A page button's side: 32px on a phone, 36px above, and more once the text
+/// scale would push two digits past it.
+double _cellSize(BuildContext context, {required bool compact}) => math.max(
+  compact ? 32.0 : 36.0,
+  MediaQuery.textScalerOf(context).scale(14) * 1.8,
+);
 
 /// A button with native focus traversal and keyboard activation.
 class _PaginationControl extends StatefulWidget {
@@ -402,13 +443,27 @@ class _PaginationControl extends StatefulWidget {
 
 class _PaginationControlState extends State<_PaginationControl> {
   final FocusNode _focusNode = FocusNode();
-  bool _focusVisible = false;
   bool _focused = false;
   bool _pressed = false;
   bool _hovered = false;
 
+  bool get _focusVisible => _focused && BeuiInputModality.keyboard.value;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _focusNode.dispose();
     super.dispose();
   }
@@ -438,9 +493,6 @@ class _PaginationControlState extends State<_PaginationControl> {
           focusNode: _focusNode,
           onFocusChange: (focused) => setState(() {
             _focused = focused;
-          }),
-          onShowFocusHighlight: (visible) => setState(() {
-            _focusVisible = visible;
           }),
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
@@ -496,22 +548,30 @@ class _PaginationControlState extends State<_PaginationControl> {
                         shape: BoxShape.circle,
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        // The source's 8px would leave 16px on a phone, where
+                        // its cell grows and ours is fixed: two digits wrapped.
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
                         child: AnimatedDefaultTextStyle(
                           duration: const Duration(milliseconds: 150),
                           curve: Curves.easeOut,
-                          style: TextStyle(
-                            color: widget.disabled
-                                ? colors.mutedForeground.withValues(alpha: 0.4)
-                                : _hovered && !widget.selected
-                                ? colors.foreground
-                                : widget.foreground,
-                            fontSize: 14,
-                            height: 1,
-                            fontWeight: widget.selected
-                                ? FontWeight.w500
-                                : null,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                          style: DefaultTextStyle.of(context).style.merge(
+                            TextStyle(
+                              color: widget.disabled
+                                  ? colors.mutedForeground.withValues(
+                                      alpha: 0.4,
+                                    )
+                                  : _hovered && !widget.selected
+                                  ? colors.foreground
+                                  : widget.foreground,
+                              fontSize: 14,
+                              height: 1,
+                              fontWeight: widget.selected
+                                  ? FontWeight.w500
+                                  : FontWeight.w400,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                           child: IconTheme.merge(
                             data: IconThemeData(
@@ -584,6 +644,7 @@ class _PaginationWindow extends StatefulWidget {
     required this.compact,
     required this.reduce,
     required this.colors,
+    required this.strings,
     required this.makeButton,
     super.key,
   });
@@ -594,6 +655,7 @@ class _PaginationWindow extends StatefulWidget {
   final bool compact;
   final bool reduce;
   final BeuiColors colors;
+  final BeuiTranslator strings;
   final _MakeButton makeButton;
 
   @override
@@ -666,7 +728,8 @@ class _PaginationWindowState extends State<_PaginationWindow> {
       final oldPosition = oldPositions[item];
       if (oldPosition != null) {
         final newExtent =
-            (widget.compact ? 32.0 : 36.0) + (widget.compact ? 2.0 : 4.0);
+            _cellSize(context, compact: widget.compact) +
+            (widget.compact ? 2.0 : 4.0);
         final targetPosition = _targetLeft(
           index,
           extent: newExtent,
@@ -741,7 +804,7 @@ class _PaginationWindowState extends State<_PaginationWindow> {
               height: rect.height,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: widget.colors.foreground,
+                  color: widget.colors.primary,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -773,7 +836,7 @@ class _PaginationWindowState extends State<_PaginationWindow> {
             ),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: widget.colors.foreground,
+                color: widget.colors.primary,
                 shape: BoxShape.circle,
               ),
             ),
@@ -792,7 +855,7 @@ class _PaginationWindowState extends State<_PaginationWindow> {
       (entry) => entry is BeuiPaginationPage && entry.page == widget.current,
     );
     if (index < 0) return;
-    final size = widget.compact ? 32.0 : 36.0;
+    final size = _cellSize(context, compact: widget.compact);
     final extent = size + (widget.compact ? 2.0 : 4.0);
     final next = Rect.fromLTWH(
       _targetLeft(index, extent: extent, entryCount: widget.entries.length),
@@ -855,14 +918,19 @@ class _PaginationWindowState extends State<_PaginationWindow> {
     final child = switch (item) {
       BeuiPaginationPage(:final page) => widget.makeButton(
         target: page,
-        label: 'Page $page',
+        label: widget.strings('page', {'page': page}),
         selected: isCurrent,
         hoverBackground: !isCurrent,
         foreground: isCurrent
-            ? widget.colors.background
+            ? widget.colors.primaryForeground
             : widget.colors.mutedForeground,
         background: Colors.transparent,
-        child: Stack(alignment: Alignment.center, children: [Text('$page')]),
+        child: Stack(
+          alignment: Alignment.center,
+          // The cell fits two digits. A longer number gets smaller, since it
+          // would wrap.
+          children: [FittedBox(fit: BoxFit.scaleDown, child: Text('$page'))],
+        ),
         key: _pageKeys.putIfAbsent(page, GlobalKey.new),
         measureKey: entry.renderKey,
       ),
@@ -931,12 +999,9 @@ class _PaginationWindowState extends State<_PaginationWindow> {
   Widget _ellipsis(BeuiPaginationGap direction, Key renderKey) {
     final back = direction == BeuiPaginationGap.start;
     final target = widget.current + (back ? -widget.jump : widget.jump);
-    final label = back
-        ? 'Back ${widget.jump} pages'
-        : 'Forward ${widget.jump} pages';
     return widget.makeButton(
       target: target,
-      label: label,
+      label: widget.strings(back ? 'back' : 'forward', {'count': widget.jump}),
       foreground: widget.colors.mutedForeground,
       child: _EllipsisGlyph(back: back, reduce: widget.reduce),
       key: ValueKey('pagination-gap-${direction.name}'),

@@ -4,15 +4,33 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_focusable_detector.dart';
 import 'digit_swap.dart';
 import 'tooltip.dart';
 
 const _purseMorph = CurvedMotion(Duration(milliseconds: 280), beuiEaseInOut);
 const _pressScale = 0.96;
+
+/// English strings for [BeuiCardFolder]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `cardFolder`, the same keys as the source's `cardFolderMessages`.
+/// `open` and `close` take `{title}`, `{lastFour}` and `{expiry}`; `actions`
+/// takes `{title}`.
+const Map<String, String> beuiCardFolderMessages = {
+  'open': 'Open {title}, card ending in {lastFour}, expires {expiry}',
+  'close': 'Close {title}, card ending in {lastFour}, expires {expiry}',
+  'showDetails': 'Show card details',
+  'hideDetails': 'Hide card details',
+  'expiry': 'Expiry',
+  'cvv': 'CVV',
+  'actions': 'Open actions for {title}',
+};
 
 /// A payment card tucked into an animated purse pocket.
 class BeuiCardFolder extends StatefulWidget {
@@ -33,6 +51,7 @@ class BeuiCardFolder extends StatefulWidget {
     this.semanticLabel,
     this.actionLabel,
     this.disabled = false,
+    this.labels,
     super.key,
   });
 
@@ -53,6 +72,10 @@ class BeuiCardFolder extends StatefulWidget {
   final String? actionLabel;
   final bool disabled;
 
+  /// Overrides any built-in string (see [beuiCardFolderMessages]). A direct
+  /// [semanticLabel] or [actionLabel] still wins.
+  final BeuiMessages? labels;
+
   @override
   State<BeuiCardFolder> createState() => _BeuiCardFolderState();
 }
@@ -66,6 +89,13 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
 
   bool get isOpen => widget.open ?? _open;
   bool get detailsVisible => widget.detailsVisible ?? _detailsVisible;
+
+  BeuiTranslator get _t => BeuiTranslator.of(
+    context,
+    'cardFolder',
+    beuiCardFolderMessages,
+    widget.labels,
+  );
 
   @override
   void dispose() {
@@ -97,9 +127,14 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
     final expandedNumber = digits.isEmpty
         ? lastFour
         : RegExp('.{1,4}').allMatches(digits).map((m) => m[0]!).join(' ');
+    final t = _t;
     final accessibleLabel =
         widget.semanticLabel ??
-        '${isOpen ? 'Close' : 'Open'} ${widget.title}, card ending in $lastFour, expires ${widget.expiry}';
+        t(isOpen ? 'close' : 'open', {
+          'title': widget.title,
+          'lastFour': lastFour,
+          'expiry': widget.expiry,
+        });
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -168,6 +203,7 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                           detailsVisible: detailsVisible,
                           disabled: widget.disabled,
                           onToggle: _toggleDetails,
+                          t: t,
                           colors: colors,
                         ),
                       ),
@@ -210,6 +246,7 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                           detailsVisible: detailsVisible,
                           disabled: widget.disabled,
                           onToggle: _toggleDetails,
+                          t: t,
                           colors: colors,
                         ),
                       ),
@@ -226,7 +263,7 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                       clipBehavior: Clip.none,
                       children: [
                         Positioned.fill(
-                          child: FocusableActionDetector(
+                          child: BeuiFocusableDetector(
                             focusNode: _folderFocus,
                             enabled: !widget.disabled,
                             onShowFocusHighlight: (visible) =>
@@ -278,7 +315,9 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                                         opacity: widget.disabled ? 0.5 : 1,
                                         child: CustomPaint(
                                           foregroundPainter: _focusVisible
-                                              ? _FolderFocusPainter(colors.ring)
+                                              ? _FolderFocusPainter(
+                                                  colors.focusRing,
+                                                )
                                               : null,
                                           child: child,
                                         ),
@@ -343,11 +382,14 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                           right: 0,
                           top: height / 2,
                           bottom: 0,
-                          child: ExcludeSemantics(
+                          child: ExcludeFocus(
                             excluding: isOpen,
-                            child: IgnorePointer(
-                              ignoring: isOpen,
-                              child: purseFront,
+                            child: ExcludeSemantics(
+                              excluding: isOpen,
+                              child: IgnorePointer(
+                                ignoring: isOpen,
+                                child: purseFront,
+                              ),
                             ),
                           ),
                         ),
@@ -371,7 +413,7 @@ class _BeuiCardFolderState extends State<BeuiCardFolder> {
                               child: _FolderControl(
                                 label:
                                     widget.actionLabel ??
-                                    'Open actions for ${widget.title}',
+                                    t('actions', {'title': widget.title}),
                                 onPressed: widget.disabled
                                     ? null
                                     : widget.onAction,
@@ -534,6 +576,7 @@ class _FolderControl extends StatefulWidget {
     this.toggled,
     this.tooltip = false,
     this.action = false,
+    this.dimension = 40,
   });
 
   final String label;
@@ -542,6 +585,7 @@ class _FolderControl extends StatefulWidget {
   final Widget child;
   final bool? toggled;
   final bool tooltip, action;
+  final double dimension;
 
   @override
   State<_FolderControl> createState() => _FolderControlState();
@@ -574,7 +618,7 @@ class _FolderControlState extends State<_FolderControl> {
         : (_hovered && enabled
               ? widget.colors.foreground
               : widget.colors.mutedForeground);
-    Widget control = FocusableActionDetector(
+    Widget control = BeuiFocusableDetector(
       focusNode: _focusNode,
       enabled: enabled,
       mouseCursor: enabled
@@ -610,7 +654,7 @@ class _FolderControlState extends State<_FolderControl> {
           child: Opacity(
             opacity: enabled ? 1 : 0.5,
             child: SizedBox.square(
-              dimension: 40,
+              dimension: widget.dimension,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
@@ -621,7 +665,7 @@ class _FolderControlState extends State<_FolderControl> {
                       ? Border.all(
                           color: widget.action
                               ? Colors.white
-                              : widget.colors.ring,
+                              : widget.colors.focusRing,
                           width: 2,
                         )
                       : null,
@@ -749,109 +793,135 @@ class _PocketDetails extends StatelessWidget {
     required this.disabled,
     required this.onToggle,
     required this.colors,
+    required this.t,
   });
   final String title, expiry, cvv, cardNumber;
   final bool detailsVisible, disabled;
   final VoidCallback onToggle;
   final BeuiColors colors;
+  final BeuiTranslator t;
 
+  // The pocket is a drawing of a fixed shape, so at large text sizes the
+  // fields and the number fill the room they have and stop there, instead of
+  // running over its edge.
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => Padding(
       padding: EdgeInsets.symmetric(
         horizontal: constraints.maxWidth * 0.05,
-        vertical: 16,
+        vertical: 12, // py-3
       ),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _FolderControl(
-                colors: colors,
-                label: detailsVisible
-                    ? 'Hide card details'
-                    : 'Show card details',
-                toggled: detailsVisible,
-                onPressed: disabled ? null : onToggle,
-                tooltip: true,
-                child: _PrivacyIcon(visible: detailsVisible),
-              ),
-              const Spacer(),
-              IgnorePointer(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8, right: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      _MiniField(
-                        label: 'Expiry',
-                        value: expiry,
-                        colors: colors,
-                      ),
-                      const SizedBox(width: 14),
-                      _MiniField(
-                        label: 'CVV',
-                        value: cvv,
-                        colors: colors,
-                        animate: true,
-                        revealed: detailsVisible,
-                      ),
-                    ],
+      child: LayoutBuilder(
+        builder: (context, inner) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(child: _nameAndNumber(inner.maxWidth)),
+            ),
+            Positioned(
+              top: 4, // pt-1
+              right: 8, // pr-2
+              child: IgnorePointer(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: math.max(0, inner.maxWidth - 52),
+                    maxHeight: inner.maxHeight * 0.5,
                   ),
-                ),
-              ),
-            ],
-          ),
-          const Spacer(),
-          IgnorePointer(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 18,
-                      height: 1.25,
-                      fontWeight: FontWeight.w500,
-                      color: colors.foreground,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        _MiniField(
+                          label: t('expiry'),
+                          value: expiry,
+                          colors: colors,
+                        ),
+                        const SizedBox(width: 14),
+                        _MiniField(
+                          label: t('cvv'),
+                          value: cvv,
+                          colors: colors,
+                          animate: true,
+                          revealed: detailsVisible,
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 16),
-                BeuiDigitSwap(
-                  value: cardNumber,
-                  animationKey: detailsVisible ? 'revealed' : 'masked',
-                  direction: detailsVisible
-                      ? BeuiDigitSwapDirection.up
-                      : BeuiDigitSwapDirection.down,
-                  suffixLength: 4,
-                  glyphStyle: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    letterSpacing: 0.96,
-                    color: detailsVisible
-                        ? colors.foreground
-                        : colors.mutedForeground,
-                  ),
-                  suffixStyle: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    letterSpacing: 0.96,
-                    color: colors.foreground,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+            Positioned(
+              left: 0,
+              top: 0,
+              child: _FolderControl(
+                colors: colors,
+                label: detailsVisible ? t('hideDetails') : t('showDetails'),
+                toggled: detailsVisible,
+                onPressed: disabled ? null : onToggle,
+                tooltip: true,
+                dimension: 36, // size-9
+                child: _PrivacyIcon(visible: detailsVisible),
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );
+
+  Widget _nameAndNumber(double width) {
+    TextStyle digits(Color color) => TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 12,
+      letterSpacing: 0.96,
+      color: color,
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 18,
+              height: 1.25,
+              fontWeight: FontWeight.w500,
+              color: colors.foreground,
+            ),
+          ),
+        ),
+        const SizedBox(width: 16),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width * 0.6),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: BeuiDigitSwap(
+              value: cardNumber,
+              animationKey: detailsVisible ? 'revealed' : 'masked',
+              direction: detailsVisible
+                  ? BeuiDigitSwapDirection.up
+                  : BeuiDigitSwapDirection.down,
+              suffixLength: 4,
+              glyphStyle: digits(
+                detailsVisible ? colors.foreground : colors.mutedForeground,
+              ),
+              suffixStyle: digits(colors.foreground),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _MiniField extends StatelessWidget {
@@ -873,10 +943,10 @@ class _MiniField extends StatelessWidget {
       Text(
         label.toUpperCase(),
         style: TextStyle(
-          fontSize: 9,
-          height: 1.5,
+          fontSize: 11, // text-[11px]
+          height: 1, // leading-none
           fontWeight: FontWeight.w500,
-          letterSpacing: 1.08,
+          letterSpacing: 1.32, // tracking-[0.12em] at 11px
           color: colors.mutedForeground.withValues(alpha: 0.65),
         ),
       ),

@@ -1,19 +1,21 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_dashed_border.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
-import 'file_upload.dart' show beuiFormatBytes;
+import '_focusable_detector.dart';
+import 'file_upload.dart' show beuiFormatBytes, beuiFormatDigits;
 import 'upload_acquisition.dart' show pickUploadFiles, uploadDropTarget;
 import 'upload_acquisition_capability.dart'
     show UploadFileCapability, UploadPickerOperation;
@@ -56,6 +58,67 @@ const _waveformCycle = Duration(milliseconds: 550);
 
 /// Per-bar stagger inside the waveform pulse (source `delay: index * 0.018`).
 const _waveformBarStagger = 0.018;
+
+/// English strings for [BeuiAttachmentUpload]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `attachmentUpload`, the same keys as the source's
+/// `attachmentUploadMessages`. `{name}` fills the per-attachment labels,
+/// `{count}` and `{max}` fill `limitDescription`, `{size}` fills `description`.
+const Map<String, String> beuiAttachmentUploadMessages = {
+  'title': 'Drag and drop or browse files',
+  'description': 'Maximum {size} file size',
+  'attachments': 'Attachments',
+  'input': 'Upload attachments',
+  'limitTitle': 'Attachment limit reached',
+  'limitDescription': '{count} of {max} attachments added',
+  'uploading': 'Uploading {name}',
+  'uploadComplete': 'Upload complete',
+  'uploadCompleteFor': 'Upload complete for {name}',
+  'removingAttachment': 'Removing attachment',
+  'removing': 'Removing {name}',
+  'uploadFailed': 'Upload failed',
+  'uploadFailedFor': 'Upload failed for {name}',
+  'retryUpload': 'Retry upload',
+  'retry': 'Retry {name}',
+  'removeAttachment': 'Remove attachment',
+  'remove': 'Remove {name}',
+  'clickToPreview': 'Click to preview',
+  'preview': 'Preview {name}',
+  'previewOf': 'Preview of {name}',
+  'closePreview': 'Close image preview',
+  'play': 'Play {name}',
+  'pause': 'Pause {name}',
+  'open': 'Open {name}',
+  'web': 'Web',
+};
+
+/// Tailwind `shadow-xl`: `0 20px 25px -5px` and `0 8px 10px -6px`, both black at
+/// 10%. Blur B maps to Flutter `blurRadius` (B/2 − 0.5) / 0.57735.
+const List<BoxShadow> _attachmentShadowXl = [
+  BoxShadow(
+    color: Color(0x1A000000),
+    offset: Offset(0, 20),
+    blurRadius: 20.78,
+    spreadRadius: -5,
+  ),
+  BoxShadow(
+    color: Color(0x1A000000),
+    offset: Offset(0, 8),
+    blurRadius: 7.79,
+    spreadRadius: -6,
+  ),
+];
+
+/// Tailwind `shadow-2xl`: `0 25px 50px -12px` at 25%.
+const List<BoxShadow> _attachmentShadow2xl = [
+  BoxShadow(
+    color: Color(0x40000000),
+    offset: Offset(0, 25),
+    blurRadius: 42.43,
+    spreadRadius: -12,
+  ),
+];
 
 // ---------------------------------------------------------------------------
 // Public data model
@@ -262,8 +325,10 @@ class BeuiAttachmentUploadController {
 /// Source `formatBytes`, on top of the shared [beuiFormatBytes]: this call
 /// site shows no size chip at all for an absent/zero size, rather than
 /// `beuiFormatBytes`'s `'0 B'`.
-String? _formatBytes(int? bytes) =>
-    bytes == null || bytes <= 0 ? null : beuiFormatBytes(bytes);
+String? _formatBytes(int? bytes, [BeuiNumberFormatter? formatNumber]) =>
+    bytes == null || bytes <= 0
+    ? null
+    : beuiFormatBytes(bytes, formatNumber: formatNumber);
 
 /// Source `formatDuration` — `m:ss`, clamped at zero.
 String _formatDuration(Duration? value) {
@@ -272,12 +337,12 @@ String _formatDuration(Duration? value) {
   return '$minutes:${(seconds % 60).toString().padLeft(2, '0')}';
 }
 
-/// Source `formatMaxSize` — MB, dropping a trailing `.0`.
-String _formatMaxSize(int bytes) {
+/// Source `formatMaxSize` — MB, dropping a trailing `.0`. The number goes
+/// through the app's formatter; the unit stays `MB`.
+String _formatMaxSize(int bytes, [BeuiNumberFormatter? formatNumber]) {
   final megabytes = bytes / (1024 * 1024);
-  final text = megabytes == megabytes.roundToDouble()
-      ? megabytes.toStringAsFixed(0)
-      : megabytes.toStringAsFixed(1);
+  final whole = megabytes == megabytes.roundToDouble();
+  final text = beuiFormatDigits(megabytes, whole ? 0 : 1, formatNumber);
   return '$text MB';
 }
 
@@ -331,9 +396,10 @@ class BeuiAttachmentUpload extends StatefulWidget {
     this.enableDrop = true,
     this.disabled = false,
     this.dragging = false,
-    this.title = 'Drag and drop or browse files',
+    this.title,
     this.description,
-    this.attachmentsLabel = 'Attachments',
+    this.attachmentsLabel,
+    this.labels,
     super.key,
   });
 
@@ -450,14 +516,19 @@ class BeuiAttachmentUpload extends StatefulWidget {
   /// 1.006.
   final bool dragging;
 
-  /// Dropzone headline.
-  final String title;
+  /// Dropzone headline. Defaults to 'Drag and drop or browse files'.
+  final String? title;
 
   /// Dropzone byline. Defaults to `Maximum <maxFileSize> file size`.
   final String? description;
 
-  /// Heading above the attachment list.
-  final String attachmentsLabel;
+  /// Heading above the attachment list. Defaults to 'Attachments'.
+  final String? attachmentsLabel;
+
+  /// Overrides any built-in string. `{name}` fills the per-attachment labels;
+  /// `{count}` and `{max}` fill `limitDescription`; `{size}` fills
+  /// `description`. Wins over `BeuiLocaleProvider`.
+  final Map<String, String>? labels;
 
   @override
   State<BeuiAttachmentUpload> createState() => _BeuiAttachmentUploadState();
@@ -525,6 +596,12 @@ class _BeuiAttachmentUploadState extends State<BeuiAttachmentUpload> {
   @override
   void didUpdateWidget(BeuiAttachmentUpload oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A controlled `value` going back to null hands the list back to the
+    // uncontrolled state, which starts again from `defaultValue`. Rows the
+    // controlled list had are no longer in it, so they animate out.
+    if (oldWidget.value != null && widget.value == null) {
+      _internal = List.of(widget.defaultValue);
+    }
     if (oldWidget.controller != widget.controller) {
       if (oldWidget.controller?._state == this) {
         oldWidget.controller!._state = null;
@@ -966,17 +1043,30 @@ class _BeuiAttachmentUploadState extends State<BeuiAttachmentUpload> {
     final maxReached = items.length >= widget.maxFiles;
     final uploadOrder = _uploadingIds.toList();
     final acquisitionEnabled = !widget.disabled && !maxReached;
+    final t = BeuiTranslator.of(
+      context,
+      'attachmentUpload',
+      beuiAttachmentUploadMessages,
+      widget.labels,
+    );
+    final formatNumber = BeuiLocaleProvider.maybeOf(context)?.formatNumber;
     final dropzone = _Dropzone(
       colors: colors,
       reduce: reduce,
       dragging: widget.dragging || _dropDragging,
       enabled: acquisitionEnabled,
       dimmed: widget.disabled || maxReached,
-      title: maxReached ? 'Attachment limit reached' : widget.title,
+      title: maxReached ? t('limitTitle') : (widget.title ?? t('title')),
       description: maxReached
-          ? '${items.length} of ${widget.maxFiles} attachments added'
-          : widget.description ??
-                'Maximum ${_formatMaxSize(widget.maxFileSize)} file size',
+          ? t('limitDescription', {
+              'count': items.length,
+              'max': widget.maxFiles,
+            })
+          : (widget.description ??
+                t('description', {
+                  'size': _formatMaxSize(widget.maxFileSize, formatNumber),
+                })),
+      inputLabel: t('input'),
       onBrowse: _activate,
     );
     final acquisitionDropzone = uploadDropTarget(
@@ -1010,10 +1100,10 @@ class _BeuiAttachmentUploadState extends State<BeuiAttachmentUpload> {
                 Semantics(
                   header: true,
                   child: Text(
-                    widget.attachmentsLabel,
+                    widget.attachmentsLabel ?? t('attachments'),
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500, // font-medium
                       color: colors.foreground,
                     ),
                   ),
@@ -1030,6 +1120,7 @@ class _BeuiAttachmentUploadState extends State<BeuiAttachmentUpload> {
                           key: ValueKey(entry.item.id),
                           item: entry.displayItem ?? entry.item,
                           colors: colors,
+                          t: t,
                           reduce: reduce,
                           exiting: entry.exiting,
                           arrivalIndex: uploadOrder.indexOf(entry.item.id),
@@ -1100,8 +1191,20 @@ class _BeuiAttachmentUploadState extends State<BeuiAttachmentUpload> {
       ],
     );
 
+    // The overlay stays in the tree whether or not a preview is open. Wrapping
+    // the workspace only while a preview shows would re-parent every row on
+    // open and close: their state and focus nodes would be rebuilt, and focus
+    // could not return to the thumbnail that opened the preview.
     final preview = _previewItem;
-    if (preview == null) return workspace;
+
+    // Under the overlay the workspace shares a semantics boundary with the
+    // overlay, which merged every row's label into the dropzone's. Making the
+    // workspace its own explicit container keeps each row a node of its own.
+    final boundedWorkspace = Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: workspace,
+    );
 
     // The source portals the preview through `createPortal(document.body)`;
     // repo-wide, floating surfaces go through BeuiOverlay (spec §6 "decide
@@ -1113,17 +1216,24 @@ class _BeuiAttachmentUploadState extends State<BeuiAttachmentUpload> {
       // Static glass backdrop (`backdrop-blur-xl` = 24px) — the documented
       // glass exception to the ≤10px animated-blur cap.
       barrierBlur: reduce ? 0 : beuiBlurSigma(24),
-      enterDuration: const Duration(milliseconds: 200),
-      exitDuration: const Duration(milliseconds: 160),
-      overlayBuilder: (context, animation, _) => _ImagePreviewLayer(
-        item: preview,
-        origin: _previewOrigin,
-        colors: colors,
-        reduce: reduce,
-        animation: animation,
-        onClose: _closePreview,
-      ),
-      child: workspace,
+      barrierLabel: t('closePreview'),
+      // The source runs the backdrop and the panel on one 0.2s EASE_OUT
+      // transition both ways, and 0.1s on entry under reduced motion.
+      enterDuration: Duration(milliseconds: reduce ? 100 : 200),
+      exitDuration: const Duration(milliseconds: 200),
+      overlayBuilder: (context, animation, _) => preview == null
+          ? const SizedBox.shrink()
+          : _ImagePreviewLayer(
+              item: preview,
+              origin: _previewOrigin,
+              colors: colors,
+              reduce: reduce,
+              animation: animation,
+              open: _previewOpen,
+              onClose: _closePreview,
+              t: t,
+            ),
+      child: boundedWorkspace,
     );
   }
 
@@ -1143,6 +1253,7 @@ class _Dropzone extends StatefulWidget {
     required this.dimmed,
     required this.title,
     required this.description,
+    required this.inputLabel,
     required this.onBrowse,
   });
 
@@ -1153,6 +1264,9 @@ class _Dropzone extends StatefulWidget {
   final bool dimmed;
   final String title;
   final String description;
+
+  /// The control's accessible name (source `aria-label` on the file input).
+  final String inputLabel;
   final VoidCallback? onBrowse;
 
   @override
@@ -1173,9 +1287,9 @@ class _DropzoneState extends State<_Dropzone> {
     final colors = widget.colors;
     final dragging = widget.dragging;
 
-    // Inner dashed frame: `absolute inset-2 rounded-[1.5rem] border-dashed`.
+    // Inner dashed frame: `absolute inset-2 rounded-2xl border-dashed`.
     final frameColor = dragging
-        ? colors.foreground.withValues(alpha: 0.65)
+        ? colors.foreground.withValues(alpha: 0.65) // border-foreground/65
         : colors.mutedForeground.withValues(alpha: _hovered ? 0.45 : 0.25);
 
     // Glyph shell: y -4 / scale 1.08 while dragging (ITEM_TRANSITION).
@@ -1191,37 +1305,39 @@ class _DropzoneState extends State<_Dropzone> {
         height: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
+          // group-data-[dragging=true]:bg-primary, group-hover:bg-muted/80
           color: dragging
-              ? colors.foreground
+              ? colors.primary
               : colors.muted.withValues(
                   alpha: _hovered ? colors.muted.a * 0.8 : colors.muted.a,
                 ),
-          borderRadius: BorderRadius.circular(16), // rounded-2xl
+          shape: BoxShape.circle, // rounded-full
         ),
         child: Icon(
           LucideIcons.upload,
           size: 18,
-          color: dragging ? colors.background : colors.foreground,
+          color: dragging ? colors.primaryForeground : colors.foreground,
         ),
       ),
     );
 
+    // The outer zone is `rounded-3xl bg-muted/65`, `hover:bg-muted/85` and
+    // solid `bg-muted` while dragging.
+    final zoneAlpha = dragging ? 1.0 : (_hovered ? 0.85 : 0.65);
     Widget zone = BeuiFocusRing(
       focused: _focusVisible,
-      borderRadius: BorderRadius.circular(32), // rounded-[2rem]
+      borderRadius: BorderRadius.circular(24), // rounded-3xl
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: colors.muted.withValues(
-            alpha: colors.muted.a * (_hovered ? 0.85 : 0.65),
-          ),
-          borderRadius: BorderRadius.circular(32), // rounded-[2rem]
+          color: colors.muted.withValues(alpha: colors.muted.a * zoneAlpha),
+          borderRadius: BorderRadius.circular(24), // rounded-3xl
         ),
         child: Padding(
           padding: const EdgeInsets.all(8), // p-2 → the dashed frame's inset
           child: CustomPaint(
-            painter: _DashedFramePainter(
+            painter: BeuiDashedFramePainter(
               color: frameColor,
-              radius: 24, // rounded-[1.5rem]
+              radius: 16, // rounded-2xl
               fill: dragging
                   ? colors.muted.withValues(alpha: colors.muted.a * 0.2)
                   : colors.background,
@@ -1243,7 +1359,7 @@ class _DropzoneState extends State<_Dropzone> {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500, // font-medium
                         letterSpacing: -0.14, // tracking-[-0.01em]
                         color: colors.foreground,
                       ),
@@ -1292,9 +1408,9 @@ class _DropzoneState extends State<_Dropzone> {
     return Semantics(
       button: true,
       enabled: widget.enabled,
-      label: 'Upload attachments',
-      onTap: widget.enabled ? _activate : null,
-      child: FocusableActionDetector(
+      label: widget.inputLabel,
+      hint: '${widget.title}. ${widget.description}',
+      child: BeuiFocusableDetector(
         enabled: widget.enabled,
         mouseCursor: widget.enabled
             ? SystemMouseCursors.click
@@ -1321,55 +1437,11 @@ class _DropzoneState extends State<_Dropzone> {
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
           onTap: widget.enabled ? _activate : null,
-          child: zone,
+          child: ExcludeSemantics(child: zone),
         ),
       ),
     );
   }
-}
-
-/// The dropzone's `border-dashed` inner frame. CSS dashed borders have no
-/// Flutter analog, so the stroke is walked with [PathMetric] — same "hand-drawn
-/// marks become CustomPaint, never an asset" rule as spec §3.
-class _DashedFramePainter extends CustomPainter {
-  const _DashedFramePainter({
-    required this.color,
-    required this.radius,
-    required this.fill,
-  });
-
-  final Color color;
-  final double radius;
-  final Color fill;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      Radius.circular(radius),
-    );
-    canvas.drawRRect(rrect, Paint()..color = fill);
-
-    final path = Path()..addRRect(rrect.deflate(0.5));
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    const dash = 6.0;
-    const gap = 4.0;
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final end = math.min(distance + dash, metric.length);
-        canvas.drawPath(metric.extractPath(distance, end), stroke);
-        distance = end + gap;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedFramePainter old) =>
-      old.color != color || old.radius != radius || old.fill != fill;
 }
 
 // ---------------------------------------------------------------------------
@@ -1383,6 +1455,7 @@ class _AttachmentRow extends StatefulWidget {
   const _AttachmentRow({
     required this.item,
     required this.colors,
+    required this.t,
     required this.reduce,
     required this.exiting,
     required this.arrivalIndex,
@@ -1405,6 +1478,9 @@ class _AttachmentRow extends StatefulWidget {
 
   final BeuiAttachmentUploadItem item;
   final BeuiColors colors;
+
+  /// The component's translator; see [beuiAttachmentUploadMessages].
+  final BeuiTranslator t;
   final bool reduce;
   final bool exiting;
   final int arrivalIndex;
@@ -1425,6 +1501,24 @@ class _AttachmentRow extends StatefulWidget {
 
   @override
   State<_AttachmentRow> createState() => _AttachmentRowState();
+}
+
+/// Switches a row off as it leaves. Its buttons are still on screen while it
+/// folds away, and a second press would report a second removal.
+class _Leaving extends StatelessWidget {
+  const _Leaving({required this.leaving, required this.child});
+
+  final bool leaving;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: leaving,
+    child: ExcludeFocus(
+      excluding: leaving,
+      child: ExcludeSemantics(excluding: leaving, child: child),
+    ),
+  );
 }
 
 class _AttachmentRowState extends State<_AttachmentRow> {
@@ -1523,34 +1617,38 @@ class _AttachmentRowState extends State<_AttachmentRow> {
             ),
           );
         },
-        child: _RowBody(
-          item: widget.item,
-          colors: widget.colors,
-          reduce: widget.reduce,
-          playing: widget.playing,
-          uploading: widget.uploading,
-          uploadComplete: widget.uploadComplete,
-          failed: widget.failed,
-          removing: widget.removing,
-          retryable: widget.retryable,
-          thumbKey: _thumbKey,
-          onRemove: widget.onRemove,
-          onRetry: widget.onRetry,
-          onCancel: widget.onCancel,
-          onSeek: widget.onSeek,
-          onAudioToggle: widget.onAudioToggle,
-          onOpenLink: widget.onOpenLink,
-          onPreview: widget.onPreview == null
-              ? null
-              : () {
-                  final box =
-                      _thumbKey.currentContext?.findRenderObject()
-                          as RenderBox?;
-                  final origin = box == null
-                      ? Rect.zero
-                      : box.localToGlobal(Offset.zero) & box.size;
-                  widget.onPreview!(origin);
-                },
+        child: _Leaving(
+          leaving: widget.exiting,
+          child: _RowBody(
+            item: widget.item,
+            colors: widget.colors,
+            t: widget.t,
+            reduce: widget.reduce,
+            playing: widget.playing,
+            uploading: widget.uploading,
+            uploadComplete: widget.uploadComplete,
+            failed: widget.failed,
+            removing: widget.removing,
+            retryable: widget.retryable,
+            thumbKey: _thumbKey,
+            onRemove: widget.onRemove,
+            onRetry: widget.onRetry,
+            onCancel: widget.onCancel,
+            onSeek: widget.onSeek,
+            onAudioToggle: widget.onAudioToggle,
+            onOpenLink: widget.onOpenLink,
+            onPreview: widget.onPreview == null
+                ? null
+                : () {
+                    final box =
+                        _thumbKey.currentContext?.findRenderObject()
+                            as RenderBox?;
+                    final origin = box == null
+                        ? Rect.zero
+                        : box.localToGlobal(Offset.zero) & box.size;
+                    widget.onPreview!(origin);
+                  },
+          ),
         ),
       ),
     );
@@ -1561,6 +1659,7 @@ class _RowBody extends StatelessWidget {
   const _RowBody({
     required this.item,
     required this.colors,
+    required this.t,
     required this.reduce,
     required this.playing,
     required this.uploading,
@@ -1580,6 +1679,7 @@ class _RowBody extends StatelessWidget {
 
   final BeuiAttachmentUploadItem item;
   final BeuiColors colors;
+  final BeuiTranslator t;
   final bool reduce;
   final bool playing;
   final bool uploading;
@@ -1616,6 +1716,7 @@ class _RowBody extends StatelessWidget {
             colors: colors,
             reduce: reduce,
             onPreview: onPreview,
+            t: t,
           )
         : SizedBox(
             width: 28, // size-7
@@ -1635,6 +1736,8 @@ class _RowBody extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(color: colors.background),
           child: Stack(
+            // `items-center`: one line of text sits in the middle of the 48px.
+            alignment: AlignmentDirectional.centerStart,
             children: [
               if (failed)
                 Positioned.fill(
@@ -1650,8 +1753,8 @@ class _RowBody extends StatelessWidget {
                   // simulation as the fallback.
                   progress: item.progress,
                   label: item.progress == null
-                      ? 'Uploading ${item.name}'
-                      : 'Uploading ${item.name}, '
+                      ? t('uploading', {'name': item.name})
+                      : '${t('uploading', {'name': item.name})}, '
                             '${(item.progress! * 100).round()}%',
                   // bg-emerald-400/25 · dark:bg-emerald-500/20
                   color: isDark
@@ -1696,6 +1799,7 @@ class _RowBody extends StatelessWidget {
               state: _actionState,
               label: item.name,
               colors: colors,
+              t: t,
               reduce: reduce,
               retryable: retryable,
               onRemove: onRemove,
@@ -1709,8 +1813,9 @@ class _RowBody extends StatelessWidget {
   }
 
   List<Widget> _fileSlots(BuildContext context) {
-    final size = _formatBytes(item.size);
-    final trailing = item.kind == BeuiAttachmentKind.link ? 'Web' : size;
+    final formatNumber = BeuiLocaleProvider.maybeOf(context)?.formatNumber;
+    final size = _formatBytes(item.size, formatNumber);
+    final trailing = item.kind == BeuiAttachmentKind.link ? t('web') : size;
     return [
       Expanded(
         child: Column(
@@ -1729,7 +1834,7 @@ class _RowBody extends StatelessWidget {
             ),
             if (failed)
               Text(
-                item.error ?? 'Upload failed',
+                item.error ?? t('uploadFailed'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 11, color: colors.destructive),
@@ -1745,10 +1850,9 @@ class _RowBody extends StatelessWidget {
       if (onOpenLink != null && item.kind == BeuiAttachmentKind.link)
         _IconButton(
           icon: BeuiAgentTheme.of(context).icons.externalLink,
-          semanticsLabel: 'Open ${item.name}',
-          tooltip: 'Open link',
+          semanticsLabel: t('open', {'name': item.name}),
           size: 32, // size-8
-          radius: 8, // rounded-lg
+          radius: 16, // rounded-full
           iconSize: 16,
           colors: colors,
           reduce: reduce,
@@ -1802,6 +1906,7 @@ class _RowBody extends StatelessWidget {
         colors: colors,
         reduce: reduce,
         onPressed: onAudioToggle,
+        t: t,
       ),
     ];
   }
@@ -1999,7 +2104,8 @@ class _WaveformState extends State<_Waveform>
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
-    final active = colors.foreground;
+    // Played bars take bg-primary; the rest stay muted.
+    final active = colors.primary;
     final inactive = colors.mutedForeground.withValues(alpha: 0.35);
     final cycleSeconds = _waveformCycle.inMilliseconds / 1000;
 
@@ -2012,6 +2118,8 @@ class _WaveformState extends State<_Waveform>
           child: AnimatedBuilder(
             animation: _pulse,
             builder: (context, _) => Row(
+              // Time runs left to right in any language, as [_seekAt] reads it.
+              textDirection: TextDirection.ltr,
               mainAxisSize: MainAxisSize.min,
               spacing: 3, // gap-[3px]
               children: [
@@ -2042,7 +2150,7 @@ class _WaveformState extends State<_Waveform>
       ),
       onIncrease: () => _seekFraction(widget.progress + 0.05),
       onDecrease: () => _seekFraction(widget.progress - 0.05),
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.arrowRight): _SeekIntent(0.05),
@@ -2181,6 +2289,7 @@ class _PlayToggle extends StatefulWidget {
     required this.colors,
     required this.reduce,
     required this.onPressed,
+    required this.t,
   });
 
   final bool playing;
@@ -2188,6 +2297,7 @@ class _PlayToggle extends StatefulWidget {
   final BeuiColors colors;
   final bool reduce;
   final VoidCallback? onPressed;
+  final BeuiTranslator t;
 
   @override
   State<_PlayToggle> createState() => _PlayToggleState();
@@ -2208,7 +2318,7 @@ class _PlayToggleState extends State<_PlayToggle> {
         height: 36,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: colors.foreground,
+          color: colors.primary, // bg-primary
           shape: BoxShape.circle,
         ),
         child: AnimatedSwitcher(
@@ -2230,7 +2340,7 @@ class _PlayToggleState extends State<_PlayToggle> {
             child: CustomPaint(
               painter: _PlayGlyphPainter(
                 playing: widget.playing,
-                color: colors.background,
+                color: colors.primaryForeground, // text-primary-foreground
               ),
             ),
           ),
@@ -2249,9 +2359,11 @@ class _PlayToggleState extends State<_PlayToggle> {
 
     return Semantics(
       button: true,
-      label: '${widget.playing ? 'Pause' : 'Play'} ${widget.label}',
-      onTap: widget.onPressed,
-      child: FocusableActionDetector(
+      label: widget.t(widget.playing ? 'pause' : 'play', {
+        'name': widget.label,
+      }),
+      enabled: widget.onPressed != null,
+      child: BeuiFocusableDetector(
         enabled: widget.onPressed != null,
         mouseCursor: SystemMouseCursors.click,
         shortcuts: const <ShortcutActivator, Intent>{
@@ -2287,6 +2399,7 @@ class _RowAction extends StatelessWidget {
     required this.state,
     required this.label,
     required this.colors,
+    required this.t,
     required this.reduce,
     required this.retryable,
     required this.onRemove,
@@ -2296,6 +2409,7 @@ class _RowAction extends StatelessWidget {
   final _RowActionState state;
   final String label;
   final BeuiColors colors;
+  final BeuiTranslator t;
   final bool reduce;
   final bool retryable;
   final VoidCallback onRemove;
@@ -2317,7 +2431,7 @@ class _RowAction extends StatelessWidget {
           semanticsLabel: 'Cancel upload of $label',
           tooltip: 'Cancel upload',
           size: 36,
-          radius: 12,
+          radius: 18, // rounded-full
           iconSize: 16,
           colors: colors,
           reduce: reduce,
@@ -2329,11 +2443,11 @@ class _RowAction extends StatelessWidget {
 
       case _RowActionState.complete:
         return BeuiTooltip(
-          content: const Text('Upload complete'),
+          content: Text(t('uploadComplete')),
           delay: const Duration(milliseconds: 100),
           child: Semantics(
             liveRegion: true,
-            label: 'Upload complete for $label',
+            label: t('uploadCompleteFor', {'name': label}),
             child: SingleMotionBuilder(
               value: 1,
               from: 0,
@@ -2366,11 +2480,11 @@ class _RowAction extends StatelessWidget {
 
       case _RowActionState.removing:
         return BeuiTooltip(
-          content: const Text('Removing attachment'),
+          content: Text(t('removingAttachment')),
           delay: const Duration(milliseconds: 100),
           child: Semantics(
             liveRegion: true,
-            label: 'Removing $label',
+            label: t('removing', {'name': label}),
             child: SizedBox(
               width: 36,
               height: 36,
@@ -2388,11 +2502,11 @@ class _RowAction extends StatelessWidget {
       case _RowActionState.failed:
         if (!retryable) {
           return BeuiTooltip(
-            content: const Text('Upload failed'),
+            content: Text(t('uploadFailed')),
             delay: const Duration(milliseconds: 100),
             child: Semantics(
               liveRegion: true,
-              label: 'Upload failed for $label',
+              label: t('uploadFailedFor', {'name': label}),
               child: SizedBox(
                 width: 36,
                 height: 36,
@@ -2407,10 +2521,10 @@ class _RowAction extends StatelessWidget {
         }
         return _IconButton(
           icon: LucideIcons.rotate_ccw,
-          semanticsLabel: 'Retry $label',
-          tooltip: 'Retry upload',
+          semanticsLabel: t('retry', {'name': label}),
+          tooltip: t('retryUpload'),
           size: 36,
-          radius: 12, // rounded-xl
+          radius: 18, // rounded-full
           iconSize: 16,
           colors: colors,
           reduce: reduce,
@@ -2423,10 +2537,10 @@ class _RowAction extends StatelessWidget {
       case _RowActionState.idle:
         return _IconButton(
           icon: LucideIcons.x,
-          semanticsLabel: 'Remove $label',
-          tooltip: 'Remove attachment',
+          semanticsLabel: t('remove', {'name': label}),
+          tooltip: t('removeAttachment'),
           size: 36,
-          radius: 12,
+          radius: 18, // rounded-full
           iconSize: 16,
           colors: colors,
           reduce: reduce,
@@ -2477,7 +2591,8 @@ class _IconButton extends StatefulWidget {
   const _IconButton({
     required this.icon,
     required this.semanticsLabel,
-    required this.tooltip,
+    this.tooltip,
+    this.autofocus = false,
     required this.size,
     required this.radius,
     required this.iconSize,
@@ -2493,7 +2608,14 @@ class _IconButton extends StatefulWidget {
 
   final IconData icon;
   final String semanticsLabel;
-  final String tooltip;
+
+  /// The hover hint, or null for no tooltip (the source has none on this
+  /// control).
+  final String? tooltip;
+
+  /// Takes initial focus when its subtree opens: the preview's close button
+  /// does, so the overlay's trap has something to land on.
+  final bool autofocus;
   final double size;
   final double radius;
   final double iconSize;
@@ -2550,39 +2672,43 @@ class _IconButtonState extends State<_IconButton> {
       child: button,
     );
 
-    return BeuiTooltip(
-      content: Text(widget.tooltip),
-      delay: const Duration(milliseconds: 100),
-      child: Semantics(
-        button: true,
-        label: widget.semanticsLabel,
-        onTap: widget.onPressed,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onPressed();
-                return null;
-              },
-            ),
-          },
-          onShowFocusHighlight: (value) =>
-              setState(() => _focusVisible = value),
-          onShowHoverHighlight: (value) => setState(() => _hovered = value),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (_) => setState(() => _pressed = true),
-            onTapUp: (_) => setState(() => _pressed = false),
-            onTapCancel: () => setState(() => _pressed = false),
-            onTap: widget.onPressed,
-            child: button,
+    final control = Semantics(
+      button: true,
+      label: widget.semanticsLabel,
+      child: BeuiFocusableDetector(
+        autofocus: widget.autofocus,
+        mouseCursor: SystemMouseCursors.click,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed();
+              return null;
+            },
           ),
+        },
+        onShowFocusHighlight: (value) => setState(() => _focusVisible = value),
+        onShowHoverHighlight: (value) => setState(() => _hovered = value),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTap: widget.onPressed,
+          child: button,
         ),
+      ),
+    );
+    final tooltip = widget.tooltip;
+    if (tooltip == null) return control;
+    return MergeSemantics(
+      child: BeuiTooltip(
+        content: Text(tooltip),
+        delay: const Duration(milliseconds: 100),
+        child: control,
       ),
     );
   }
@@ -2596,6 +2722,7 @@ class _ImageThumbnail extends StatefulWidget {
     required this.colors,
     required this.reduce,
     required this.onPreview,
+    required this.t,
     super.key,
   });
 
@@ -2603,14 +2730,40 @@ class _ImageThumbnail extends StatefulWidget {
   final BeuiColors colors;
   final bool reduce;
   final VoidCallback? onPreview;
+  final BeuiTranslator t;
 
   @override
   State<_ImageThumbnail> createState() => _ImageThumbnailState();
 }
 
+/// Hover delay before the preview card opens (source `delay={160}`).
+const _previewCardDelay = Duration(milliseconds: 160);
+
 class _ImageThumbnailState extends State<_ImageThumbnail> {
+  final LayerLink _link = LayerLink();
+  final OverlayPortalController _card = OverlayPortalController();
+  Timer? _hoverTimer;
   bool _pressed = false;
   bool _focusVisible = false;
+
+  @override
+  void dispose() {
+    _hoverTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Hover opens after [_previewCardDelay]; keyboard focus opens at once, as
+  /// the source's tooltip does on focus.
+  void _setHovered(bool hovered) {
+    _hoverTimer?.cancel();
+    if (hovered) {
+      _hoverTimer = Timer(_previewCardDelay, () {
+        if (mounted) _card.show();
+      });
+    } else {
+      _card.hide();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2661,67 +2814,109 @@ class _ImageThumbnailState extends State<_ImageThumbnail> {
       child: thumb,
     );
 
-    return BeuiTooltip(
-      delay: const Duration(milliseconds: 160),
-      content: SizedBox(
-        width: 128, // w-32
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                height: 80, // h-20
-                width: 128,
-                child: Image(image: preview, fit: BoxFit.cover),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4, bottom: 2),
-              child: Text(
-                // Device-neutral: this caption rides a hover tooltip a touch
-                // user never sees, so telling them to 'click' was both wrong
-                // and invisible. The thumbnail itself is the touch affordance,
-                // and it already announces 'Preview <name>'.
-                'Preview',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                  color: colors.mutedForeground,
+    // The source's tooltip card (`rounded-2xl p-1 shadow-xl`, a 128px image and
+    // the caption). BeuiTooltip's fixed bubble cannot take that surface, so the
+    // card is anchored here with an OverlayPortal and never takes layout space.
+    final card = DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.background,
+        border: Border.all(color: colors.border),
+        borderRadius: BorderRadius.circular(16), // rounded-2xl
+        boxShadow: _attachmentShadowXl,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4), // p-1
+        child: SizedBox(
+          width: 128, // w-32
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12), // rounded-xl
+                child: SizedBox(
+                  height: 80, // h-20
+                  width: 128,
+                  child: Image(image: preview, fit: BoxFit.cover),
                 ),
               ),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.only(
+                  top: 4,
+                  bottom: 2,
+                  left: 4,
+                  right: 4,
+                ),
+                child: Text(
+                  widget.t('clickToPreview'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11, // text-[11px]
+                    fontWeight: FontWeight.w500,
+                    color: colors.mutedForeground,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-      child: Semantics(
-        button: true,
-        image: true,
-        label: 'Preview ${widget.item.name}',
-        onTap: widget.onPreview,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
+    );
+
+    thumb = MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: thumb,
+    );
+
+    return OverlayPortal(
+      controller: _card,
+      overlayChildBuilder: (context) => CompositedTransformFollower(
+        link: _link,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.topCenter,
+        followerAnchor: Alignment.bottomCenter,
+        offset: const Offset(0, -8), // sideOffset 8
+        child: IgnorePointer(child: ExcludeSemantics(child: card)),
+      ),
+      child: CompositedTransformTarget(
+        link: _link,
+        child: Semantics(
+          button: true,
+          image: true,
+          label: widget.t('preview', {'name': widget.item.name}),
+          child: BeuiFocusableDetector(
+            mouseCursor: SystemMouseCursors.click,
+            shortcuts: const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            },
+            actions: <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) {
+                  widget.onPreview?.call();
+                  return null;
+                },
+              ),
+            },
+            onShowFocusHighlight: (value) {
+              setState(() => _focusVisible = value);
+              if (value) {
+                _card.show();
+              } else {
+                _card.hide();
+              }
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (_) => setState(() => _pressed = true),
+              onTapUp: (_) => setState(() => _pressed = false),
+              onTapCancel: () => setState(() => _pressed = false),
+              onTap: () {
+                _card.hide();
                 widget.onPreview?.call();
-                return null;
               },
+              child: thumb,
             ),
-          },
-          onShowFocusHighlight: (value) =>
-              setState(() => _focusVisible = value),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (_) => setState(() => _pressed = true),
-            onTapUp: (_) => setState(() => _pressed = false),
-            onTapCancel: () => setState(() => _pressed = false),
-            onTap: widget.onPreview,
-            child: thumb,
           ),
         ),
       ),
@@ -2745,7 +2940,9 @@ class _ImagePreviewLayer extends StatefulWidget {
     required this.colors,
     required this.reduce,
     required this.animation,
+    required this.open,
     required this.onClose,
+    required this.t,
   });
 
   final BeuiAttachmentUploadItem item;
@@ -2753,7 +2950,11 @@ class _ImagePreviewLayer extends StatefulWidget {
   final BeuiColors colors;
   final bool reduce;
   final Animation<double> animation;
+
+  /// The declarative `open` the overlay reads; the close button springs with it.
+  final bool open;
   final VoidCallback onClose;
+  final BeuiTranslator t;
 
   @override
   State<_ImagePreviewLayer> createState() => _ImagePreviewLayerState();
@@ -2788,11 +2989,18 @@ class _ImagePreviewLayerState extends State<_ImagePreviewLayer> {
         maxWidth: media.width * 0.9,
         maxHeight: media.height * 0.9,
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16), // rounded-2xl
-        child: preview == null
-            ? const SizedBox.shrink()
-            : Image(image: preview, fit: BoxFit.contain),
+      // shadow-2xl sits on the image's own rounded box.
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16), // rounded-2xl
+          boxShadow: _attachmentShadow2xl,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16), // rounded-2xl
+          child: preview == null
+              ? const SizedBox.shrink()
+              : Image(image: preview, fit: BoxFit.contain),
+        ),
       ),
     );
 
@@ -2821,16 +3029,20 @@ class _ImagePreviewLayerState extends State<_ImagePreviewLayer> {
       );
     }
 
+    // `fixed inset-4 sm:inset-8`: 16px, and 32px from 640px wide.
+    final inset = media.width >= 640 ? 32.0 : 16.0;
+    final closeLabel = widget.t('closePreview');
+
     return FadeTransition(
-      opacity: CurvedAnimation(parent: widget.animation, curve: beuiEaseOut),
+      opacity: widget.animation.drive(CurveTween(curve: beuiEaseOut)),
       child: Semantics(
         scopesRoute: true,
         namesRoute: true,
         explicitChildNodes: true,
-        label: 'Preview of ${widget.item.name}',
+        label: widget.t('previewOf', {'name': widget.item.name}),
         child: Center(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(inset),
             child: Stack(
               clipBehavior: Clip.none,
               children: [
@@ -2850,23 +3062,43 @@ class _ImagePreviewLayerState extends State<_ImagePreviewLayer> {
                 Positioned(
                   right: 0,
                   top: 0,
-                  child: _IconButton(
-                    icon: LucideIcons.x,
-                    semanticsLabel: 'Close image preview',
-                    tooltip: 'Close',
-                    size: 36,
-                    radius: 999,
-                    iconSize: 16,
-                    colors: colors,
-                    reduce: widget.reduce,
-                    foreground: colors.foreground,
-                    hoverForeground: colors.foreground,
-                    hoverBackground: colors.muted,
-                    background: colors.background,
-                    borderColor: colors.border.withValues(
-                      alpha: colors.border.a * 0.7,
+                  // The source's close button springs in from scale 0.8 with
+                  // SPRING_PRESS, on the same `open` that drives the panel.
+                  child: SingleMotionBuilder(
+                    value: widget.open ? 1.0 : 0.0,
+                    from: 0,
+                    motion: beuiSpringPress,
+                    builder: (context, t, child) {
+                      final clamped = t.clamp(0.0, 1.0);
+                      final faded = Opacity(opacity: clamped, child: child);
+                      return widget.reduce
+                          ? faded
+                          : Transform.scale(scale: 0.8 + 0.2 * t, child: faded);
+                    },
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: _attachmentShadowXl,
+                      ),
+                      child: _IconButton(
+                        icon: LucideIcons.x,
+                        semanticsLabel: closeLabel,
+                        autofocus: true,
+                        size: 36,
+                        radius: 18, // rounded-full
+                        iconSize: 16,
+                        colors: colors,
+                        reduce: widget.reduce,
+                        foreground: colors.foreground,
+                        hoverForeground: colors.foreground,
+                        hoverBackground: colors.muted,
+                        background: colors.background,
+                        borderColor: colors.border.withValues(
+                          alpha: colors.border.a * 0.7,
+                        ),
+                        onPressed: widget.onClose,
+                      ),
                     ),
-                    onPressed: widget.onClose,
                   ),
                 ),
               ],

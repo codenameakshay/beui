@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../sound/sound_provider.dart';
+import '../../sound/sounds.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/motion.dart';
 import '../_engine.dart';
+import '../_focus_ring.dart';
+import '../_input_modality.dart';
 
 /// Visual style of a [BeuiButton].
 enum BeuiButtonVariant {
@@ -37,12 +41,14 @@ enum BeuiButtonSize {
 
 /// A spring-pressed button — the Flutter port of beUI's base `Button`.
 ///
-/// Presses scale down (SPRING_PRESS); on hover-capable pointers it lifts to
-/// 1.02. With [ripple] on, a Material-style ripple spawns from the press point.
-/// Four [BeuiButtonVariant]s × four [BeuiButtonSize]s.
+/// Presses scale down (SPRING_PRESS) to 0.97. Hover changes colour only: a hover
+/// scale blurs the label, and buttons are hovered far too often for movement to
+/// earn its place. With [ripple] on, a Material-style ripple spawns from the
+/// press point. With [sound] on, a soft press sound plays under the nearest
+/// `BeuiSoundProvider`. Four [BeuiButtonVariant]s × four [BeuiButtonSize]s.
 ///
 /// `onPressed: null` disables the button (dimmed, no input) — the Flutter idiom.
-/// Reduced motion drops the hover/press scale and suppresses the ripple.
+/// Reduced motion drops the press scale and suppresses the ripple.
 class BeuiButton extends StatefulWidget {
   /// Creates a button.
   const BeuiButton({
@@ -50,11 +56,13 @@ class BeuiButton extends StatefulWidget {
     this.onPressed,
     this.variant = BeuiButtonVariant.primary,
     this.size = BeuiButtonSize.md,
-    this.pressScale = 0.93,
-    this.enableHoverScale = true,
+    this.pressScale = 0.97,
+    this.enableHoverScale = false,
     this.ripple = false,
+    this.sound = false,
     this.focusNode,
     this.borderRadius,
+    this.width,
     super.key,
   });
 
@@ -70,30 +78,36 @@ class BeuiButton extends StatefulWidget {
   /// Size.
   final BeuiButtonSize size;
 
-  /// Scale applied while pressed. Default 0.93.
+  /// Scale applied while pressed. Default 0.97.
   final double pressScale;
 
-  /// Lift to 1.02 on hover-capable pointers. Default true.
+  /// Lift to 1.02 while hovered. Default false.
   ///
-  /// Mirrors the source's `whileHover={{ scale: 1.02 }}`. Set false to kill the
-  /// hover lift while keeping [pressScale] and the color-hover — the port of
-  /// passing `whileHover={undefined}` (used by [BeuiStatefulButton], whose
-  /// state-swap owns the motion).
+  /// Kept for callers that opt in. The source dropped its hover lift (the
+  /// `whileHover` scale), so the default is no movement on hover.
   final bool enableHoverScale;
 
   /// Spawn a Material-style ripple from the press point. Off by default.
   final bool ripple;
+
+  /// Play a soft press sound on a press or keyboard activation. Off by default;
+  /// a `BeuiSoundProvider` can mute it app-wide.
+  final bool sound;
 
   /// Optional external focus node.
   final FocusNode? focusNode;
 
   /// Corner radius override — the port of passing `rounded-*` in `className`.
   ///
-  /// Defaults to the size's own radius: `rounded-full` for the text sizes,
-  /// `rounded-lg` (8px) for [BeuiButtonSize.icon]. Callers that mirror a source
-  /// usage overriding the class (e.g. approval-card's circular nav buttons)
-  /// pass their own here.
+  /// Defaults to `rounded-full` for every size, including the
+  /// [BeuiButtonSize.icon] square. Callers that mirror a source usage
+  /// overriding the class (e.g. approval-card's circular nav buttons) pass their
+  /// own here.
   final BorderRadius? borderRadius;
+
+  /// A fixed width with no side padding, for an icon in a labelled button's
+  /// height (the source's `w-10 px-0`). Null hugs the content.
+  final double? width;
 
   @override
   State<BeuiButton> createState() => _BeuiButtonState();
@@ -102,11 +116,40 @@ class BeuiButton extends StatefulWidget {
 class _BeuiButtonState extends State<BeuiButton> {
   bool _pressed = false;
   bool _hovered = false;
-  bool _focusVisible = false;
+  bool _focused = false;
   final List<_RippleData> _ripples = [];
   int _rippleId = 0;
 
   bool get _enabled => widget.onPressed != null;
+
+  /// Focus ring only for keyboard focus, read through [BeuiInputModality].
+  bool get _focusVisible => _focused && BeuiInputModality.keyboard.value;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
+  }
+
+  /// Keyboard activation. A pointer press plays its sound on pointer down, so
+  /// only this path sounds here.
+  void _activateFromKeyboard() {
+    if (!_enabled) return;
+    beuiPlaySound(context, BeuiSounds.press, enabled: widget.sound);
+    widget.onPressed?.call();
+  }
 
   void _spawnRipple(Offset position, Size size) {
     final diameter = (size.width > size.height ? size.width : size.height) * 2;
@@ -132,9 +175,7 @@ class _BeuiButtonState extends State<BeuiButton> {
 
     final radius =
         widget.borderRadius ??
-        (isIcon
-            ? BorderRadius.circular(8) // rounded-lg
-            : BorderRadius.circular(spec.height / 2)); // rounded-full
+        BorderRadius.circular(spec.height / 2); // rounded-full, icon too
 
     // Inherit the ambient family so the label renders in the app's typeface —
     // a plain `TextStyle` here would reset `fontFamily` to the platform default
@@ -157,16 +198,23 @@ class _BeuiButtonState extends State<BeuiButton> {
       ),
     );
 
-    // Size is static (SizedBox); only the surface colour transitions. Animating
+    // Size is static; only the surface colour transitions. Animating
     // width/height on AnimatedContainer would assert when the size prop changes
     // (lerp between a finite and an unbounded constraint).
-    Widget box = SizedBox(
-      height: spec.height,
-      width: isIcon ? spec.height : null,
+    final width = widget.width ?? (isIcon ? spec.height : null);
+    Widget box = ConstrainedBox(
+      // The height is a minimum: large text makes the button taller.
+      constraints: BoxConstraints(
+        minHeight: spec.height,
+        minWidth: width ?? 0,
+        maxWidth: width ?? double.infinity,
+      ),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         curve: Curves.ease,
-        padding: isIcon ? null : EdgeInsets.symmetric(horizontal: spec.padX),
+        padding: isIcon || widget.width != null
+            ? null
+            : EdgeInsets.symmetric(horizontal: spec.padX),
         decoration: BoxDecoration(
           color: palette.background,
           border: palette.border == null
@@ -177,7 +225,7 @@ class _BeuiButtonState extends State<BeuiButton> {
         // widthFactor: 1 hugs the content width (no `alignment` — that would
         // make the button greedily fill its parent's width); the content is
         // still centred vertically within the fixed height.
-        child: Center(widthFactor: 1, child: content),
+        child: Center(widthFactor: 1, heightFactor: 1, child: content),
       ),
     );
 
@@ -201,18 +249,13 @@ class _BeuiButtonState extends State<BeuiButton> {
     }
 
     // Focus ring (keyboard only) — an a11y addition over the source's plain
-    // button. Always rendered (shadow toggled, not the widget) so toggling
+    // button. Always rendered (the ring toggled, not the widget) so toggling
     // focus never restructures the tree and resets descendant State.
-    box = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: _focusVisible
-            ? [
-                BoxShadow(color: colors.ring, spreadRadius: 3),
-                BoxShadow(color: colors.background, spreadRadius: 1),
-              ]
-            : null,
-      ),
+    box = BeuiFocusRing(
+      focused: _focusVisible,
+      // A gap of 1px that shows whatever the button sits on.
+      offset: 1,
+      borderRadius: radius,
       child: box,
     );
 
@@ -224,6 +267,7 @@ class _BeuiButtonState extends State<BeuiButton> {
       child: Listener(
         onPointerDown: _enabled
             ? (event) {
+                beuiPlaySound(context, BeuiSounds.press, enabled: widget.sound);
                 setState(() => _pressed = true);
                 if (widget.ripple && !reduce) {
                   final renderBox = context.findRenderObject() as RenderBox?;
@@ -273,14 +317,19 @@ class _BeuiButtonState extends State<BeuiButton> {
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
-              widget.onPressed?.call();
+              _activateFromKeyboard();
               return null;
             },
           ),
         },
-        onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        child: scaled,
+        onFocusChange: (v) => setState(() => _focused = v),
+        // Hover is a MouseRegion, not onShowHoverHighlight: Flutter silences
+        // that one after any touch, so a hovered button would stop answering.
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: scaled,
+        ),
       ),
     );
   }
@@ -365,7 +414,7 @@ class _RippleData {
   final double diameter;
 }
 
-/// A single press ripple: scales 0→1 while fading 0.3→0 over 1.6s (EASE_OUT).
+/// A single press ripple: scales 0→1 while fading 0.3→0 over 0.8s (EASE_OUT).
 class _Ripple extends StatefulWidget {
   const _Ripple({
     required this.data,
@@ -385,7 +434,7 @@ class _Ripple extends StatefulWidget {
 class _RippleState extends State<_Ripple> with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1600),
+    duration: const Duration(milliseconds: 800),
   )..forward();
   late final Animation<double> _t = CurvedAnimation(
     parent: _controller,

@@ -17,9 +17,14 @@ void main() {
       ),
     );
     expect(
-      tester.getSize(find.byType(OutlinedButton)).width,
-      closeTo(204.28125, .05),
+      tester.getSize(find.byType(BeuiDateRangePickerTrigger)).width,
+      // `px-4`, two 1px borders, a 15px and a 13px icon and two 8px gaps
+      // around the `text-sm font-medium` date.
+      closeTo(
+        32 + 2 + 15 + 13 + 16 + tester.getSize(find.byType(Text)).width,
+        .05,
+      ),
     );
-    expect(tester.getSize(find.byType(OutlinedButton)).height, 36);
+    expect(tester.getSize(find.byType(BeuiDateRangePickerTrigger)).height, 40);
   });
 }

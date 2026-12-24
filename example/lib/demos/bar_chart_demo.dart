@@ -83,33 +83,27 @@ class _BarChartDemoState extends State<BarChartDemo> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SegmentedButton<BeuiBarChartLayout>(
-                showSelectedIcon: false,
-                segments: [
-                  for (final value in BeuiBarChartLayout.values)
-                    ButtonSegment(value: value, label: Text(value.name)),
-                ],
-                selected: {_layout},
-                onSelectionChanged: (values) =>
-                    setState(() => _layout = values.first),
+              _Pills(
+                values: BeuiBarChartLayout.values,
+                value: _layout,
+                onChanged: (value) => setState(() => _layout = value),
               ),
-              SegmentedButton<BeuiBarChartOrientation>(
-                showSelectedIcon: false,
-                segments: [
-                  for (final value in BeuiBarChartOrientation.values)
-                    ButtonSegment(value: value, label: Text(value.name)),
-                ],
-                selected: {_orientation},
-                onSelectionChanged: (values) =>
-                    setState(() => _orientation = values.first),
+              _Pills(
+                values: BeuiBarChartOrientation.values,
+                value: _orientation,
+                onChanged: (value) => setState(() => _orientation = value),
               ),
-              FilterChip(
-                label: const Text('Sort by total'),
-                selected: _sorted,
-                onSelected: (value) => setState(() => _sorted = value),
+              BeuiButton(
+                variant: BeuiButtonVariant.ghost,
+                size: BeuiButtonSize.sm,
+                onPressed: () => setState(() => _sorted = !_sorted),
+                child: Text(_sorted ? 'Sorted by total' : 'Sort by total'),
               ),
-              OutlinedButton(
+              BeuiButton(
+                variant: BeuiButtonVariant.ghost,
+                size: BeuiButtonSize.sm,
                 onPressed: () =>
                     setState(() => _seed = (_seed * 48271) % 2147483647),
                 child: const Text('New data'),
@@ -133,6 +127,50 @@ class _BarChartDemoState extends State<BarChartDemo> {
       ),
     ),
   );
+}
+
+/// The preview's quiet pill tabs: the selected one is the page color
+/// (`indicatorClassName="bg-background"`), not a primary fill.
+class _Pills<T extends Enum> extends StatelessWidget {
+  const _Pills({
+    required this.values,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final List<T> values;
+  final T value;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = BeuiColors.resolve(context);
+    return Theme(
+      data: theme.copyWith(
+        extensions: [
+          ...theme.extensions.values.where((e) => e is! BeuiColors),
+          colors.copyWith(
+            primary: colors.background,
+            primaryForeground: colors.foreground,
+          ),
+        ],
+      ),
+      child: BeuiTabs<T>(
+        value: value,
+        onChanged: onChanged,
+        // Two short tabs: hug them instead of filling a scrolling row.
+        wrap: true,
+        tabs: [
+          for (final item in values)
+            BeuiTab(
+              value: item,
+              label: Text(item.name[0].toUpperCase() + item.name.substring(1)),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Caller-data composition matching the source's stacked, descending example.

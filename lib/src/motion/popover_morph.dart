@@ -1,11 +1,11 @@
-import 'dart:ui' show lerpDouble;
-
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
-import '../tokens/motion.dart' show beuiSpringPanel, motionFor;
-import '_engine.dart' show CurvedMotion, SingleMotionBuilder;
+import '../tokens/motion.dart' show beuiEaseOut, motionFor;
+import '_engine.dart' show CurvedMotion, SingleMotionBuilder, SpringMotion;
+import '_input_modality.dart';
 
 /// Which side of the trigger the panel morphs out of.
 enum BeuiMorphPopoverSide {
@@ -30,22 +30,36 @@ enum BeuiMorphPopoverAlign {
 /// the source's `92%` inset. Only an ~8% sliver at the origin corner shows.
 const double _clipHidden = 0.92;
 
-/// Close animates on the same spring as open, so the panel morphs back into its
-/// corner instead of snapping shut. Reduced motion swaps to this brief fade.
+/// Upstream `MORPH_ENTER`: a bounce-free spring over 0.26s. Framer's
+/// `findSpring` (motion 12.43.0) solves that pair to ω = 35.513 with ζ = 1.
+const _morphEnter = SpringMotion(
+  SpringDescription(mass: 1, stiffness: 1261.182, damping: 71.026),
+);
+
+/// Upstream `MORPH_EXIT`: 0.2s on the source's `EASE_OUT`. The close retraces
+/// the open path on a curve, not a spring.
+const _morphExit = CurvedMotion(Duration(milliseconds: 200), beuiEaseOut);
+
+/// Upstream reduced motion: the clip is held full and the panel fades over
+/// 0.12s in and out.
 const _reduceFade = CurvedMotion(Duration(milliseconds: 120));
+
+/// The surface's opacity reaches 1 over the first 15% of the morph (upstream
+/// `useTransform(progress, [0, 0.15], [0, 1])`), so it is solid before it grows.
+const double _surfaceFadeEnd = 0.15;
 
 /// A popover whose panel **morphs open from the trigger corner** — the Flutter
 /// port of beUI's `popover-morph` (the morph variant of popover).
 ///
 /// The panel is laid out at full size next to the trigger, then clipped to the
 /// corner nearest it and unclipped as one piece so it appears to grow out of
-/// that corner. Two channels ride the source's `SPRING_PANEL`
-/// ([beuiSpringPanel], stiffness 420 · damping 40 · mass 0.5) in lockstep: the
-/// wrapper scales `0.96 → 1` and fades `0 → 1` from the origin corner, while an
-/// `inset(...)` rounded-rect clip morphs from the corner sliver to the full
-/// panel. A drop-shadow hugs the growing clipped shape (a box-shadow would just
-/// be clipped away, exactly as the source notes). Close runs the same spring in
-/// reverse, morphing back into the corner rather than snapping shut.
+/// that corner. One progress value drives an `inset(...)` rounded-rect clip from
+/// the corner sliver to the full panel, and the surface fades in over its first
+/// 15%. Opening rides the source's `MORPH_ENTER` spring (0.26s, no bounce);
+/// closing retraces the same clip on `MORPH_EXIT` (0.2s, ease-out). The panel
+/// keeps its size throughout: nothing scales. A drop-shadow hugs the growing
+/// clipped shape (a box-shadow would just be clipped away, exactly as the source
+/// notes).
 ///
 /// **Collapsed from the source's compound `MorphPopover`/`MorphPopoverTrigger`/
 /// `MorphPopoverContent`** into a single widget with a [child] trigger and a
@@ -104,7 +118,8 @@ class BeuiMorphPopover extends StatefulWidget {
   State<BeuiMorphPopover> createState() => _BeuiMorphPopoverState();
 }
 
-class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
+class _BeuiMorphPopoverState extends State<BeuiMorphPopover>
+    with BeuiInputModalityAware {
   final GlobalKey _triggerKey = GlobalKey();
   final GlobalKey _measureKey = GlobalKey();
 
@@ -112,16 +127,127 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
   Size _triggerSize = Size.zero;
   Size _panelSize = Size.zero;
 
+  /// Holds focus while the panel is open, so the keyboard is inside it.
+  final FocusNode _focus = FocusNode(debugLabel: 'BeuiMorphPopover');
+
+  bool? _focusSyncedOpen;
+
+  void _outsideTap(PointerDownEvent event) {
+    // Focus belongs to whatever was pressed.
+    _setOpen(false, returnFocus: false);
+  }
+
+  /// The focus that was inside the trigger when the panel opened (the trigger's
+  /// own button, typically). Focus goes back there when the panel closes.
+  FocusNode? _returnFocus;
+
+  /// Whether the close in progress hands focus back to the trigger. Decided when
+  /// the close is asked for, and applied by [_syncFocus] once it has happened.
+  bool? _shouldReturnFocus;
+
+  bool _isInsideTrigger(FocusNode node) {
+    final trigger = _triggerKey.currentContext;
+    final context = node.context;
+    if (trigger == null || context == null || !context.mounted) return false;
+    var inside = false;
+    context.visitAncestorElements((ancestor) {
+      inside = ancestor == trigger;
+      return !inside;
+    });
+    return inside;
+  }
+
+  /// The focused node inside the trigger, or null when focus is elsewhere.
+  FocusNode? _focusInsideTrigger() {
+    final primary = FocusManager.instance.primaryFocus;
+    return primary != null && _isInsideTrigger(primary) ? primary : null;
+  }
+
+  /// The trigger's first control, for a panel that was opened by pointer and so
+  /// never took focus from the trigger.
+  FocusNode? _firstFocusInTrigger() {
+    for (final node in _focus.traversalDescendants) {
+      if (_isInsideTrigger(node)) return node;
+    }
+    return null;
+  }
+
+  /// Focus-visible: the ring shows only when the keyboard is in use, as the
+  /// source's `focus-visible:ring-2` does.
+  bool get _focusVisible => _focus.hasFocus && focusFromKeyboard;
+
   bool get _open => widget.open ?? _internalOpen;
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// The ring follows a switch between keyboard and touch while it is open.
+  @override
+  void onModalityChanged() {
+    if (_focus.hasFocus) _onFocusChanged();
+  }
 
   @override
   void initState() {
     super.initState();
     _internalOpen = widget.defaultOpen;
+    _focus.addListener(_onFocusChanged);
   }
 
-  void _setOpen(bool next) {
+  @override
+  void didUpdateWidget(covariant BeuiMorphPopover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A controlled close made by the content, such as choosing an item. The
+    // panel still holds focus here, before it is rebuilt.
+    if (oldWidget.open == true && widget.open == false) {
+      _shouldReturnFocus ??= _focus.hasFocus;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocusChanged);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  /// Edge-triggered: focus moves in when the panel opens and is released when it
+  /// closes, so a tab inside the open panel is not pulled back on every frame.
+  void _syncFocus() {
+    if (_focusSyncedOpen == _open) {
+      // The owner kept the panel open: drop the close that was asked for.
+      if (_open) _shouldReturnFocus = null;
+      return;
+    }
+    _focusSyncedOpen = _open;
+    if (_open) {
+      _shouldReturnFocus = null;
+      _returnFocus = _focusInsideTrigger();
+      _focus.requestFocus();
+      return;
+    }
+    // Closing turns off [_focus], which clears focus from everything below it,
+    // the trigger included. So the trigger gets focus here, after that rebuild.
+    final target = _returnFocus;
+    final restore = _shouldReturnFocus ?? false;
+    _returnFocus = null;
+    _shouldReturnFocus = null;
+    if (restore &&
+        target != null &&
+        target.context != null &&
+        target.canRequestFocus) {
+      target.requestFocus();
+    } else if (_focus.hasFocus) {
+      _focus.unfocus();
+    }
+  }
+
+  /// [returnFocus] is null when it depends on where focus is: a close made from
+  /// inside the panel returns it, and one made while focus is elsewhere does not.
+  void _setOpen(bool next, {bool? returnFocus}) {
     final was = _open;
+    if (was && !next) _shouldReturnFocus = returnFocus ?? _focus.hasFocus;
     if (widget.open == null) {
       setState(() => _internalOpen = next);
     }
@@ -139,9 +265,20 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
     }
   }
 
+  /// The screen in the trigger's own coordinates.
+  Rect? _screenInTrigger(BuildContext context) {
+    final box = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return null;
+    return beuiScreenIn(box, MediaQuery.sizeOf(context));
+  }
+
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _measure();
+      _syncFocus();
+    });
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
@@ -151,79 +288,120 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover> {
       widget.side,
       widget.align,
       widget.sideOffset,
+      _screenInTrigger(context),
     );
 
-    final trigger = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _setOpen(!_open),
-      child: KeyedSubtree(key: _triggerKey, child: widget.child),
+    final trigger = FocusTraversalOrder(
+      order: const NumericFocusOrder(0),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _setOpen(!_open),
+        child: KeyedSubtree(key: _triggerKey, child: widget.child),
+      ),
     );
+    final tapGroups = [...BeuiTapGroups.of(context), this];
 
-    final stack = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // Off-stage measurement of the panel content at its natural size.
-        Positioned(
-          left: 0,
-          top: 0,
-          child: Offstage(
-            child: ConstrainedBox(
-              key: _measureKey,
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.sizeOf(context).width * 0.92,
+    // The panel lives in the root overlay, as the source's portal does: over
+    // everything on the page, and able to take taps outside the trigger's box.
+    // The overlay's shared stack also gives Escape to the innermost open layer.
+    final popover = SingleMotionBuilder(
+      value: _open ? 1.0 : 0.0,
+      // Open and close each have their own source curve; both trace the same clip.
+      motion: motionFor(
+        context,
+        _open ? _morphEnter : _morphExit,
+        isMovement: true,
+        reducedFallback: _reduceFade,
+      ),
+      builder: (context, p, _) => BeuiOverlay(
+        open: _open,
+        barrier: false,
+        trapFocus: false,
+        onDismiss: () {
+          _returnFocus ??= _firstFocusInTrigger();
+          _setOpen(false, returnFocus: true);
+        },
+        // Outlasts the close, which folds the panel away itself.
+        exitDuration: const Duration(milliseconds: 500),
+        overlayBuilder: (context, animation, link) =>
+            geo == null || (p <= 0.001 && !_open)
+            ? const SizedBox.shrink()
+            : Positioned(
+                left: 0,
+                top: 0,
+                width: geo.width,
+                height: geo.height,
+                child: CompositedTransformFollower(
+                  link: link,
+                  showWhenUnlinked: false,
+                  offset: Offset(geo.left, geo.top),
+                  child: _MorphPanel(
+                    width: geo.width,
+                    height: geo.height,
+                    radius: widget.radius,
+                    side: geo.side,
+                    align: widget.align,
+                    progress: p.clamp(0.0, 1.0),
+                    reduce: reduce,
+                    interactive: _open,
+                    focusVisible: _focusVisible,
+                    colors: colors,
+                    content: BeuiTapGroups(
+                      groups: tapGroups,
+                      child: FocusTraversalOrder(
+                        order: const NumericFocusOrder(1),
+                        child: TapRegion(
+                          groupId: this,
+                          behavior: HitTestBehavior.opaque,
+                          child: geo.height < _panelSize.height
+                              ? SingleChildScrollView(
+                                  physics: const ClampingScrollPhysics(),
+                                  child: widget.content,
+                                )
+                              : widget.content,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              child: widget.content,
-            ),
+        child: trigger,
+      ),
+    );
+
+    return Focus(
+      focusNode: _focus,
+      canRequestFocus: _open,
+      // Tab goes from the trigger into the panel, not to the page beside it.
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: TapRegion(
+          groupId: this,
+          onTapOutside: _open ? _outsideTap : null,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // The panel's content, measured off stage at its natural size.
+              Positioned(
+                left: 0,
+                top: 0,
+                child: Offstage(
+                  // This copy is never seen, so Tab must not reach it.
+                  child: ExcludeFocus(
+                    child: ConstrainedBox(
+                      key: _measureKey,
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * 0.92,
+                      ),
+                      child: BeuiPanelText(child: widget.content),
+                    ),
+                  ),
+                ),
+              ),
+              popover,
+            ],
           ),
         ),
-        // Trigger.
-        trigger,
-        // The morphing panel.
-        if (geo != null)
-          Positioned(
-            left: geo.left,
-            top: geo.top,
-            width: geo.width,
-            height: geo.height,
-            child: SingleMotionBuilder(
-              value: _open ? 1.0 : 0.0,
-              motion: motionFor(
-                context,
-                beuiSpringPanel,
-                isMovement: true,
-                reducedFallback: _reduceFade,
-              ),
-              builder: (context, p, _) {
-                if (p <= 0.001 && !_open) {
-                  return const SizedBox.shrink();
-                }
-                return _MorphPanel(
-                  width: geo.width,
-                  height: geo.height,
-                  radius: widget.radius,
-                  side: widget.side,
-                  align: widget.align,
-                  progress: p.clamp(0.0, 1.0),
-                  reduce: reduce,
-                  interactive: _open,
-                  colors: colors,
-                  content: widget.content,
-                );
-              },
-            ),
-          ),
-      ],
-    );
-
-    if (!_open) return stack;
-
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () => _setOpen(false),
-      },
-      child: Focus(
-        autofocus: true,
-        child: TapRegion(onTapOutside: (_) => _setOpen(false), child: stack),
       ),
     );
   }
@@ -238,7 +416,11 @@ class _Geo {
     required this.top,
     required this.width,
     required this.height,
+    required this.side,
   });
+
+  /// The side it is really on, which may not be the one asked for.
+  final BeuiMorphPopoverSide side;
   final double left;
   final double top;
   final double width;
@@ -251,15 +433,39 @@ _Geo? _buildGeo(
   BeuiMorphPopoverSide side,
   BeuiMorphPopoverAlign align,
   double gap,
+  Rect? screen,
 ) {
   if (t == Size.zero || c == Size.zero) return null;
-  final tW = t.width, tH = t.height, cW = c.width, cH = c.height;
-  final top = side == BeuiMorphPopoverSide.bottom ? tH + gap : -(gap + cH);
-  final left = align == BeuiMorphPopoverAlign.end ? tW - cW : 0.0;
-  return _Geo(left: left, top: top, width: cW, height: cH);
+  var below = side == BeuiMorphPopoverSide.bottom;
+  var left = align == BeuiMorphPopoverAlign.end ? t.width - c.width : 0.0;
+  var height = c.height;
+  if (screen != null) {
+    // On the side asked for, or the roomier one when it does not fit there, and
+    // always 12px clear of the screen's edges (source `MorphPopoverSurface`).
+    const gutter = 12.0;
+    double room(bool below) => math.max(
+      0,
+      below
+          ? screen.bottom - t.height - gap - gutter
+          : -screen.top - gap - gutter,
+    );
+    if (c.height > room(below) && room(!below) > room(below)) below = !below;
+    height = math.min(height, room(below));
+    left = math.max(
+      screen.left + gutter,
+      math.min(left, screen.right - c.width - gutter),
+    );
+  }
+  return _Geo(
+    left: left,
+    top: below ? t.height + gap : -(gap + height),
+    width: c.width,
+    height: height,
+    side: below ? BeuiMorphPopoverSide.bottom : BeuiMorphPopoverSide.top,
+  );
 }
 
-/// The morphing panel: a wrapper that scales + fades from the origin corner,
+/// The morphing panel: the clip grows from the corner; the surface fades in,
 /// wrapping a drop-shadow and the content clipped by the morphing inset rect.
 class _MorphPanel extends StatelessWidget {
   const _MorphPanel({
@@ -271,6 +477,7 @@ class _MorphPanel extends StatelessWidget {
     required this.progress,
     required this.reduce,
     required this.interactive,
+    required this.focusVisible,
     required this.colors,
     required this.content,
   });
@@ -283,17 +490,9 @@ class _MorphPanel extends StatelessWidget {
   final double progress;
   final bool reduce;
   final bool interactive;
+  final bool focusVisible;
   final BeuiColors colors;
   final Widget content;
-
-  /// The transform origin corner — `originFor(side, align)` in the source:
-  /// vertical is the edge nearest the trigger, horizontal the aligned edge.
-  Alignment get _origin {
-    final top = side == BeuiMorphPopoverSide.bottom;
-    final right = align == BeuiMorphPopoverAlign.end;
-    if (top) return right ? Alignment.topRight : Alignment.topLeft;
-    return right ? Alignment.bottomRight : Alignment.bottomLeft;
-  }
 
   /// The current clip rect. Collapsed, only an ~8% sliver at the origin corner
   /// shows; at [progress] 1 the whole panel shows. Reduced motion always shows
@@ -320,7 +519,11 @@ class _MorphPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clip = _clipRect();
-    final scale = reduce ? 1.0 : lerpDouble(0.96, 1.0, progress)!;
+    // Solid before it grows (upstream surfaceOpacity). Reduced motion keeps the
+    // whole panel and fades it with the progress value instead.
+    final surface = reduce
+        ? progress
+        : (progress / _surfaceFadeEnd).clamp(0.0, 1.0);
 
     final panel = DecoratedBox(
       decoration: BoxDecoration(
@@ -328,9 +531,29 @@ class _MorphPanel extends StatelessWidget {
         border: Border.all(color: colors.border),
         borderRadius: BorderRadius.circular(radius),
       ),
-      child: DefaultTextStyle.merge(
-        style: TextStyle(color: colors.foreground),
-        child: SizedBox(width: width, height: height, child: content),
+      child: Stack(
+        children: [
+          DefaultTextStyle.merge(
+            style: TextStyle(color: colors.foreground),
+            child: SizedBox(width: width, height: height, child: content),
+          ),
+          // Upstream `focus-visible:ring-2 focus-visible:ring-inset ring-ring`:
+          // a 2px ring inset from the 1px border, so the clip does not cut it.
+          if (focusVisible)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Padding(
+                  padding: const EdgeInsets.all(1),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: colors.ring, width: 2),
+                      borderRadius: BorderRadius.circular(radius - 1),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
 
@@ -339,6 +562,8 @@ class _MorphPanel extends StatelessWidget {
       children: [
         // Drop-shadow that hugs the growing clipped shape: source
         // `drop-shadow(0 10px 18px rgba(0,0,0,0.14))`.
+        // A drop-shadow's blur is its standard deviation, and Flutter's is
+        // `blurRadius * 0.57735 + 0.5`, so 18 takes 30.31.
         Positioned.fromRect(
           rect: clip,
           child: DecoratedBox(
@@ -347,7 +572,7 @@ class _MorphPanel extends StatelessWidget {
               boxShadow: const [
                 BoxShadow(
                   color: Color(0x24000000),
-                  blurRadius: 18,
+                  blurRadius: 30.31,
                   offset: Offset(0, 10),
                 ),
               ],
@@ -361,14 +586,7 @@ class _MorphPanel extends StatelessWidget {
 
     return IgnorePointer(
       ignoring: !interactive,
-      child: Opacity(
-        opacity: progress,
-        child: Transform.scale(
-          scale: scale,
-          alignment: _origin,
-          child: morphed,
-        ),
-      ),
+      child: Opacity(opacity: surface, child: morphed),
     );
   }
 }

@@ -1278,7 +1278,8 @@ void main() {
         tester.element(find.byType(BeuiLineChartPlot)),
       );
       final anchorRect = tester.getRect(find.byKey(model.tooltipAnchor));
-      expect(panelRect.size, const Size(242, 170));
+      // Content plus the surface's 12px by 4px padding and 1px border.
+      expect(panelRect.size, const Size(246, 170));
       expect(panelRect.top - anchorRect.bottom, 16);
       expect(panelRect.center.dx, closeTo(anchorRect.center.dx, .01));
       expect(panelRect.left, greaterThanOrEqualTo(overlayRect.left));

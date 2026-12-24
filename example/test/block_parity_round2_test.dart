@@ -179,11 +179,11 @@ void main() {
       expect(find.text('dashboards'), findsWidgets);
       await tester.tap(find.text('dashboards').first);
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(Chip, 'dashboards'), findsOneWidget);
+      expect(find.bySemanticsLabel('Remove filter dashboards'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'dark mode');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(Chip, 'dark mode'), findsOneWidget);
+      expect(find.bySemanticsLabel('Remove filter dark mode'), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         '',

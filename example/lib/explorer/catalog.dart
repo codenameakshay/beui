@@ -5,6 +5,15 @@
 // site's sidebar, wired to the Flutter demo builders.
 import 'package:flutter/widgets.dart';
 
+import '../demos/flight_seat_map_demo.dart';
+import '../demos/bookshelf_demo.dart';
+import '../demos/context_meter_demo.dart';
+import '../demos/split_flap_demo.dart';
+import '../demos/liquid_action_menu_demo.dart';
+import '../demos/swipe_deck_demo.dart';
+import '../demos/wave_reveal_demo.dart';
+import '../demos/before_after_slider_demo.dart';
+import '../demos/qr_code_demo.dart';
 import '../demos/action_rails_demo.dart';
 import '../demos/action_swap_demo.dart';
 import '../demos/adaptive_stepper_demo.dart';
@@ -29,6 +38,10 @@ import '../demos/button_demo.dart';
 import '../demos/card_demo.dart';
 import '../demos/card_dealer_demo.dart';
 import '../demos/card_folder_demo.dart';
+import '../demos/casino/crash_balloon_demo.dart';
+import '../demos/casino/crash_demo.dart';
+import '../demos/casino/crash_tower_demo.dart';
+import '../demos/casino/slide_demo.dart';
 import '../demos/center_morph_modal_demo.dart';
 import '../demos/chat_app_demo.dart';
 import '../demos/checkbox_demo.dart';
@@ -44,6 +57,7 @@ import '../demos/cylinder_carousel_demo.dart';
 import '../demos/date_range_picker_demo.dart';
 import '../demos/dock_demo.dart';
 import '../demos/drawer_demo.dart';
+import '../demos/dropdown_menu_demo.dart';
 import '../demos/dynamic_island_demo.dart';
 import '../demos/expandable_control_demo.dart';
 import '../demos/expandable_tabs_demo.dart';
@@ -105,10 +119,13 @@ import '../demos/todo_list_demo.dart';
 import '../demos/tool_approval_demo.dart';
 import '../demos/tool_result_demo.dart';
 import '../demos/tooltip_demo.dart';
+import '../demos/voice_note_demo.dart';
 import '../demos/voice_orb_demo.dart';
 import '../demos/wallet_card_demo.dart';
 import '../demos/wheel_picker_demo.dart';
 import 'catalog_charts.dart';
+import 'catalog_micro.dart';
+import 'catalog_sounds.dart';
 
 /// The top-level groups in the explorer, mirroring the site's sidebar.
 enum ExploreSection {
@@ -123,14 +140,25 @@ enum ExploreSection {
     'Charts',
     'charts',
     'Animated data visualizations with spring motion.',
+  ),
+  casino('Casino', 'casino', 'Animated games with fair, server-ready rounds.'),
+  microInteractions(
+    'Micro Interactions',
+    'micro-interactions',
+    'Small controls with one well-made moment each.',
+  ),
+  sounds(
+    'Sounds',
+    'sounds',
+    'Interface sounds, synthesized live. No audio files.',
   );
 
   const ExploreSection(this.title, this.slug, this.subtitle);
 
-  /// Display title ("Components" / "AI Agents" / "Blocks" / "Charts").
+  /// Display title, such as "AI Agents".
   final String title;
 
-  /// URL-ish slug used in breadcrumbs ("motion" / "agents" / "blocks" / "charts").
+  /// URL slug, matching the site's.
   final String slug;
 
   /// One-line subtitle shown under the index heading.
@@ -182,6 +210,10 @@ Widget _predictionMarketCombined(BuildContext context) => _StackedDemos(
   builders: const [predictionMarketCardDemo, predictionMarketDemo],
 );
 
+Widget _crashCombined(BuildContext context) => const _StackedDemos(
+  builders: [crashDemo, crashBalloonDemo, crashTowerDemo],
+);
+
 class _StackedDemos extends StatelessWidget {
   const _StackedDemos({required this.builders});
   final List<WidgetBuilder> builders;
@@ -203,6 +235,57 @@ class _StackedDemos extends StatelessWidget {
 
 /// Components ("motion") — same order as beui.dev/components/motion (All).
 const List<ExploreEntry> kComponents = [
+  ExploreEntry(
+    title: 'Bookshelf',
+    slug: 'bookshelf',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb: 'Pull a book off the shelf and turn it to face you.',
+    builder: bookshelfDemo,
+  ),
+  ExploreEntry(
+    title: 'Wave Reveal',
+    slug: 'wave-reveal',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A colourful wave carries one screen into the next, bending it as it passes.',
+    builder: waveRevealDemo,
+  ),
+  ExploreEntry(
+    title: 'Before After Slider',
+    slug: 'before-after-slider',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb: 'Compare two pictures with a divider that bends as you drag it.',
+    builder: beforeAfterSliderDemo,
+  ),
+  ExploreEntry(
+    title: 'QR Code',
+    slug: 'qr-code',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb: 'A QR code that builds itself piece by piece, in four styles.',
+    builder: qrCodeDemo,
+  ),
+  ExploreEntry(
+    title: 'Split-Flap',
+    slug: 'split-flap',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'An old departure board: every tile flips forward to its next letter.',
+    builder: splitFlapDemo,
+  ),
+  ExploreEntry(
+    title: 'Dropdown Menu',
+    slug: 'dropdown-menu',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A menu with submenus, checks, radio groups and full keyboard control.',
+    builder: dropdownMenuDemo,
+  ),
   ExploreEntry(
     title: 'Timeline',
     slug: 'timeline',
@@ -645,6 +728,31 @@ const List<ExploreEntry> kComponents = [
 /// Blocks available in the gallery.
 const List<ExploreEntry> kBlocks = [
   ExploreEntry(
+    title: 'Liquid Action Menu',
+    slug: 'liquid-action-menu',
+    section: ExploreSection.blocks,
+    isNew: true,
+    blurb: 'Actions bud off a round button like drops of liquid.',
+    builder: liquidActionMenuDemo,
+  ),
+  ExploreEntry(
+    title: 'Flight Seat Map',
+    slug: 'flight-seat-map',
+    section: ExploreSection.blocks,
+    isNew: true,
+    blurb:
+        "A 3D aircraft cabin where each passenger's head pops up over the seat they pick.",
+    builder: flightSeatMapDemo,
+  ),
+  ExploreEntry(
+    title: 'Swipe Deck',
+    slug: 'swipe-deck',
+    section: ExploreSection.blocks,
+    isNew: true,
+    blurb: 'A stack of cards to like or pass, by swipe, button or key.',
+    builder: swipeDeckDemo,
+  ),
+  ExploreEntry(
     title: 'Infinite Masonry',
     slug: 'infinite-masonry',
     section: ExploreSection.blocks,
@@ -789,16 +897,6 @@ const List<ExploreEntry> kBlocks = [
     sourceFile: 'example/lib/demos/prediction_market_demo.dart',
   ),
   ExploreEntry(
-    title: 'Plinko',
-    slug: 'plinko',
-    section: ExploreSection.blocks,
-    isNew: true,
-    blurb:
-        'Responsive Plinko board with animated balls, peg flashes and payouts.',
-    builder: _plinkoDemo,
-    sourceFile: 'example/lib/demos/plinko_demo.dart',
-  ),
-  ExploreEntry(
     title: 'Card Dealer',
     slug: 'card-dealer',
     section: ExploreSection.blocks,
@@ -857,15 +955,6 @@ const List<ExploreEntry> kBlocks = [
     blurb:
         'Feedback popover with sentiment, a required message and a success state.',
     builder: feedbackWidgetDemo,
-  ),
-  ExploreEntry(
-    title: 'Mines',
-    slug: 'mines',
-    section: ExploreSection.blocks,
-    isNew: true,
-    blurb: 'Mines board with source-matched payout readouts and cash-out flow.',
-    builder: _minesDemo,
-    sourceFile: 'example/lib/demos/mines_demo.dart',
   ),
   ExploreEntry(
     title: '404 / Not Found',
@@ -1040,6 +1129,23 @@ const List<ExploreEntry> kAgents = [
     builder: voiceOrbDemo,
   ),
   ExploreEntry(
+    title: 'Voice Note',
+    slug: 'voice-note',
+    section: ExploreSection.agents,
+    isNew: true,
+    blurb: 'A mic button that opens into a recording bar with a live waveform.',
+    builder: voiceNoteDemo,
+  ),
+  ExploreEntry(
+    title: 'Context Meter',
+    slug: 'context-meter',
+    section: ExploreSection.agents,
+    isNew: true,
+    blurb:
+        "A pill with a ring that shows how full an AI chat's context window is, and opens into a breakdown.",
+    builder: contextMeterDemo,
+  ),
+  ExploreEntry(
     title: 'Agent Theme',
     slug: 'agent-theme',
     section: ExploreSection.agents,
@@ -1053,12 +1159,58 @@ Widget _minesDemo(BuildContext context) => const MinesDemo();
 
 Widget _plinkoDemo(BuildContext context) => const PlinkoDemo();
 
+/// Casino games, in https://beui.dev/casino order.
+const List<ExploreEntry> kCasino = [
+  ExploreEntry(
+    title: 'Crash',
+    slug: 'crash',
+    section: ExploreSection.casino,
+    isNew: true,
+    blurb:
+        'A crash game in three designs: a paper plane, a balloon and a tower. Cash out before it ends.',
+    builder: _crashCombined,
+    sourceFile: 'example/lib/demos/casino/crash_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Slide',
+    slug: 'slide-game',
+    section: ExploreSection.casino,
+    isNew: true,
+    blurb:
+        'A reel of multiplier cards races past, slows and clicks into place. Reach the target to win.',
+    builder: slideDemo,
+    sourceFile: 'example/lib/demos/casino/slide_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Mines',
+    slug: 'mines',
+    section: ExploreSection.casino,
+    isNew: true,
+    blurb: 'Mines board with source-matched payout readouts and cash-out flow.',
+    builder: _minesDemo,
+    sourceFile: 'example/lib/demos/mines_demo.dart',
+  ),
+  ExploreEntry(
+    title: 'Plinko',
+    slug: 'plinko',
+    section: ExploreSection.casino,
+    isNew: true,
+    blurb:
+        'Responsive Plinko board with animated balls, peg flashes and payouts.',
+    builder: _plinkoDemo,
+    sourceFile: 'example/lib/demos/plinko_demo.dart',
+  ),
+];
+
 /// All entries across every section, in display order.
-const List<ExploreEntry> kAllEntries = [
+final List<ExploreEntry> kAllEntries = [
   ...kComponents,
   ...kAgents,
   ...kBlocks,
   ...kCharts,
+  ...kCasino,
+  ...kMicroInteractions,
+  ...kSounds,
 ];
 
 /// The entries for [section].
@@ -1067,4 +1219,7 @@ List<ExploreEntry> entriesFor(ExploreSection section) => switch (section) {
   ExploreSection.agents => kAgents,
   ExploreSection.blocks => kBlocks,
   ExploreSection.charts => kCharts,
+  ExploreSection.casino => kCasino,
+  ExploreSection.microInteractions => kMicroInteractions,
+  ExploreSection.sounds => kSounds,
 };

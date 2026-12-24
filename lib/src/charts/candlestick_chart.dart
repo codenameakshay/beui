@@ -8,8 +8,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiCandlestickChart] (the source's
+/// `candlestickChart` namespace).
+const beuiCandlestickChartMessages = <String, String>{
+  'label': 'Candlestick chart',
+  'candle': 'Candle',
+  'open': 'O',
+  'high': 'H',
+  'low': 'L',
+  'close': 'C',
+  'volume': 'Vol',
+  'valueText': '{label}: open {open}, high {high}, low {low}, close {close}',
+};
 
 /// One OHLC observation. [time] is the display label used by the crosshair.
 @immutable
@@ -59,7 +73,8 @@ class BeuiCandlestickChart extends StatefulWidget {
     this.onActiveIdChange,
     this.formatPrice,
     this.formatVolume,
-    this.label = 'Candlestick chart',
+    this.label,
+    this.labels,
     this.child,
   });
 
@@ -84,8 +99,12 @@ class BeuiCandlestickChart extends StatefulWidget {
   /// Volume formatter.
   final String Function(double value)? formatVolume;
 
-  /// Accessible chart name.
-  final String label;
+  /// Accessible chart name. Defaults to "Candlestick chart".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `candlestickChart` message
+  /// names. Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Custom chart composition; defaults to legend and plot.
   final Widget? child;
@@ -116,11 +135,21 @@ class _BeuiCandlestickChartState extends State<BeuiCandlestickChart>
     initActive();
   }
 
+  /// The chart's translator: [BeuiCandlestickChart.labels], then
+  /// [BeuiLocaleProvider], then English.
+  BeuiTranslator translate(BuildContext context) => BeuiTranslator.of(
+    context,
+    'candlestickChart',
+    beuiCandlestickChartMessages,
+    widget.labels,
+  );
+
   @override
   Widget build(BuildContext context) => _CandleScope(
     state: this,
+    t: translate(context),
     child: BeuiChartFrame(
-      label: widget.label,
+      label: widget.label ?? translate(context)('label'),
       child:
           widget.child ??
           Column(
@@ -136,15 +165,23 @@ class _BeuiCandlestickChartState extends State<BeuiCandlestickChart>
 }
 
 class _CandleScope extends InheritedWidget {
-  const _CandleScope({required this.state, required super.child});
+  const _CandleScope({
+    required this.state,
+    required this.t,
+    required super.child,
+  });
   final _BeuiCandlestickChartState state;
-  static _BeuiCandlestickChartState of(BuildContext context) {
+  final BeuiTranslator t;
+  static _BeuiCandlestickChartState of(BuildContext context) =>
+      _scope(context).state;
+  static BeuiTranslator translator(BuildContext context) => _scope(context).t;
+  static _CandleScope _scope(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_CandleScope>();
     assert(
       scope != null,
       'Candlestick parts must be inside BeuiCandlestickChart.',
     );
-    return scope!.state;
+    return scope!;
   }
 
   @override
@@ -159,6 +196,7 @@ class BeuiCandlestickLegend extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = _CandleScope.of(context);
+    final t = _CandleScope.translator(context);
     final list = state.widget.candles;
     if (list.isEmpty) return const SizedBox.shrink();
     final candle =
@@ -182,29 +220,37 @@ class BeuiCandlestickLegend extends StatelessWidget {
         spacing: 12,
         runSpacing: 4,
         children: [
-          Text(
-            candle.time,
-            style: TextStyle(color: colors.mutedForeground, fontSize: 12),
+          Semantics(
+            label: '${t('candle')}: ${candle.time}',
+            child: ExcludeSemantics(
+              child: Text(
+                candle.time,
+                style: TextStyle(color: colors.mutedForeground, fontSize: 12),
+              ),
+            ),
           ),
-          for (final entry in <(String, double)>[
-            ('O', candle.open),
-            ('H', candle.high),
-            ('L', candle.low),
-            ('C', candle.close),
-            ('Vol', candle.volume),
+          for (final entry in <(String, String, double)>[
+            ('O', 'open', candle.open),
+            ('H', 'high', candle.high),
+            ('L', 'low', candle.low),
+            ('C', 'close', candle.close),
+            ('Vol', 'volume', candle.volume),
           ])
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(entry.$1, style: TextStyle(color: colors.mutedForeground)),
+                Text(
+                  t(entry.$2),
+                  style: TextStyle(color: colors.mutedForeground),
+                ),
                 const SizedBox(width: 4),
                 Text(
-                  entry.$1 == 'Vol'
-                      ? state.volume(entry.$2)
-                      : state.price(entry.$2),
+                  entry.$2 == 'volume'
+                      ? state.volume(entry.$3)
+                      : state.price(entry.$3),
                   key: ValueKey('candle-legend-${entry.$1}'),
                   style: TextStyle(
-                    color: entry.$1 == 'Vol' ? colors.foreground : tone,
+                    color: entry.$2 == 'volume' ? colors.foreground : tone,
                   ),
                 ),
               ],
@@ -313,8 +359,14 @@ class _BeuiCandlestickPlotState extends State<BeuiCandlestickPlot> {
           final candle = candles.isEmpty
               ? null
               : candles[index.clamp(0, candles.length - 1)];
-          String describe(BeuiCandle candle) =>
-              '${candle.time}: open ${state.price(candle.open)}, high ${state.price(candle.high)}, low ${state.price(candle.low)}, close ${state.price(candle.close)}';
+          final t = _CandleScope.translator(context);
+          String describe(BeuiCandle candle) => t('valueText', {
+            'label': candle.time,
+            'open': state.price(candle.open),
+            'high': state.price(candle.high),
+            'low': state.price(candle.low),
+            'close': state.price(candle.close),
+          });
           return Focus(
             canRequestFocus: false,
             onKeyEvent: (_, event) {
@@ -395,7 +447,7 @@ class _BeuiCandlestickPlotState extends State<BeuiCandlestickPlot> {
                       : () => state.setActiveId(
                           candles[math.max(index - 1, 0)].id,
                         ),
-                  label: state.widget.label,
+                  label: state.widget.label ?? t('label'),
                   value: candle == null ? null : describe(candle),
                   child: MouseRegion(
                     cursor: SystemMouseCursors.precise,
@@ -508,12 +560,12 @@ class _BeuiCandlestickPlotState extends State<BeuiCandlestickPlot> {
                                   top: priceY - 10,
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: colors.foreground,
-                                      borderRadius: BorderRadius.circular(6),
+                                      color: colors.primary,
+                                      borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
+                                        horizontal: 8,
                                         vertical: 2,
                                       ),
                                       child: Text(
@@ -522,7 +574,7 @@ class _BeuiCandlestickPlotState extends State<BeuiCandlestickPlot> {
                                           'candle-last-price',
                                         ),
                                         style: TextStyle(
-                                          color: colors.background,
+                                          color: colors.primaryForeground,
                                           fontSize: 12,
                                           height: 16 / 12,
                                           fontFamily: 'monospace',
@@ -770,17 +822,23 @@ class _CandleOpacityState extends State<_CandleOpacity> {
     }
   }
 
+  // Candles stagger in only on the first draw. After that a hover dim or a
+  // data change moves them in place, without waiting out the stagger again.
+  bool _entered = false;
+
   void _retarget() {
     _timer?.cancel();
     if (MediaQuery.disableAnimationsOf(context) ||
+        _entered ||
         widget.delay == Duration.zero) {
       _target = widget.value;
+      _entered = true;
     } else {
       _target = _current;
-      _timer = Timer(
-        widget.delay,
-        () => setState(() => _target = widget.value),
-      );
+      _timer = Timer(widget.delay, () {
+        _entered = true;
+        setState(() => _target = widget.value);
+      });
     }
   }
 

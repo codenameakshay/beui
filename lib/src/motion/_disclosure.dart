@@ -5,9 +5,10 @@
 /// directly. The public disclosure API stays each component's own `open` /
 /// `defaultOpen` parameter.
 ///
-/// The Flutter port of the source's `AgentDisclosure`: a clipped height reveal
-/// carrying opacity and a 4px settle, 220ms open / 140ms close on `EASE_OUT`
-/// (exit faster than entrance, per the repo motion rules).
+/// The Flutter port of the source's `AgentDisclosure`: a clip, a fade and a 4px
+/// settle, 220ms open / 140ms close on `EASE_OUT`, and never an animated height.
+/// The box takes its height as it opens and gives it up once the close has
+/// played.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -40,8 +41,7 @@ const double _settleY = 4;
 
 /// Transform-only reveal for collapsible agent content.
 ///
-/// Drive it with [open]; it animates `heightFactor`, opacity, and a -4→0
-/// translate, and unmounts the subtree from hit testing and semantics once the
+/// Drive it with [open]; it animates a clip, opacity, and a -4→0 translate, and unmounts the subtree from hit testing and semantics once the
 /// exit finishes. It is fully interruptible — a close mid-open reverses from
 /// wherever the animation is, because the gate is derived from the animated
 /// value rather than from [open].
@@ -157,9 +157,13 @@ class BeuiAgentDisclosureInternal extends StatelessWidget {
       motion: movement,
       builder: (context, t, child) {
         final v = t.clamp(0.0, 1.0);
+        // The box has its whole height from the first frame of an open to the
+        // last of a close: only the clip moves, so what lies below is laid out
+        // once and not on every frame.
         return _frame(
           fade: v,
-          reveal: v,
+          reveal: open || v > 0.001 ? 1 : 0,
+          shown: v,
           shift: -_settleY * (1 - v),
           child: child!,
         );
@@ -176,6 +180,7 @@ class BeuiAgentDisclosureInternal extends StatelessWidget {
     required double reveal,
     required double shift,
     required Widget child,
+    double shown = 1,
   }) {
     // Gate on both channels: the panel stays mounted for the whole exit (the
     // fade outlives the height snap under reduced motion) and drops out only
@@ -195,6 +200,7 @@ class BeuiAgentDisclosureInternal extends StatelessWidget {
     final Widget revealed;
     if (openHeight == null) {
       revealed = ClipRect(
+        clipper: shown < 1 ? _TopClip(shown) : null,
         child: Align(
           alignment: Alignment.topCenter,
           heightFactor: reveal,
@@ -206,6 +212,7 @@ class BeuiAgentDisclosureInternal extends StatelessWidget {
       revealed = SizedBox(
         height: height < 0 ? 0 : height,
         child: ClipRect(
+          clipper: shown < 1 ? _TopClip(shown) : null,
           child: OverflowBox(
             alignment: Alignment.topCenter,
             minHeight: openHeight! > 0 ? openHeight : null,
@@ -220,8 +227,27 @@ class BeuiAgentDisclosureInternal extends StatelessWidget {
       offstage: closed,
       child: IgnorePointer(
         ignoring: closed,
-        child: ExcludeSemantics(excluding: closed, child: revealed),
+        // Offstage keeps its focus nodes, so Tab would land on controls that
+        // cannot be seen.
+        child: ExcludeFocus(
+          excluding: !open,
+          child: ExcludeSemantics(excluding: closed, child: revealed),
+        ),
       ),
     );
   }
+}
+
+/// `clip-path: inset(0 0 N% 0)`: the top [shown] of the box.
+class _TopClip extends CustomClipper<Rect> {
+  const _TopClip(this.shown);
+
+  final double shown;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width, size.height * shown);
+
+  @override
+  bool shouldReclip(_TopClip old) => old.shown != shown;
 }

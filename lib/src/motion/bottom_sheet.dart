@@ -1,26 +1,89 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '_screen_insets.dart';
+
+/// English defaults for the sheet's strings (source `bottomSheetMessages`).
+const BeuiMessages beuiBottomSheetMessages = {
+  'label': 'Bottom sheet',
+  'close': 'Close bottom sheet',
+};
+
+/// The source's `DRAWER` tween (0.5s, `EASE_DRAWER`) for the slide in and out,
+/// the backdrop fade, and the reduced-motion fade's counterpart. Reduced motion
+/// shortens the slide to 0.18s.
+const Duration _slideDuration = Duration(milliseconds: 500);
+const Duration _slideReduced = Duration(milliseconds: 180);
+
+/// The spring a released, undismissed drag returns with, from rest. These are
+/// framer-motion's values for a drag with `dragElastic` set and `dragMomentum`
+/// off, so the sheet returns to its rest point on this spring, not a tween.
+const SpringDescription _snapBack = SpringDescription(
+  mass: 1,
+  stiffness: 200,
+  damping: 40,
+);
+
+/// Framer's `dragElastic`: downward travel is followed at 0.4, upward at 0.02,
+/// because the sheet is constrained to its rest point.
+const double _elasticDown = 0.4;
+const double _elasticUp = 0.02;
+
+/// Largest height of an `auto` sheet, as a share of the viewport (`max-h-[92vh]`).
+const double _autoMaxShare = 0.92;
+
+/// Panel width cap (source `max-w-2xl`).
+const double _maxWidth = 672;
+
+/// Tailwind's `shadow-xl`: `0 20px 25px -5px` and `0 8px 10px -6px`, both black
+/// at 10%. A CSS box-shadow blur of B px is a standard deviation of B/2, which
+/// Flutter's `blurRadius` maps to sigma = blurRadius × 0.57735 + 0.5. So
+/// blurRadius = (B/2 − 0.5) / 0.57735: 25px → 20.78, 10px → 7.79.
+const List<BoxShadow> _shadowXl = [
+  BoxShadow(
+    color: Color(0x1A000000),
+    offset: Offset(0, 20),
+    blurRadius: 20.78,
+    spreadRadius: -5,
+  ),
+  BoxShadow(
+    color: Color(0x1A000000),
+    offset: Offset(0, 8),
+    blurRadius: 7.79,
+    spreadRadius: -6,
+  ),
+];
 
 /// A draggable bottom sheet with snap points — the Flutter port of beUI's
 /// `bottom-sheet`, built on [BeuiOverlay].
 ///
-/// A modal panel (capped at 672px wide — source `max-w-2xl` — and centered)
-/// that slides up over a fading,
-/// blurred backdrop and settles at one of [snapPoints] — fractions of the
-/// viewport height, `[0.5, 0.92]` by default, with [defaultSnap] the opening
-/// index. Drag the handle to move it: an upward fling snaps to the next point,
-/// a downward fling/drag snaps to the previous point or dismisses (past
-/// [dismissThreshold]). Backdrop tap and Esc also dismiss; focus is trapped.
+/// A modal panel (capped at 672px wide and centred) that slides up over a fading,
+/// blurred backdrop and settles at one of [snapPoints]: fractions of the viewport
+/// height, `[0.5, 0.92]` by default, with [defaultSnap] the opening index. Use
+/// [BeuiBottomSheet.auto] as a snap point for a sheet that is as tall as its
+/// content, up to 92% of the viewport.
 ///
-/// **Controlled** ([open] + [onOpenChange]), the source's API. Enter/exit use
-/// the drawer curve (`EASE_DRAWER`, 500ms / 180ms under reduced motion, which
-/// fades opacity instead of sliding). The height snaps instantly, matching the
-/// source (it sets `style.height` per snap, only the drag transform animates).
+/// Only the handle starts a drag, so the title and body stay selectable and a
+/// scroll inside the body never drags the sheet. A drag follows the finger with
+/// the source's elastic: downward at 0.4, upward at 0.02. A release past
+/// [dismissThreshold] (or a fast fling down) dismisses. A short release snaps to
+/// the nearest point, and a fling up moves to the next one. An undismissed drag
+/// returns to rest on a spring. Backdrop tap and Esc also dismiss, and focus is
+/// trapped.
+///
+/// **Controlled** ([open] + [onOpenChange]), the source's API. A close request
+/// the owner does not honour leaves the sheet open, and a drag it refuses
+/// springs back. Enter and exit both use the drawer curve (500ms), and a close
+/// or reopen mid-slide starts from where the sheet is. The height changes
+/// instantly per snap, as the source sets `style.height`; only the slide
+/// animates. The sheet lifts above the on-screen keyboard instantly. Reduced
+/// motion fades the sheet (180ms) and does not move it.
 class BeuiBottomSheet extends StatelessWidget {
   /// Creates a bottom sheet whose [child] is the scrollable content.
   const BeuiBottomSheet({
@@ -32,26 +95,32 @@ class BeuiBottomSheet extends StatelessWidget {
     this.description,
     this.dismissThreshold = 120,
     this.child,
+    this.labels,
     super.key,
   }) : assert(snapPoints.length > 0, 'Provide at least one snap point.');
+
+  /// A [snapPoints] entry that sizes the sheet to its content, capped at 92% of
+  /// the viewport (the source's `"auto"`).
+  static const double auto = -1;
 
   /// Whether the sheet is open (controlled).
   final bool open;
 
-  /// Called when the sheet requests to close (fling/drag dismiss, backdrop, Esc).
+  /// Called with `false` when the sheet asks to close: a drag or fling down, a
+  /// backdrop tap or Esc. The owner decides whether it does close.
   final ValueChanged<bool> onOpenChange;
 
-  /// Rest heights as fractions of the viewport height (0–1). The first entry (or
-  /// [defaultSnap]) is where the sheet opens.
+  /// Rest heights as fractions of the viewport height (0–1), or [auto]. The
+  /// first entry (or [defaultSnap]) is where the sheet opens.
   final List<double> snapPoints;
 
   /// Index into [snapPoints] the sheet opens at.
   final int defaultSnap;
 
-  /// Optional heading shown in the drag area (also the dialog's a11y label).
+  /// Optional heading shown under the handle (also the dialog's a11y label).
   final String? title;
 
-  /// Optional supporting line under [title].
+  /// Optional supporting line under [title] (also its accessible hint).
   final String? description;
 
   /// Raw downward drag distance (px) past which a release dismisses the sheet.
@@ -60,10 +129,22 @@ class BeuiBottomSheet extends StatelessWidget {
   /// The sheet's scrollable content.
   final Widget? child;
 
+  /// Overrides for the sheet's built-in strings, keyed like the English
+  /// defaults (`label`, `close`). Missing keys fall back to the nearest locale
+  /// provider, then to English.
+  final BeuiMessages? labels;
+
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(
+      context,
+      'bottomSheet',
+      beuiBottomSheetMessages,
+      labels,
+    );
+    final duration = reduce ? _slideReduced : _slideDuration;
 
     return BeuiOverlay(
       open: open,
@@ -71,16 +152,17 @@ class BeuiBottomSheet extends StatelessWidget {
       barrierColor: colors.background.withValues(
         alpha: 0.4,
       ), // bg-background/40
-      barrierBlur: 2, // backdrop-blur-sm (4px) → σ2
-      // The barrier fade rides the panel's 500ms clock (the overlay default)
-      // with the drawer curve, matching the source's backdrop transition.
+      barrierBlur: beuiBlurSigma(8), // backdrop-blur-sm
+      // The backdrop keeps the source's DRAWER tween in both directions, even
+      // under reduced motion, since it is an opacity change.
+      barrierEnterDuration: _slideDuration,
+      barrierExitDuration: _slideDuration,
       barrierCurve: beuiEaseDrawer,
+      barrierLabel: t('close'),
+      // Always given, so Escape closes this sheet and never one beneath it.
       onDismiss: () => onOpenChange(false),
-      // Source `DRAWER` (0.5s) in BOTH directions — deliberately symmetric,
-      // overriding the house exits-faster-than-entrances rule. The
-      // reduced-motion branch is 0.18s.
-      enterDuration: Duration(milliseconds: reduce ? 180 : 500),
-      exitDuration: Duration(milliseconds: reduce ? 180 : 500),
+      enterDuration: duration,
+      exitDuration: duration,
       overlayBuilder: (context, animation, link) => _BottomSheetPanel(
         animation: animation,
         open: open,
@@ -90,6 +172,8 @@ class BeuiBottomSheet extends StatelessWidget {
         title: title,
         description: description,
         dismissThreshold: dismissThreshold,
+        dialogLabel: title == null ? t('label') : null,
+        reduce: reduce,
         colors: colors,
         child: child,
       ),
@@ -108,6 +192,8 @@ class _BottomSheetPanel extends StatefulWidget {
     required this.title,
     required this.description,
     required this.dismissThreshold,
+    required this.dialogLabel,
+    required this.reduce,
     required this.colors,
     required this.child,
   });
@@ -120,6 +206,10 @@ class _BottomSheetPanel extends StatefulWidget {
   final String? title;
   final String? description;
   final double dismissThreshold;
+
+  /// The dialog's accessible name when there is no [title].
+  final String? dialogLabel;
+  final bool reduce;
   final BeuiColors colors;
   final Widget? child;
 
@@ -128,262 +218,354 @@ class _BottomSheetPanel extends StatefulWidget {
 }
 
 class _BottomSheetPanelState extends State<_BottomSheetPanel>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _return; // drives the drag offset back to rest
-  late int _snap = widget.defaultSnap.clamp(0, widget.snapPoints.length - 1);
+    with TickerProviderStateMixin {
+  /// 0 with the sheet in place, 1 with it off the bottom edge. It retargets
+  /// from wherever the sheet is, so a mid-slide close or reopen does not jump.
+  late final AnimationController _slide;
 
-  bool _dragging = false;
-  // Elastic, visual drag offset (px). A ValueNotifier — NOT setState — so a
-  // pointer-move only re-runs the transform builder, never the sheet surface.
+  /// Drives the spring back of an undismissed drag. Unbounded: it carries a
+  /// pixel offset.
+  late final AnimationController _snap;
+
+  /// The drawn drag offset in px, positive downward. A notifier, not state, so
+  /// a pointer move only re-runs the transform.
   final ValueNotifier<double> _drag = ValueNotifier<double>(0);
-  double _rawDy = 0; // raw finger travel (px) — the fling logic reads this
-  double _returnFrom = 0; // drag offset captured at release
+
+  /// The finger's travel in px, which the fling logic reads.
+  double _raw = 0;
+
+  /// The snap point the sheet rests at, as an index into [_BottomSheetPanel.snapPoints].
+  late int _snapIndex = _clampSnap(widget.defaultSnap);
+
+  bool _grabbing = false;
+
+  /// Set when a drag asked to close, until the owner answers.
+  bool _dismissRequested = false;
+
+  int _clampSnap(int i) => i.clamp(0, widget.snapPoints.length - 1);
 
   @override
   void initState() {
     super.initState();
-    _return = AnimationController(
+    // Starts off the bottom and slides in, unless it is already open (mounted
+    // open) — the same rule as the overlay's own status.
+    final status = widget.animation.status;
+    _slide = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      value: status == AnimationStatus.completed ? 0 : 1,
     );
+    _snap = AnimationController.unbounded(vsync: this)..addListener(_onSpring);
+    widget.animation.addStatusListener(_onStatus);
+    _onStatus(status);
   }
 
   @override
   void didUpdateWidget(_BottomSheetPanel old) {
     super.didUpdateWidget(old);
-    // Re-open resets to the default snap (source's `useEffect([open])`).
-    if (widget.open && !old.open) {
-      _snap = widget.defaultSnap.clamp(0, widget.snapPoints.length - 1);
-    }
+    // Re-open resets to the default snap (source's `useOnOpen`).
+    if (widget.open && !old.open) _snapIndex = _clampSnap(widget.defaultSnap);
+    // The owner may take snap points away while the sheet is open.
+    _snapIndex = _clampSnap(_snapIndex);
   }
 
   @override
   void dispose() {
-    _return.dispose();
+    widget.animation.removeStatusListener(_onStatus);
+    _snap.dispose();
+    _slide.dispose();
     _drag.dispose();
     super.dispose();
   }
 
-  double _targetHeight(double viewportH) =>
-      widget.snapPoints[_snap] * viewportH;
+  Duration get _duration => widget.reduce ? _slideReduced : _slideDuration;
 
-  /// Framer's `dragElastic`: freely draggable down (bottom 0.4), all but pinned
-  /// going up (top 0.02) — the constraints are `{top: 0, bottom: 0}`.
-  double _elastic(double raw) => raw >= 0 ? raw * 0.4 : raw * 0.02;
-
-  double _offsetNow() {
-    if (_dragging) return _drag.value;
-    return _returnFrom * (1 - beuiEaseDrawer.transform(_return.value));
+  void _onStatus(AnimationStatus status) {
+    switch (status) {
+      case AnimationStatus.forward:
+        _dismissRequested = false;
+        // Re-opened mid drag-dismiss: the leftover offset springs home while the
+        // sheet slides in.
+        _springBack();
+        _slide.animateTo(0, duration: _duration, curve: beuiEaseDrawer);
+      case AnimationStatus.reverse:
+        _dismissRequested = false;
+        // Leaves on the same curve, forward, from wherever it is.
+        _slide.animateTo(1, duration: _duration, curve: beuiEaseDrawer);
+      case AnimationStatus.completed:
+      case AnimationStatus.dismissed:
+        break;
+    }
   }
 
-  void _onDragStart(DragStartDetails _) {
-    _return.stop();
-    _rawDy = 0;
-    _drag.value = 0;
-    setState(() => _dragging = true); // cursor change only
+  void _onSpring() {
+    _drag.value = _snap.value;
   }
 
-  void _onDragUpdate(DragUpdateDetails d) {
-    _rawDy += d.delta.dy;
-    _drag.value = _elastic(_rawDy); // no setState — transform-only update
+  /// Framer's elastic drag offset for a raw finger offset.
+  double _elastic(double raw) =>
+      raw >= 0 ? raw * _elasticDown : raw * _elasticUp;
+
+  void _dragStart(DragStartDetails _) {
+    _snap.stop();
+    _dismissRequested = false;
+    // Continue from where the sheet is, so a grab mid-spring does not jump.
+    final v = _drag.value;
+    _raw = v >= 0 ? v / _elasticDown : v / _elasticUp;
+    setState(() => _grabbing = true);
   }
 
-  void _onDragEnd(double velocity) {
-    final offset = _rawDy;
+  void _dragUpdate(DragUpdateDetails details) {
+    _raw += details.delta.dy;
+    if (widget.reduce) return; // a reduced-motion drag never moves the sheet
+    _drag.value = _elastic(_raw);
+  }
+
+  void _dragEnd(double velocity) {
+    final offset = _raw;
     final last = widget.snapPoints.length - 1;
-    var target = _snap;
+    final snap = _snapIndex;
+    var target = snap;
     var dismiss = false;
 
-    // Strong downward fling or large drag → snap to a smaller point, else close.
     if (velocity > 600 || offset > widget.dismissThreshold) {
-      if (_snap > 0 &&
+      // A strong downward fling or a long drag: step down a point, or dismiss
+      // when there is no smaller point or the gesture is a hard one.
+      if (snap > 0 &&
           velocity < 800 &&
           offset < widget.dismissThreshold * 1.6) {
-        target = _snap - 1;
+        target = snap - 1;
       } else {
         dismiss = true;
       }
     } else if (velocity < -500) {
-      target = math.min(last, _snap + 1); // strong upward fling → next point
-    } else if (offset > 80 && _snap > 0) {
-      target = _snap - 1;
-    } else if (offset < -80 && _snap < last) {
-      target = _snap + 1;
+      target = math.min(last, snap + 1); // a strong upward fling → next point
+    } else if (offset > 80 && snap > 0) {
+      target = snap - 1;
+    } else if (offset < -80 && snap < last) {
+      target = snap + 1;
     }
 
     setState(() {
-      _dragging = false;
-      _returnFrom = _drag.value;
-      _snap = target;
+      _grabbing = false;
+      _snapIndex = target;
     });
-    _drag.value = 0;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _returnFrom = 0; // no settle animation under reduced motion
+
+    if (dismiss) {
+      // The slide takes over from the drag offset. If the owner refuses to
+      // close, the sheet springs back once the frame has settled.
+      _dismissRequested = true;
+      widget.onOpenChange(false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_dismissRequested) return;
+        final status = widget.animation.status;
+        if (status == AnimationStatus.forward ||
+            status == AnimationStatus.completed) {
+          _dismissRequested = false;
+          _springBack();
+        }
+      });
+      // Nothing else may draw a frame when the owner refuses, so ask for one.
+      WidgetsBinding.instance.scheduleFrame();
     } else {
-      _return.forward(from: 0);
+      _springBack();
     }
-    if (dismiss) widget.onOpenChange(false);
+  }
+
+  void _springBack() {
+    if (_drag.value == 0) return;
+    _snap.value = _drag.value;
+    _snap.animateWith(SpringSimulation(_snapBack, _drag.value, 0, 0));
   }
 
   @override
-  Widget build(BuildContext context) {
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    final viewportH = MediaQuery.of(context).size.height;
-    // Height is set directly per snap (source's `style.height`) — no tween; only
-    // the drag `y` transform animates.
-    final target = _targetHeight(viewportH);
+  Widget build(BuildContext context) => BeuiScreenInsets(builder: _build);
+
+  Widget _build(BuildContext context, double keyboard, double bottomPadding) {
+    final size = MediaQuery.sizeOf(context);
+    // Above the on-screen keyboard, so the sheet's top stays on screen.
+    final available = math.max(0.0, size.height - keyboard);
+    final snap = widget.snapPoints[_snapIndex];
+    final auto = snap == BeuiBottomSheet.auto;
+
+    final surface = _surface(auto: auto, bottomPadding: bottomPadding);
+    // An auto sheet is as tall as its content; a fixed one is set by its snap
+    // point and has no animation on height.
+    final sized = auto
+        ? ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: math.min(_autoMaxShare * size.height, available),
+            ),
+            child: surface,
+          )
+        : SizedBox(
+            height: math.min(snap * size.height, available),
+            child: surface,
+          );
 
     return Positioned.fill(
+      bottom: keyboard,
       child: Align(
         alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 672), // max-w-2xl (42rem)
-          child: _buildSheet(target, reduce),
+          constraints: const BoxConstraints(maxWidth: _maxWidth),
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_slide, _drag]),
+            child: sized,
+            builder: (context, child) {
+              final p = _slide.value.clamp(0.0, 1.0);
+              final drag = widget.reduce ? 0.0 : _drag.value;
+              // The drag offset blends into the slide: at p = 0 it is the drag,
+              // at p = 1 the sheet is a full height below the edge.
+              Widget moved = FractionalTranslation(
+                translation: Offset(0, widget.reduce ? 0 : p),
+                child: child,
+              );
+              moved = Transform.translate(
+                offset: Offset(0, drag * (1 - p)),
+                child: moved,
+              );
+              if (widget.reduce) {
+                moved = Opacity(opacity: 1 - p, child: moved);
+              }
+              // Hands pointer events to the layer beneath once it starts to close.
+              return IgnorePointer(ignoring: !widget.open, child: moved);
+            },
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildSheet(double height, bool reduce) {
-    // PERF: the full surface (Material / decoration / scrollable content) is
-    // built once per state build and threaded through the `child` slot, so
-    // each slide frame and drag pointer-move only re-runs the
-    // Transform/Opacity wrappers below.
-    final surface = SizedBox(height: height, child: _surface());
-    return AnimatedBuilder(
-      animation: Listenable.merge([widget.animation, _return, _drag]),
-      child: surface,
-      builder: (context, child) {
-        final t = widget.animation.value.clamp(0.0, 1.0);
-        final double translate;
-        final double opacity;
-        if (reduce) {
-          translate = _offsetNow();
-          opacity = beuiEaseDrawer.transform(t); // source reduce ease
-        } else {
-          final e = beuiEaseDrawer.transform(t);
-          translate = (1 - e) * height + _offsetNow(); // slide up + drag
-          opacity = 1;
-        }
-        return Transform.translate(
-          offset: Offset(0, translate),
-          child: Opacity(opacity: opacity, child: child),
-        );
-      },
-    );
-  }
-
-  Widget _surface() {
+  Widget _surface({required bool auto, required double bottomPadding}) {
     final colors = widget.colors;
-    return Material(
-      key: const ValueKey<String>('beui_bottom_sheet_panel'),
-      type: MaterialType.transparency,
-      child: Semantics(
-        scopesRoute: true,
-        namesRoute: true,
-        label: widget.title,
-        explicitChildNodes: true,
-        child: Container(
-          clipBehavior: Clip.antiAlias, // overflow-hidden
-          decoration: BoxDecoration(
-            color: colors.background, // source: bg-background
-            border: Border.all(color: colors.border),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1A000000),
-                blurRadius: 25,
-                spreadRadius: -5,
-                offset: Offset(0, -8),
-              ),
-              BoxShadow(
-                color: Color(0x14000000),
-                blurRadius: 10,
-                spreadRadius: -6,
-                offset: Offset(0, -4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _dragArea(colors),
-              // `flex-1`: the scroll body fills the rest of the fixed-height
-              // sheet (and scrolls when the content overflows it).
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+    final title = widget.title;
+    final description = widget.description;
+    final body = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + bottomPadding),
+      child: widget.child ?? const SizedBox.shrink(),
+    );
+    final scroll = auto
+        ? CustomScrollView(
+            shrinkWrap: true,
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + bottomPadding),
+                sliver: SliverToBoxAdapter(
                   child: widget.child ?? const SizedBox.shrink(),
                 ),
               ),
             ],
+          )
+        : body;
+
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      label: title ?? widget.dialogLabel,
+      hint: description,
+      explicitChildNodes: true,
+      child: Material(
+        key: const ValueKey<String>('beui_bottom_sheet_panel'),
+        type: MaterialType.transparency,
+        child: Container(
+          clipBehavior: Clip.antiAlias, // overflow-hidden
+          decoration: BoxDecoration(
+            color: colors.background, // bg-background
+            border: Border.all(color: colors.border), // border-border
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(16), // rounded-t-2xl
+            ),
+            boxShadow: _shadowXl,
+          ),
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: colors.foreground),
+            child: Column(
+              mainAxisSize: auto ? MainAxisSize.min : MainAxisSize.max,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _dragArea(title: title, description: description),
+                // `flex-1`: the body takes the rest of a fixed sheet and scrolls;
+                // an auto sheet is only as tall as its content, up to its cap.
+                if (auto) Flexible(child: scroll) else Expanded(child: scroll),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _dragArea(BeuiColors colors) {
-    final title = widget.title;
-    final description = widget.description;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onVerticalDragStart: _onDragStart,
-      onVerticalDragUpdate: _onDragUpdate,
-      onVerticalDragEnd: (d) => _onDragEnd(d.velocity.pixelsPerSecond.dy),
-      onVerticalDragCancel: () => _onDragEnd(0),
-      child: MouseRegion(
-        cursor: _dragging
-            ? SystemMouseCursors.grabbing
-            : SystemMouseCursors.grab,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), // px-4 pt-3 pb-2
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: colors.mutedForeground.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(999),
+  Widget _dragArea({required String? title, required String? description}) {
+    final colors = widget.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), // px-4 pt-3 pb-2
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Only the handle drags, so the title and description stay selectable.
+          GestureDetector(
+            key: const ValueKey<String>('beui_bottom_sheet_handle'),
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onVerticalDragStart: _dragStart,
+            onVerticalDragUpdate: _dragUpdate,
+            onVerticalDragEnd: (d) => _dragEnd(d.velocity.pixelsPerSecond.dy),
+            onVerticalDragCancel: () => _dragEnd(0),
+            child: MouseRegion(
+              cursor: _grabbing
+                  ? SystemMouseCursors.grabbing
+                  : SystemMouseCursors.grab,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4), // py-1
+                child: Center(
+                  child: Container(
+                    width: 40, // w-10
+                    height: 6, // h-1.5
+                    decoration: BoxDecoration(
+                      color: colors.mutedForeground.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
                 ),
               ),
-              if (title != null || description != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12), // mt-3
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (title != null)
-                        Text(
-                          title,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: colors.foreground,
-                          ),
-                        ),
-                      if (description != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            description,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: colors.mutedForeground,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
+            ),
           ),
-        ),
+          if (title != null || description != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8), // mt-2
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (title != null)
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16, // text-base
+                          height: 24 / 16,
+                          fontWeight: FontWeight.w500, // font-medium
+                          color: colors.foreground,
+                        ),
+                      ),
+                    ),
+                  if (description != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2), // mt-0.5
+                      child: Text(
+                        description,
+                        style: TextStyle(
+                          fontSize: 14, // text-sm
+                          height: 20 / 14,
+                          color: colors.mutedForeground,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

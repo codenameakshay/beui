@@ -126,7 +126,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       _selector.filesResult!.complete([
         _file('large.txt', [1, 2, 3]),
       ]);
@@ -135,7 +135,7 @@ void main() {
       expect(rejected.map((item) => item.name), ['large.txt']);
       expect(find.text('Upload limit reached'), findsNothing);
       _selector.filesResult = Completer<List<XFile>>();
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       expect(_selector.openFilesCalls, 2);
       _selector.filesResult!.complete([
         _file('small.txt', [1]),
@@ -173,7 +173,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       expect(_selector.openFilesCalls, 1);
       await tester.pump();
       _selector.filesResult!.complete([file]);
@@ -236,7 +236,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       _selector.filesResult!.complete([tooLarge, accepted, overflow]);
       await tester.pump();
@@ -270,7 +270,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       await tester.pumpWidget(
         _wrap(
@@ -313,7 +313,7 @@ void main() {
       );
 
       await tester.pumpWidget(upload(disabled: false));
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       await tester.pumpWidget(upload(disabled: true));
       response.complete([file]);
@@ -345,12 +345,12 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       _selector.filesResult!.complete([file]);
       await tester.pump();
       _selector.filesResult = Completer<List<XFile>>();
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       _selector.filesResult!.complete([file]);
       await tester.pump();
@@ -373,10 +373,10 @@ void main() {
         _wrap(BeuiFileUpload(onFilesAdded: (_, _) => additions++)),
       );
       _selector.filesResult = oldResponse;
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       _selector.filesResult = newResponse;
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       expect(_selector.openFilesCalls, 2);
 
@@ -411,7 +411,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       _selector.filesResult!.complete([]);
       await tester.pump();
@@ -420,7 +420,7 @@ void main() {
       expect(errors, 0);
 
       _selector.filesResult = Completer<List<XFile>>();
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       _selector.filesResult!.complete([file]);
       await tester.pump();
@@ -450,7 +450,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       await tester.pump();
 
@@ -476,7 +476,7 @@ void main() {
       );
       final uncaught = <Object>[];
       await runZonedGuarded(() async {
-        await tester.tap(find.text('Browse files'));
+        await tester.tap(find.text('Browse'));
         await tester.pump();
         _selector.filesResult!.complete([file]);
         await tester.pump();
@@ -504,7 +504,7 @@ void main() {
             ),
           ),
         );
-        await tester.tap(find.text('Browse files'));
+        await tester.tap(find.text('Browse'));
         expect(_selector.openFileCalls, 1);
         expect(_selector.openFilesCalls, 0);
         expect(_selector.acceptedFileTypes!.single.extensions, ['txt']);
@@ -535,7 +535,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
       await tester.pumpWidget(const SizedBox.shrink());
       response.complete([file]);
@@ -565,7 +565,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
 
       expect(browseCalls, 2);
       expect(_selector.openFileCalls, 0);
@@ -583,7 +583,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
-      await tester.tap(find.text('Browse files'), warnIfMissed: false);
+      await tester.tap(find.text('Browse'), warnIfMissed: false);
 
       expect(browseCalls, 0);
     });
@@ -595,7 +595,7 @@ void main() {
       await tester.pumpWidget(
         _wrap(BeuiFileUpload(onBrowse: () => browseCalls++), reduce: true),
       );
-      await tester.tap(find.text('Browse files'));
+      await tester.tap(find.text('Browse'));
       await tester.pump();
 
       expect(browseCalls, 1);

@@ -4,8 +4,11 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
+import '_title_hint.dart';
 import '_engine.dart';
 import '_shake.dart';
 
@@ -25,6 +28,24 @@ enum BeuiOtpStatus {
   /// Draws the check and shows [BeuiOtpInput.successMessage].
   success,
 }
+
+/// English strings for [BeuiOtpInput]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `otpInput`, the same keys as the source's `otpInputMessages`.
+/// `{entered}` and `{total}` count the digits, `{digit}` and `{progress}` build
+/// the spoken sentences, `{slot}` and `{position}` describe where the caret is.
+const Map<String, String> beuiOtpInputMessages = {
+  'label': 'One-time passcode',
+  'progress': '{entered} of {total} digits entered.',
+  'entered': '{digit}. {progress}',
+  'maskedDigit': 'Digit',
+  'deleted': 'Deleted. {progress}',
+  'position': '{slot}, digit {position} of {total}.',
+  'filled': 'Filled',
+  'empty': 'Empty',
+  'verified': 'Verified',
+};
 
 /// One-time-passcode input with a gliding caret, roll-in digits, error shake
 /// and success check draw — the Flutter port of beUI's `OTPInput`.
@@ -59,7 +80,8 @@ class BeuiOtpInput extends StatefulWidget {
     this.mask = false,
     this.disabled = false,
     this.autofocus = false,
-    this.semanticLabel = 'One-time passcode',
+    this.semanticLabel,
+    this.labels,
     super.key,
   });
 
@@ -102,8 +124,12 @@ class BeuiOtpInput extends StatefulWidget {
   /// Focus the input on mount (opt-in, for OTP-first screens).
   final bool autofocus;
 
-  /// Accessible label for the underlying input (source `aria-label`).
-  final String semanticLabel;
+  /// Accessible label for the underlying input (source `aria-label`). Defaults
+  /// to the `label` string, "One-time passcode".
+  final String? semanticLabel;
+
+  /// Overrides any built-in string (see [beuiOtpInputMessages]).
+  final Map<String, String>? labels;
 
   @override
   State<BeuiOtpInput> createState() => _BeuiOtpInputState();
@@ -124,6 +150,10 @@ const _slotWidth = 48.0;
 const _slotHeight = 56.0;
 const _slotGap = 8.0;
 
+// `rounded-full` on a 48x56 cell: every corner radius clamps to half the
+// narrower side, so the cell is a stadium with 24px ends and 8px straight sides.
+const _slotRadius = 24.0;
+
 class _BeuiOtpInputState extends State<BeuiOtpInput>
     with SingleTickerProviderStateMixin {
   late List<String> _slots = _toSlots(
@@ -134,6 +164,9 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode(debugLabel: 'BeuiOtpInput');
   bool _focused = false;
+
+  /// What the polite live region says. Set on each change and caret move.
+  String _announcement = '';
 
   /// The last value we pushed into [_controller]; the baseline the native
   /// [_onNativeChanged] diff compares against. Kept equal to [_joined].
@@ -176,6 +209,12 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
     if (value != null && _sanitize(value, widget.length) != _joined) {
       _slots = _toSlots(value, widget.length);
     }
+    // A controlled value going back to null restarts the uncontrolled digits
+    // from defaultValue, rather than keeping whatever the parent last sent.
+    if (value == null && oldWidget.value != null) {
+      _slots = _toSlots(widget.defaultValue, widget.length);
+      _active = 0;
+    }
     if (widget.length != oldWidget.length) {
       _slots = _toSlots(_joined, widget.length);
       _active = _active.clamp(0, widget.length - 1);
@@ -198,8 +237,51 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
     super.dispose();
   }
 
+  BeuiTranslator _translator() => BeuiTranslator.of(
+    context,
+    'otpInput',
+    beuiOtpInputMessages,
+    widget.labels,
+  );
+
+  /// Speaks [text] through the polite region. The native field holds no value,
+  /// so this is how a screen reader hears each change. A repeat of the same
+  /// text gets a trailing no-break space, so it still counts as new.
+  void _announce(String text) {
+    setState(() {
+      _announcement = _announcement == text ? '$text\u00a0' : text;
+    });
+  }
+
+  String _spokenSlot(String char) {
+    final t = _translator();
+    return char.isNotEmpty ? (widget.mask ? t('filled') : char) : t('empty');
+  }
+
   void _commit(List<String> next) {
     final wasComplete = _slots.every((c) => c.isNotEmpty);
+    final changed = [
+      for (var i = 0; i < next.length; i++)
+        if (next[i] != _slots[i]) i,
+    ];
+    final t = _translator();
+    final progress = t('progress', {
+      'entered': next.where((c) => c.isNotEmpty).length,
+      'total': widget.length,
+    });
+    if (changed.length == 1) {
+      final char = next[changed.single];
+      _announce(
+        char.isNotEmpty
+            ? t('entered', {
+                'digit': widget.mask ? t('maskedDigit') : char,
+                'progress': progress,
+              })
+            : t('deleted', {'progress': progress}),
+      );
+    } else if (changed.length > 1) {
+      _announce(progress);
+    }
     setState(() => _slots = next);
     final str = next.join();
     widget.onChanged?.call(str);
@@ -313,20 +395,27 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
       _armGuard(hardware: true);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.arrowLeft) {
-      setState(() => _active = (_active - 1).clamp(0, widget.length - 1));
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowRight) {
-      setState(() => _active = (_active + 1).clamp(0, widget.length - 1));
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.home) {
-      setState(() => _active = 0);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.end) {
-      setState(() => _active = widget.length - 1);
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.home ||
+        key == LogicalKeyboardKey.end) {
+      final last = widget.length - 1;
+      final to = key == LogicalKeyboardKey.arrowLeft
+          ? (_active - 1).clamp(0, last)
+          : key == LogicalKeyboardKey.arrowRight
+          ? (_active + 1).clamp(0, last)
+          : key == LogicalKeyboardKey.home
+          ? 0
+          : last;
+      setState(() => _active = to);
+      // Every caret move speaks where it landed, even at an end of the row.
+      _announce(
+        _translator()('position', {
+          'slot': _spokenSlot(_slots[to]),
+          'position': to + 1,
+          'total': widget.length,
+        }),
+      );
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -417,9 +506,15 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
         .floor()
         .clamp(0, widget.length - 1);
     // Clamp to the first empty slot so a click can't jump ahead of progress.
+    _enter(slot);
+  }
+
+  /// Focuses the field with the caret on [slot], or on the first empty one,
+  /// which is where a screen reader's tap goes.
+  void _enter([int? slot]) {
     final firstEmpty = _slots.indexWhere((c) => c.isEmpty);
     final cap = firstEmpty == -1 ? widget.length - 1 : firstEmpty;
-    setState(() => _active = slot < cap ? slot : cap);
+    setState(() => _active = slot != null && slot < cap ? slot : cap);
     _focusNode.requestFocus();
   }
 
@@ -433,6 +528,12 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(
+      context,
+      'otpInput',
+      beuiOtpInputMessages,
+      widget.labels,
+    );
     final status = widget.status;
     final showSuccess = status == BeuiOtpStatus.success;
     final activeIndex = _focused && !widget.disabled ? _active : -1;
@@ -505,43 +606,77 @@ class _BeuiOtpInputState extends State<BeuiOtpInput>
             ),
           ),
         ),
-        if (showSuccess)
-          Positioned(
-            right: -28, // -right-7
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: _SuccessCheck(reduce: reduce, color: _emerald500),
+        Positioned(
+          right: -28, // -right-7
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: _SuccessBadge(
+              show: showSuccess,
+              reduce: reduce,
+              label: t('verified'),
             ),
           ),
+        ),
       ],
     );
 
+    // The field's name is the semantics label. The visible label, the slot
+    // digits and the helper must not merge into it, so they sit outside it
+    // (the slots are presentational, as in the source). Only the spoken status
+    // and the message are live regions of their own.
     return Semantics(
+      container: true,
       textField: true,
-      label: widget.semanticLabel,
-      value: _joined,
+      label: widget.semanticLabel ?? t('label'),
+      // A masked code is not read out.
+      value: widget.mask ? '•' * _joined.length : _joined,
+      obscured: widget.mask,
       enabled: !widget.disabled,
+      focusable: !widget.disabled,
+      focused: widget.disabled ? null : _focused,
+      onTap: widget.disabled ? null : _enter,
       child: Focus(
         onKeyEvent: _onKey,
         skipTraversal: true,
+        includeSemantics: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           spacing: 8, // gap-2
           children: [
             if (widget.label != null)
-              Text(
-                widget.label!,
-                style: TextStyle(
-                  fontSize: 14, // text-sm
-                  fontWeight: FontWeight.w500,
-                  color: colors.foreground,
+              ExcludeSemantics(
+                child: Text(
+                  widget.label!,
+                  style: TextStyle(
+                    fontSize: 14, // text-sm
+                    fontWeight: FontWeight.w500,
+                    color: colors.foreground,
+                  ),
                 ),
               ),
-            grid,
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // The whole row shrinks where it is wider than its parent.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  clipBehavior: Clip.none,
+                  child: ExcludeSemantics(child: grid),
+                ),
+                // The spoken status. Positioned, so it takes no room.
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: BeuiAnnouncer(_announcement),
+                ),
+              ],
+            ),
             if (message != null)
               Semantics(
+                container: true,
                 liveRegion: true, // aria-live="polite"
                 child: Text(
                   message,
@@ -611,10 +746,10 @@ class _Slot extends StatelessWidget {
       height: _slotHeight,
       decoration: BoxDecoration(
         border: Border.all(color: border),
-        borderRadius: BorderRadius.circular(12), // rounded-xl
+        borderRadius: BorderRadius.circular(_slotRadius), // rounded-full
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(11), // overflow-hidden
+        borderRadius: BorderRadius.circular(_slotRadius - 1), // overflow-hidden
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -645,7 +780,7 @@ class _Slot extends StatelessWidget {
                       key: ValueKey('digit-$char'),
                       style: TextStyle(
                         fontSize: 20, // text-xl
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500, // font-medium
                         fontFeatures: const [FontFeature.tabularFigures()],
                         color: textColor,
                         height: 1,
@@ -773,9 +908,106 @@ class _DigitRoll extends StatelessWidget {
   }
 }
 
-/// The verified check: the badge pops on a 500/28 spring while the mark draws
-/// itself (350ms `EASE_OUT`, 100ms delay) — a `CustomPaint` path, not an
-/// asset, per the icon rules.
+/// The verified badge. It pops in on the press spring (`SPRING_PRESS`, scale
+/// 0.6 to 1 with opacity) and the check draws itself. Leaving success pops it
+/// out on the same spring, as the source's `AnimatePresence` exit does. Under
+/// reduced motion both are instant.
+class _SuccessBadge extends StatefulWidget {
+  const _SuccessBadge({
+    required this.show,
+    required this.reduce,
+    required this.label,
+  });
+
+  final bool show;
+  final bool reduce;
+  final String label;
+
+  @override
+  State<_SuccessBadge> createState() => _SuccessBadgeState();
+}
+
+class _SuccessBadgeState extends State<_SuccessBadge>
+    with SingleTickerProviderStateMixin {
+  late final SingleMotionController _pop;
+
+  /// Whether the badge is in the tree. It stays through the exit spring.
+  bool _present = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pop = SingleMotionController(
+      motion: beuiSpringPress,
+      vsync: this,
+      initialValue: 0,
+    );
+    if (widget.show) _enter();
+  }
+
+  @override
+  void didUpdateWidget(_SuccessBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.show == oldWidget.show) return;
+    if (widget.show) {
+      _enter();
+    } else {
+      _exit();
+    }
+  }
+
+  void _enter() {
+    _present = true;
+    if (widget.reduce) {
+      _pop.value = 1;
+    } else {
+      _pop.animateTo(1);
+    }
+  }
+
+  void _exit() {
+    if (widget.reduce) {
+      _pop.value = 0;
+      _present = false;
+      return;
+    }
+    _pop.animateTo(0).whenCompleteOrCancel(() {
+      if (mounted && !widget.show) setState(() => _present = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _pop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_present) return const SizedBox.shrink();
+    return AnimatedBuilder(
+      animation: _pop,
+      builder: (context, child) {
+        final t = _pop.value;
+        // Settled at full size: no opacity layer left in the tree.
+        if ((1 - t).abs() < 0.001) return child!;
+        return Opacity(
+          opacity: t.clamp(0.0, 1.0),
+          child: Transform.scale(scale: 0.6 + 0.4 * t, child: child),
+        );
+      },
+      child: ExcludeSemantics(
+        child: BeuiTitleHint(
+          title: widget.label,
+          child: _SuccessCheck(reduce: widget.reduce, color: _emerald500),
+        ),
+      ),
+    );
+  }
+}
+
+/// The verified check: the mark draws itself (350ms `EASE_OUT`, 100ms delay)
+/// — a `CustomPaint` path, not an asset, per the icon rules.
 class _SuccessCheck extends StatefulWidget {
   const _SuccessCheck({required this.reduce, required this.color});
 
@@ -792,10 +1024,6 @@ class _SuccessCheckState extends State<_SuccessCheck>
   late final AnimationController _draw = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 450),
-  );
-
-  static const _popSpring = SpringMotion(
-    SpringDescription(mass: 1, stiffness: 500, damping: 28),
   );
 
   @override
@@ -829,17 +1057,7 @@ class _SuccessCheckState extends State<_SuccessCheck>
         );
       },
     );
-    if (widget.reduce) return check;
-    return SingleMotionBuilder(
-      value: 1.0,
-      from: 0.0,
-      motion: _popSpring,
-      builder: (context, t, child) => Opacity(
-        opacity: t.clamp(0.0, 1.0),
-        child: Transform.scale(scale: 0.6 + 0.4 * t, child: child),
-      ),
-      child: check,
-    );
+    return check;
   }
 }
 

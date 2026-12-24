@@ -50,9 +50,9 @@ Widget _heatmap() => beuiTestApp(
   reduce: true,
 );
 
-double _orderBookFlashAlpha(WidgetTester tester, String side, double price) {
+double _orderBookFlashAlpha(WidgetTester tester, double price) {
   final row = find.bySemanticsLabel(
-    RegExp('^$side, ${price.toStringAsFixed(2)},'),
+    RegExp('^Price ${price.toStringAsFixed(2)},'),
   );
   final colors = tester
       .widgetList<ColoredBox>(
@@ -357,8 +357,8 @@ void main() {
       });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 40));
-      final bidAt40ms = _orderBookFlashAlpha(tester, 'bid', 98);
-      final askAt40ms = _orderBookFlashAlpha(tester, 'ask', 101);
+      final bidAt40ms = _orderBookFlashAlpha(tester, 98);
+      final askAt40ms = _orderBookFlashAlpha(tester, 101);
       expect(bidAt40ms, inExclusiveRange(0, .1));
       expect(askAt40ms, inExclusiveRange(0, .1));
 
@@ -373,32 +373,26 @@ void main() {
         ];
       });
       await tester.pump();
-      expect(_orderBookFlashAlpha(tester, 'bid', 98), closeTo(bidAt40ms, .001));
-      expect(
-        _orderBookFlashAlpha(tester, 'ask', 101),
-        closeTo(askAt40ms, .001),
-      );
+      expect(_orderBookFlashAlpha(tester, 98), closeTo(bidAt40ms, .001));
+      expect(_orderBookFlashAlpha(tester, 101), closeTo(askAt40ms, .001));
 
       await tester.pump(const Duration(milliseconds: 40));
+      expect(_orderBookFlashAlpha(tester, 98), inExclusiveRange(bidAt40ms, .1));
       expect(
-        _orderBookFlashAlpha(tester, 'bid', 98),
-        inExclusiveRange(bidAt40ms, .1),
-      );
-      expect(
-        _orderBookFlashAlpha(tester, 'ask', 101),
+        _orderBookFlashAlpha(tester, 101),
         inExclusiveRange(askAt40ms, .1),
       );
       await tester.pump(const Duration(milliseconds: 40));
-      expect(_orderBookFlashAlpha(tester, 'bid', 98), closeTo(.1, .001));
-      expect(_orderBookFlashAlpha(tester, 'ask', 101), closeTo(.1, .001));
+      expect(_orderBookFlashAlpha(tester, 98), closeTo(.1, .001));
+      expect(_orderBookFlashAlpha(tester, 101), closeTo(.1, .001));
       await tester.pump(const Duration(milliseconds: 100));
-      final bidDuringFade = _orderBookFlashAlpha(tester, 'bid', 98);
-      final askDuringFade = _orderBookFlashAlpha(tester, 'ask', 101);
+      final bidDuringFade = _orderBookFlashAlpha(tester, 98);
+      final askDuringFade = _orderBookFlashAlpha(tester, 101);
       expect(bidDuringFade, inExclusiveRange(0, .1));
       expect(askDuringFade, inExclusiveRange(0, .1));
       await tester.pump(const Duration(milliseconds: 280));
-      expect(_orderBookFlashAlpha(tester, 'bid', 98), 0);
-      expect(_orderBookFlashAlpha(tester, 'ask', 101), 0);
+      expect(_orderBookFlashAlpha(tester, 98), 0);
+      expect(_orderBookFlashAlpha(tester, 101), 0);
     },
   );
 
@@ -448,8 +442,8 @@ void main() {
       ];
     });
     await tester.pump();
-    expect(_orderBookFlashAlpha(tester, 'bid', 98), 0);
-    expect(_orderBookFlashAlpha(tester, 'ask', 101), 0);
+    expect(_orderBookFlashAlpha(tester, 98), 0);
+    expect(_orderBookFlashAlpha(tester, 101), 0);
   });
 
   testWidgets('price target defaults name the source chart without history', (

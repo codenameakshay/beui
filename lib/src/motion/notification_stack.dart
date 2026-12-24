@@ -1,17 +1,20 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_input_modality.dart';
 import 'action_swap.dart';
 
 /// One notification in a [BeuiNotificationStack] — the Flutter port of the
@@ -73,6 +76,21 @@ const Duration _cardDuration = Duration(milliseconds: 320);
 const Duration _backgroundDuration = Duration(milliseconds: 260);
 const Duration _arrowDuration = Duration(milliseconds: 220);
 
+/// English strings for [BeuiNotificationStack]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `notificationStack`, the same keys as the source's
+/// `notificationStackMessages`. `{count}` is the total number of notifications
+/// and `{label}` the expanded footer text; both fill the stack's accessible
+/// name.
+const Map<String, String> beuiNotificationStackMessages = {
+  'collapsedLabel': 'Notifications',
+  'expandedLabel': 'View all',
+  'emptyLabel': 'All caught up',
+  'collapsedAria': 'Notifications: {count}. Expand notifications.',
+  'expandedAria': 'Notifications: {count}. {label}.',
+};
+
 /// A single collapsible stacked-notification "inbox" card — the Flutter port of
 /// beUI's `NotificationStack`.
 ///
@@ -107,9 +125,10 @@ class BeuiNotificationStack extends StatefulWidget {
     this.onExpandedChange,
     this.onViewAll,
     this.maxVisible = 3,
-    this.collapsedLabel = 'Notifications',
-    this.expandedLabel = 'View all',
-    this.emptyLabel = 'All caught up',
+    this.collapsedLabel,
+    this.expandedLabel,
+    this.emptyLabel,
+    this.labels,
     this.emptyIcon = LucideIcons.bell_off,
     this.maxWidth = _defaultMaxWidth,
     super.key,
@@ -137,14 +156,21 @@ class BeuiNotificationStack extends StatefulWidget {
   /// `maxVisible`, clamped to at least 1).
   final int maxVisible;
 
-  /// Footer label when collapsed (source `collapsedLabel`).
-  final String collapsedLabel;
+  /// Footer label when collapsed (source `collapsedLabel`). Null uses
+  /// [labels], then the locale provider, then the English default.
+  final String? collapsedLabel;
 
-  /// Footer label when expanded (source `expandedLabel`).
-  final String expandedLabel;
+  /// Footer label when expanded (source `expandedLabel`). Null uses [labels],
+  /// then the locale provider, then the English default.
+  final String? expandedLabel;
 
-  /// Resting-state label when [items] is empty (source `emptyLabel`).
-  final String emptyLabel;
+  /// Resting-state label when [items] is empty (source `emptyLabel`). Null
+  /// uses [labels], then the locale provider, then the English default.
+  final String? emptyLabel;
+
+  /// Overrides any built-in string (see [beuiNotificationStackMessages]). A
+  /// direct [collapsedLabel], [expandedLabel] or [emptyLabel] still wins.
+  final BeuiMessages? labels;
 
   /// Resting-state glyph when [items] is empty (source `BellOff`).
   final IconData emptyIcon;
@@ -168,15 +194,32 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   // Card-height measurement — the source relies on CSS grid auto-sizing; here we
   // measure each card at full width once so the fan-out can position variable
   // -height cards. Same technique as the dynamic-island's ResizeObserver port.
-  List<GlobalKey> _measureKeys = const [];
-  List<double>? _heights;
+  final Map<String, GlobalKey> _measureKeys = {};
+  // By item id, so a card that changes or moves keeps a height to stand on until
+  // the next measure, and the deck is never torn down.
+  final Map<String, double> _heights = {};
   int? _measuredSig;
   int? _pendingSig;
 
   @override
   void initState() {
     super.initState();
-    FocusManager.instance.addHighlightModeListener(_onHighlightModeChange);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
+  void didUpdateWidget(BeuiNotificationStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The empty state takes the button away without a blur or a pointer exit.
+    // Forget both, or the next notification arrives fanned out for good.
+    if (widget.items.isEmpty && oldWidget.items.isNotEmpty) {
+      _hasFocus = false;
+      _focusVisible = false;
+      _tapExpanded = false;
+      _tapSnapshot = null;
+      _internalExpanded = false;
+    }
   }
 
   bool get _isControlled => widget.expanded != null;
@@ -184,13 +227,14 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
 
   @override
   void dispose() {
-    FocusManager.instance.removeHighlightModeListener(_onHighlightModeChange);
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _focusNode.dispose();
     super.dispose();
   }
 
-  void _onHighlightModeChange(FocusHighlightMode mode) {
-    final visible = _hasFocus && mode == FocusHighlightMode.traditional;
+  void _onModality() {
+    final visible = _hasFocus && BeuiInputModality.keyboard.value;
     if (visible != _focusVisible && mounted) {
       setState(() => _focusVisible = visible);
     }
@@ -211,12 +255,27 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   void _onFocusChange(bool focused) {
     setState(() {
       _hasFocus = focused;
-      _focusVisible =
-          focused &&
-          FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+      _focusVisible = focused && BeuiInputModality.keyboard.value;
     });
+    // Losing focus collapses, and the tap that opened it no longer counts.
+    if (!focused) _tapExpanded = false;
     _setExpanded(focused);
   }
+
+  // --- strings -------------------------------------------------------------
+
+  BeuiTranslator get _t => BeuiTranslator.of(
+    context,
+    'notificationStack',
+    beuiNotificationStackMessages,
+    widget.labels,
+  );
+
+  String get _collapsedText => widget.collapsedLabel ?? _t('collapsedLabel');
+
+  String get _expandedText => widget.expandedLabel ?? _t('expandedLabel');
+
+  String get _emptyText => widget.emptyLabel ?? _t('emptyLabel');
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent) _tapSnapshot = null;
@@ -293,33 +352,44 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
     );
   }
 
-  void _ensureMeasured(int sig) {
+  void _ensureMeasured(int sig, List<BeuiNotificationStackItem> visible) {
     if (sig == _measuredSig || sig == _pendingSig) return;
     _pendingSig = sig;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _pendingSig != sig) return;
-      final heights = <double>[];
-      for (final key in _measureKeys) {
-        final box = key.currentContext?.findRenderObject();
+      final heights = <String, double>{};
+      for (final item in visible) {
+        final box = _measureKeys[item.id]?.currentContext?.findRenderObject();
         if (box is! RenderBox || !box.hasSize) {
           // Not laid out yet — drop the pending flag so the next build retries.
           _pendingSig = null;
           if (mounted) setState(() {});
           return;
         }
-        heights.add(box.size.height);
+        heights[item.id] = box.size.height;
       }
-      if (!mounted) return;
+      _measuredSig = sig;
+      _pendingSig = null;
+      if (mapEquals(heights, _heights)) return;
       setState(() {
-        _heights = heights;
-        _measuredSig = sig;
-        _pendingSig = null;
+        _heights
+          ..clear()
+          ..addAll(heights);
       });
     });
   }
 
+  // A parent that forces a width, such as a stretching column, must not widen
+  // the stack past its own maximum: its ring and empty state would grow.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.topStart,
+    widthFactor: 1,
+    heightFactor: 1,
+    child: _content(context),
+  );
+
+  Widget _content(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
@@ -329,11 +399,8 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
         .take(math.max(1, widget.maxVisible))
         .toList(growable: false);
 
-    if (_measureKeys.length != visible.length) {
-      _measureKeys = List.generate(visible.length, (_) => GlobalKey());
-      _heights = null;
-      _measuredSig = null;
-    }
+    final ids = {for (final item in visible) item.id};
+    _measureKeys.removeWhere((id, _) => !ids.contains(id));
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: widget.maxWidth),
@@ -345,13 +412,14 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
           final contentWidth = math.max(0.0, width - _surfacePadding * 2);
 
           final sig = _signature(width, visible);
-          _ensureMeasured(sig);
+          _ensureMeasured(sig, visible);
 
-          final heights = _heights;
-          final measured =
-              heights != null &&
-              heights.length == visible.length &&
-              _measuredSig == sig;
+          final measured = _heights.isNotEmpty;
+          // A new card borrows a neighbour's height for its first frame.
+          final heights = [
+            for (final item in visible)
+              _heights[item.id] ?? _heights.values.firstOrNull ?? 0.0,
+          ];
           final overflowExtent = measured
               ? heights
                     .skip(1)
@@ -364,15 +432,6 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
           Widget surface;
           if (!measured) {
             surface = _fallback(width, visible, colors);
-          } else if (reduce) {
-            surface = _surface(
-              width,
-              contentWidth,
-              visible,
-              heights,
-              _expanded,
-              colors,
-            );
           } else {
             surface = _surface(
               width,
@@ -406,7 +465,10 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
                         children: [
                           for (var i = 0; i < visible.length; i++)
                             KeyedSubtree(
-                              key: _measureKeys[i],
+                              key: _measureKeys.putIfAbsent(
+                                visible[i].id,
+                                GlobalKey.new,
+                              ),
                               child: _card(
                                 visible[i],
                                 colors,
@@ -480,7 +542,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
               animation: animation,
               builder: (context, _) {
                 final hitHeight =
-                    _collapsedSurfaceHeight(heights!) +
+                    _collapsedSurfaceHeight(heights) +
                     overflowExtent * animation.value;
                 return CompositedTransformFollower(
                   link: link,
@@ -535,6 +597,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   Widget _interactive(int count, Widget child) {
     return Focus(
       focusNode: _focusNode,
+      includeSemantics: false,
       onFocusChange: _onFocusChange,
       onKeyEvent: _onKey,
       child: child,
@@ -544,13 +607,14 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   Widget _pointerSurface(Widget child, {required bool overflowHitTargetOpen}) {
     final count = widget.items.length;
     final label = _expanded
-        ? '$count notifications. ${widget.expandedLabel}.'
-        : '$count notifications. Expand notifications.';
+        ? _t('expandedAria', {'count': count, 'label': _expandedText})
+        : _t('collapsedAria', {'count': count});
     return Semantics(
       button: true,
       expanded: _expanded,
       focusable: true,
       focused: _hasFocus,
+      onFocus: _focusNode.requestFocus,
       label: label,
       excludeSemantics: true,
       child: TapRegion(
@@ -629,6 +693,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
     for (var i = n - 1; i >= 0; i--) {
       children.add(
         AnimatedPositioned(
+          key: ValueKey<String>(visible[i].id),
           duration: cardDuration,
           curve: beuiEaseOut,
           top: expanded ? expandedTops[i] : collapsedTops[i],
@@ -768,7 +833,9 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
                   ),
                   if (item.trailing != null)
                     Padding(
-                      padding: const EdgeInsets.only(left: 12), // gap-3
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 12, // gap-3
+                      ),
                       child: DefaultTextStyle.merge(
                         style: TextStyle(
                           fontSize: 12, // text-xs
@@ -803,7 +870,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
   Widget _footer(BeuiColors colors, int count) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -816,9 +883,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
                 Flexible(
                   child: BeuiActionSwapText(
                     value: _expanded ? 'expanded' : 'collapsed',
-                    text: _expanded
-                        ? widget.expandedLabel
-                        : widget.collapsedLabel,
+                    text: _expanded ? _expandedText : _collapsedText,
                     variant: BeuiActionSwapVariant.roll,
                     style: TextStyle(
                       fontSize: 14, // text-sm
@@ -838,7 +903,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
 
   Widget _arrow(BeuiColors colors, bool reduce) {
     final icon = Padding(
-      padding: const EdgeInsets.only(left: 4), // gap-1
+      padding: const EdgeInsetsDirectional.only(start: 4), // gap-1
       child: Icon(
         LucideIcons.arrow_up_right,
         size: 16,
@@ -851,7 +916,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
     return AnimatedSize(
       duration: _arrowDuration,
       curve: beuiEaseOut,
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: AnimatedSwitcher(
         duration: _arrowDuration,
         switchInCurve: Curves.linear,
@@ -885,7 +950,7 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
         ),
       ),
       child: Text(
-        '$count',
+        _t.formatNumber?.call(count) ?? '$count',
         style: const TextStyle(
           fontSize: 12, // text-xs
           height: 1,
@@ -909,14 +974,13 @@ class _BeuiNotificationStackState extends State<BeuiNotificationStack> {
           borderRadius: BorderRadius.circular(_surfaceRadius),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(widget.emptyIcon, size: 16, color: colors.mutedForeground),
             const SizedBox(width: 8), // gap-2
             Flexible(
               child: Text(
-                widget.emptyLabel,
+                _emptyText,
                 style: TextStyle(
                   fontSize: 14, // text-sm
                   fontWeight: FontWeight.w500,

@@ -1,3 +1,99 @@
+## 4.0.0
+
+This release brings beUI level with the source at commit `2a02046`: more than 40 new widgets, sounds, translations, and an update to almost every existing one.
+
+### Compatibility changes
+
+* Text parameters that had an English default are now nullable, and null means "use the translated default". Code that passes them is unaffected. Code that reads them back, such as `BeuiPagination.semanticLabel`, now gets a `String?`.
+* `BeuiButton` no longer grows on hover, and presses to 0.97 instead of 0.93. Pass `enableHoverScale: true` and `pressScale: 0.93` for the old feel. Icon buttons are now round.
+* `BeuiExpandingArrowButton` uses the theme's primary colors instead of lime on black. Pass `accentColor` and `backgroundColor` to keep the old look.
+* `BeuiPredictionMarketCard` reports `no` for a card's second and fourth outcomes, as the source does.
+* `BeuiColorPicker` hides the eyedropper unless you handle it, because Flutter has no system eyedropper.
+* `BeuiFileUpload` has the source's new default copy, and the message scroller's jump button no longer shows a count.
+* `BeuiProjectFolder.itemLabel` has no default. Leave it out to get the translatable `{count} files`.
+* `BeuiMorphingSearch` no longer blurs the page behind it, and its panel keeps one height while a query narrows the list.
+* `BeuiTimeline` cards no longer lift on hover, which the source never did.
+* On touch, the first tap on `BeuiExpandableActionBar` now opens its labels and the second one acts, as in the source. Pass `expandOnHover: false` to make every tap act.
+* `BeuiTabs` without a width limit, such as in a `Row`, is as wide as its tabs instead of 448px.
+* Every blur is as strong as on beui.dev, which for most is about twice what it was. `beuiBlurSigma` now returns the CSS length unchanged instead of half of it. `BeuiOverlay.barrierBlur` is unchanged: it is the sigma. `BeuiScrollReveal.blur`, `BeuiTextReveal.blur` and `BeuiGlass.blur` keep their numbers and now blur by that many pixels, as CSS does.
+* `BeuiPopover` and `BeuiMorphPopover` draw their panel over the whole app, as the source does. A parent that clips no longer cuts the panel, and controls in it take taps.
+* Many radii, weights and paddings changed with the source. Update golden images that contain beUI widgets.
+
+### Translations
+
+* Add `BeuiLocaleProvider`. Give it your strings once and every widget below it uses them. Pass `labels` to a single widget to override that one. The defaults are public maps, such as `beuiPaginationMessages`, so you can see what there is to translate.
+
+### Sounds
+
+* Add optional interface sounds, off by default. Pass `sound: true` to a widget that has them, and mute them app-wide with `BeuiSoundProvider`. They are generated in code, so the package still ships no audio files.
+
+### New components
+
+* Dropdown Menu, Text Morph, Before After Slider, QR Code, Split Flap, Wave Reveal, Bookshelf, Swipe Deck, Liquid Action Menu and Flight Seat Map.
+* Agents: Context Meter and Voice Note.
+* Casino: Crash in three designs, and Slide.
+* Micro interactions: like, bookmark, follow, upvote, clap, pin, copy, download, delete, resend, send, refresh, share, add to cart, star rating, reaction picker, password reveal, task check, back to top, lock, mute, notification bell, message status, poll vote, status icon, confetti and click burst.
+
+### Accessibility
+
+* Many more controls work from the keyboard. Expandable Tabs, the 404 pages, Theme Toggle and most of the multi-chain swap card took only taps before.
+* Focus rings show for the keyboard only, and no longer stay on something you clicked. Hover styles keep working after a touch, on devices that have both.
+* Screen readers can now read pop-up windows that have no anchor, such as modals and the command palette. They were missing from the accessibility tree.
+* Every control a screen reader stops on has a name. Many had a second, silent stop around them.
+* Table checkboxes, chart legends, the order book, the resend cooldown and the sidebar rename field say what the source says.
+* The veil behind a Crash result is a real button: Enter or Space hides the result.
+* A screen reader can finish `BeuiHoldActionButton`: its long press holds the button for the whole time.
+* Screen readers can type a one-time code, and a masked code is no longer read out. Animated Sidebar rows work from the keyboard.
+* Dock items, Overflow Actions and `BeuiScrollTo` work from the keyboard. `BeuiScrollTo` takes a `semanticLabel`.
+* A tooltip no longer adds an unnamed target around its control on touch devices.
+* Status changes are announced. Several live regions wrapped an empty box, which Flutter drops.
+* Labels grow with the system text size in many more places instead of being cut off.
+
+### Fixes
+
+* AI Sidebar rows, treemap tiles, Sankey nodes and Returns Calendar cells no longer show the keyboard focus outline when you click or hover them.
+* An off-canvas Animated Sidebar slides out at full width, as in the source, instead of squeezing its content.
+* Buttons and fields inside an open `BeuiPopover` or `BeuiMorphPopover` take taps, and widgets placed after a popover no longer cover its panel.
+* Gooey shapes have smooth edges on iOS and Android, where they were blocky or broken into dashes.
+* Table and the Mines mini map no longer leave a gap the size of the phone's status bar, and table cells and headers stay on one line.
+* On a phone, Overflow Actions keeps its close button in reach, Bloom Menu opens at full width, and Breadcrumb's menu stays on the screen.
+* On a phone, Heat Calendar, Approval Card, Streaming Response sources, Code Block and Treemap fit narrow layouts, and Tilt Card shows no stray glare.
+* VoiceOver no longer reads live toggles as dimmed, or a tooltip that repeats its control's name twice.
+* Overlays keep their fades when the system's "remove animations" setting is on.
+* Pagination keeps page numbers of any length on one line, on a phone too.
+* The letter-by-letter loading text no longer reports a layout overflow when its line is taller than the letters.
+* The adaptive stepper, gooey popover and liquid action menu draw clean round shapes instead of hard-edged crosses.
+* The availability scheduler's menus open upward near the bottom of the screen.
+* The arc picker's labels pivot at the bracket, and both brackets stay in view.
+* The expanding arrow button no longer grows to the width of its parent on hover.
+* The slide button's fill, label and icon travel with the thumb when you let go early.
+* The 404 spotlight follows the pointer.
+* The arc picker's outer labels fade out instead of being cut off.
+* Keyboard focus draws an outline on see-through controls instead of filling them with color: the arc picker, collapsible headers, donut legend rows, Sankey nodes, ghost and outline buttons, checkboxes, radios, switches and the compact select.
+* Heat Calendar drops its first month label when the next one starts beside it, so the two no longer run together.
+* `BeuiTextScramble` no longer crashes when its text changes a second time.
+* The multi-chain swap shows the right dollar value from 1,000 up, and the wallet card no longer prints `$9.999` as `$9.100`.
+* Numbers, tickers and morphing Latin text keep their order in right-to-left layouts.
+* The arrows of a scrolling tab list work under reduced motion.
+* The message scroller lets go when you scroll up during a fast stream, opens at the end of long lazy chats, and counts only new messages as unread. Its scroll keys work.
+* The chat app keeps the draft and focus when the keyboard opens or the window is resized.
+* AI Sidebar rows select at once on a tap, and a failed move or rename no longer undoes other edits.
+* A press on an approval question that is leaving no longer answers the next one, and a held Enter cannot approve a tool twice.
+* Prompt Input shows the whole last line of a longer prompt, where the source cuts the bottoms off its letters.
+* On a phone, the on-screen keyboard no longer covers Prompt Input's send button and model picker.
+* The Tool Approval badge moves under the tool's name in a very narrow card, instead of wrapping, and a parameter's value takes a line of its own under its label.
+* Prompt Input grows with large text, and follows a parent that changes or refuses an edit.
+* Bottom Sheet and the modals stay above the on-screen keyboard inside a `Scaffold`.
+* Long lists in Select, Dropdown Menu and Context Menu scroll instead of running off the screen, and the arrow keys keep the active row in view.
+* Color Picker keeps the hue of grays and the saturation of black, and its arrow keys work on dark colors.
+* Multi Select's search field shares the line with the chips when there is room.
+* Content in Expandable Tabs and Morphing Modal keeps its state while it arrives and leaves. It used to start over when the blur ended.
+* Tabs, Morphing Tabs and the wheel and arc pickers no longer crash when items are removed.
+* The timeline follows a drag exactly, keeps a flick's speed, and moves with a sideways wheel or trackpad. Screen readers can activate its cards.
+* Avatars keep the ring that separates them when they show a photo.
+* A reduced-motion marquee can be scrolled by hand.
+* The number ticker keeps trailing zeros with a translated number format.
+
 ## 3.1.0
 
 beUI 3.1.0 adds Avatar Group, Pagination, three blocks and three charts, and aligns more widgets with the source.

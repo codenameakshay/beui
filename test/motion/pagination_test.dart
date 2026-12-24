@@ -503,7 +503,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final foreground = BeuiColors.light().foreground;
+    final foreground =
+        BeuiColors.light().primary; // bg-primary, as upstream 2a02046
     final indicator = find.byWidgetPredicate(
       (widget) =>
           widget is DecoratedBox &&
@@ -531,7 +532,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final foreground = BeuiColors.light().foreground;
+    final foreground =
+        BeuiColors.light().primary; // bg-primary, as upstream 2a02046
     final indicator = find.byWidgetPredicate(
       (widget) =>
           widget is DecoratedBox &&
@@ -544,4 +546,44 @@ void main() {
       closeTo(tester.getCenter(find.text('2')).dx, 0.01),
     );
   });
+
+  testWidgets('two digits stay on one line on a phone', (tester) async {
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiPagination(totalPages: 20, defaultPage: 6)),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.text('20')).height,
+      tester.getSize(find.text('1')).height,
+    );
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('three digits stay on one line, text scale $scale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(
+            size: const Size(390, 800),
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: beuiTestApp(
+            const BeuiPagination(totalPages: 100, defaultPage: 6),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.text('100')).height,
+        tester.getSize(find.text('1')).height,
+      );
+    });
+  }
 }

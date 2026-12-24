@@ -2,12 +2,32 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
-import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
+import '_svg_path.dart';
+import 'micro/_micro_button.dart';
 import 'action_swap.dart';
 import 'tooltip.dart';
+
+/// English defaults for [BeuiPredictionMarketCard]. Pass
+/// [BeuiPredictionMarketCard.labels] to override one, or a
+/// [BeuiLocaleProvider] to translate the whole app.
+///
+/// `{outcome}`, `{volume}`, `{title}` and `{percent}` fill the placeholders.
+const Map<String, String> beuiPredictionMarketCardMessages = {
+  'payoutHint':
+      'Potential payout per \$1 if this outcome wins, including your stake. Before fees; based on the displayed price.',
+  'payoutFor': 'Potential payout for {outcome}',
+  'volume': '{volume} vol.',
+  'bookmark': 'Bookmark {title}',
+  'trade': 'Trade {outcome} at {percent}%',
+  'percent': '{percent}%',
+  'yes': 'Yes',
+  'no': 'No',
+};
 
 /// One possible outcome in a [BeuiPredictionMarketCard].
 @immutable
@@ -72,6 +92,7 @@ class BeuiPredictionMarketCard extends StatefulWidget {
     this.bookmarked,
     this.defaultBookmarked = false,
     this.onBookmarkChange,
+    this.labels,
     super.key,
   });
 
@@ -101,8 +122,8 @@ class BeuiPredictionMarketCard extends StatefulWidget {
 
   /// Called when an outcome CTA is selected.
   ///
-  /// Matches the source card. Every row selects `yes` for its outcome,
-  /// including rows whose alternate visual treatment displays "No" on hover.
+  /// The side is the button's own label: yes on the 1st, 3rd, ... outcome and no
+  /// on the others.
   final ValueChanged<BeuiPredictionMarketCardSelection>? onOutcomeClick;
 
   /// Controlled bookmark state. When null, state is managed internally.
@@ -113,6 +134,10 @@ class BeuiPredictionMarketCard extends StatefulWidget {
 
   /// Called when the bookmark is toggled.
   final ValueChanged<bool>? onBookmarkChange;
+
+  /// Overrides for any built-in string, over [BeuiLocaleProvider] and the
+  /// English defaults in [beuiPredictionMarketCardMessages].
+  final Map<String, String>? labels;
 
   @override
   State<BeuiPredictionMarketCard> createState() =>
@@ -133,6 +158,12 @@ class _BeuiPredictionMarketCardState extends State<BeuiPredictionMarketCard> {
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
+    final t = BeuiTranslator.of(
+      context,
+      'predictionMarketCard',
+      beuiPredictionMarketCardMessages,
+      widget.labels,
+    );
     return Semantics(
       container: true,
       child: DecoratedBox(
@@ -251,7 +282,7 @@ class _BeuiPredictionMarketCardState extends State<BeuiPredictionMarketCard> {
                 ),
                 decoration: BoxDecoration(
                   color: colors.background,
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(16), // rounded-2xl
                 ),
                 child: Column(
                   children: [
@@ -261,6 +292,7 @@ class _BeuiPredictionMarketCardState extends State<BeuiPredictionMarketCard> {
                         outcome: widget.outcomes[i],
                         index: i,
                         colors: colors,
+                        t: t,
                         onSelected: (side) => widget.onOutcomeClick?.call(
                           BeuiPredictionMarketCardSelection(
                             outcomeId: widget.outcomes[i].id,
@@ -288,7 +320,7 @@ class _BeuiPredictionMarketCardState extends State<BeuiPredictionMarketCard> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            '${widget.volume} vol.',
+                            t('volume', {'volume': widget.volume}),
                             style: TextStyle(
                               color: colors.mutedForeground,
                               fontSize: 12,
@@ -299,6 +331,7 @@ class _BeuiPredictionMarketCardState extends State<BeuiPredictionMarketCard> {
                             title: widget.title,
                             saved: _bookmarked,
                             colors: colors,
+                            t: t,
                             onPressed: _toggleBookmark,
                           ),
                         ],
@@ -308,7 +341,7 @@ class _BeuiPredictionMarketCardState extends State<BeuiPredictionMarketCard> {
                       Row(
                         children: [
                           Text(
-                            '${widget.volume} vol.',
+                            t('volume', {'volume': widget.volume}),
                             style: TextStyle(
                               color: colors.mutedForeground,
                               fontSize: 12,
@@ -319,6 +352,7 @@ class _BeuiPredictionMarketCardState extends State<BeuiPredictionMarketCard> {
                             title: widget.title,
                             saved: _bookmarked,
                             colors: colors,
+                            t: t,
                             onPressed: _toggleBookmark,
                           ),
                         ],
@@ -340,12 +374,14 @@ class _OutcomeRow extends StatelessWidget {
     required this.outcome,
     required this.index,
     required this.colors,
+    required this.t,
     required this.onSelected,
   });
 
   final BeuiPredictionMarketCardOutcome outcome;
   final int index;
   final BeuiColors colors;
+  final BeuiTranslator t;
   final ValueChanged<BeuiPredictionMarketCardSide> onSelected;
 
   @override
@@ -353,9 +389,14 @@ class _OutcomeRow extends StatelessWidget {
     final probability = outcome.probability.isFinite
         ? outcome.probability.clamp(0.0, 1.0)
         : 0.0;
-    final yes = index.isEven;
+    // The side follows the row: the 1st, 3rd, ... outcome is Yes, the rest No.
+    final side = index.isEven
+        ? BeuiPredictionMarketCardSide.yes
+        : BeuiPredictionMarketCardSide.no;
+    final yes = side == BeuiPredictionMarketCardSide.yes;
+    // An en dash where there is no payout (source "–").
     final payout = probability <= 0
-        ? '—'
+        ? '\u2013'
         : '${(1 / probability).toStringAsFixed(1)}×';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -386,21 +427,26 @@ class _OutcomeRow extends StatelessWidget {
                   ),
                 ),
               ),
+              // The payout target is 8px wider than its text on each side
+              // (source `-mx-2 px-2`): its box starts where the label ends and
+              // ends where the odds button starts, so there is no gap here.
               BeuiTooltip(
-                content: const SizedBox(
+                content: SizedBox(
                   width: 176,
-                  child: Text(
-                    'Potential payout per \$1 if this outcome wins, including your stake. Before fees; based on the displayed price.',
-                    textAlign: TextAlign.center,
-                  ),
+                  child: Text(t('payoutHint'), textAlign: TextAlign.center),
                 ),
                 child: Semantics(
-                  label: 'Potential payout for ${outcome.label}',
+                  label: t('payoutFor', {'outcome': outcome.label}),
                   child: TextButton(
                     onPressed: () {},
                     style: TextButton.styleFrom(
                       minimumSize: Size.zero,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      shape: const StadiumBorder(),
                       foregroundColor: colors.mutedForeground,
                     ),
                     child: Text(
@@ -413,16 +459,14 @@ class _OutcomeRow extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
               _OddsButton(
                 outcomeLabel: outcome.label,
                 percent: (probability * 100).round(),
-                side: yes
-                    ? BeuiPredictionMarketCardSide.yes
-                    : BeuiPredictionMarketCardSide.no,
+                side: side,
                 accent: yes ? _yesFill : _noFill,
                 labelColor: yes ? _yesLabel : _noLabel,
-                onPressed: () => onSelected(BeuiPredictionMarketCardSide.yes),
+                t: t,
+                onPressed: () => onSelected(side),
               ),
             ],
           ),
@@ -471,6 +515,7 @@ class _OddsButton extends StatefulWidget {
     required this.side,
     required this.accent,
     required this.labelColor,
+    required this.t,
     required this.onPressed,
   });
 
@@ -479,6 +524,7 @@ class _OddsButton extends StatefulWidget {
   final BeuiPredictionMarketCardSide side;
   final Color accent;
   final Color labelColor;
+  final BeuiTranslator t;
   final VoidCallback onPressed;
 
   @override
@@ -492,9 +538,22 @@ class _OddsButtonState extends State<_OddsButton> {
   bool _pressed = false;
 
   @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _onModality() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -502,42 +561,44 @@ class _OddsButtonState extends State<_OddsButton> {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final motion = motionFor(context, beuiSpringPress, isMovement: true);
     final active = _hovered || _focused;
-    final action = widget.side == BeuiPredictionMarketCardSide.yes
-        ? 'Yes'
-        : 'No';
+    // Focus-visible: a keyboard focus shows the ring, a pointer focus does not.
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
+    final yes = widget.side == BeuiPredictionMarketCardSide.yes;
+    final action = yes ? widget.t('yes') : widget.t('no');
+    final percent = widget.t('percent', {'percent': widget.percent});
     final targetScale = _pressed && !reduce ? .96 : 1.0;
     final face = Semantics(
       button: true,
       excludeSemantics: true,
-      label: 'Trade ${widget.outcomeLabel} at ${widget.percent}%',
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 64),
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: widget.accent.withValues(alpha: active ? 0.15 : 0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: widget.accent.withValues(alpha: .25)),
-          boxShadow: [
-            BoxShadow(
-              color: widget.accent.withValues(alpha: .2),
-              offset: const Offset(0, 3),
+      label: widget.t('trade', {
+        'outcome': widget.outcomeLabel,
+        'percent': widget.percent,
+      }),
+      child: CustomPaint(
+        painter: _LipPainter(widget.accent.withValues(alpha: .2)),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 64),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: widget.accent.withValues(alpha: active ? 0.15 : 0.1),
+            borderRadius: BorderRadius.circular(20), // rounded-full
+            border: Border.all(color: widget.accent.withValues(alpha: .25)),
+          ),
+          child: BeuiActionSwapText(
+            value: active ? action : percent,
+            text: active ? action : percent,
+            variant: BeuiActionSwapVariant.roll,
+            style: TextStyle(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? widget.labelColor
+                  : yes
+                  ? const Color(0xff047857)
+                  : const Color(0xffbe123c),
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
             ),
-          ],
-        ),
-        child: BeuiActionSwapText(
-          value: active ? action : '${widget.percent}%',
-          text: active ? action : '${widget.percent}%',
-          variant: BeuiActionSwapVariant.roll,
-          style: TextStyle(
-            color: Theme.of(context).brightness == Brightness.dark
-                ? widget.labelColor
-                : widget.side == BeuiPredictionMarketCardSide.yes
-                ? const Color(0xff047857)
-                : const Color(0xffbe123c),
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -553,35 +614,41 @@ class _OddsButtonState extends State<_OddsButton> {
                 Transform.scale(scale: scale.width, child: child),
             child: face,
           );
-    return Material(
-      type: MaterialType.transparency,
-      child: FocusableActionDetector(
-        focusNode: _focusNode,
-        onShowFocusHighlight: (focused) => setState(() => _focused = focused),
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onPressed();
-              return null;
-            },
-          ),
-        },
-        child: InkWell(
-          onHover: (hovered) => setState(() => _hovered = hovered),
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTap: () {
-            _focusNode.requestFocus();
-            widget.onPressed();
+    // Hover is a mouse MouseRegion, so a touch never leaves it stuck on.
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Material(
+        type: MaterialType.transparency,
+        child: FocusableActionDetector(
+          focusNode: _focusNode,
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
           },
-          canRequestFocus: false,
-          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-          child: CustomPaint(
-            foregroundPainter: _focused
-                ? _OddsFocusRing(BeuiColors.resolve(context).ring)
-                : null,
-            child: scaled,
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onPressed();
+                return null;
+              },
+            ),
+          },
+          child: InkWell(
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapCancel: () => setState(() => _pressed = false),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTap: () {
+              _focusNode.requestFocus();
+              widget.onPressed();
+            },
+            canRequestFocus: false,
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            child: CustomPaint(
+              foregroundPainter: focusVisible
+                  ? _RingPainter(BeuiColors.resolve(context).ring)
+                  : null,
+              child: scaled,
+            ),
           ),
         ),
       ),
@@ -589,18 +656,19 @@ class _OddsButtonState extends State<_OddsButton> {
   }
 }
 
-class _OddsFocusRing extends CustomPainter {
-  const _OddsFocusRing(this.color);
+/// The source focus outline: a 2px ring, [spread] px outside the box, following
+/// the box's own rounding (a pill for the odds, a circle for the bookmark).
+class _RingPainter extends CustomPainter {
+  const _RingPainter(this.color, {this.spread = 3});
 
   final Color color;
+  final double spread;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).inflate(spread);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        (Offset.zero & size).inflate(3),
-        const Radius.circular(15),
-      ),
+      RRect.fromRectAndRadius(rect, Radius.circular(rect.shortestSide / 2)),
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
@@ -609,20 +677,29 @@ class _OddsFocusRing extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_OddsFocusRing oldDelegate) => color != oldDelegate.color;
+  bool shouldRepaint(_RingPainter oldDelegate) =>
+      color != oldDelegate.color || spread != oldDelegate.spread;
 }
+
+/// Lucide `bookmark`, exact.
+final Path _bookmark = beuiSvgPath(
+  'M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0'
+  'l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z',
+);
 
 class _BookmarkButton extends StatefulWidget {
   const _BookmarkButton({
     required this.title,
     required this.saved,
     required this.colors,
+    required this.t,
     required this.onPressed,
   });
 
   final String title;
   final bool saved;
   final BeuiColors colors;
+  final BeuiTranslator t;
   final VoidCallback onPressed;
 
   @override
@@ -630,25 +707,74 @@ class _BookmarkButton extends StatefulWidget {
 }
 
 class _BookmarkButtonState extends State<_BookmarkButton> {
+  final _focusNode = FocusNode();
   bool _pressed = false;
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final scale = _pressed && !reduce ? .85 : 1.0;
     final motion = motionFor(context, beuiSpringPress, isMovement: true);
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
     final face = Semantics(
       button: true,
+      enabled: true,
       toggled: widget.saved,
-      label: 'Bookmark ${widget.title}',
-      child: SizedBox(
-        width: 36,
+      excludeSemantics: true,
+      label: widget.t('bookmark', {'title': widget.title}),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150), // transition-colors
+        width: 36, // size-9
         height: 36,
-        child: Icon(
-          LucideIcons.bookmark,
-          size: 17,
-          color: widget.colors.foreground,
-          fill: widget.saved ? 1 : 0,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: _hovered ? widget.colors.muted : Colors.transparent,
+        ),
+        // Drawn from its path: the icon font has no fill axis, so an
+        // `Icon(fill: 1)` looks no different. Saving gives it a small swell.
+        child: MicroTween(
+          target: widget.saved ? 1 : 0,
+          motion: const CurvedMotion(
+            Duration(milliseconds: 220),
+            Curves.linear,
+          ),
+          reduce: reduce,
+          builder: (context, p) => Transform.scale(
+            scale: widget.saved
+                ? microKeyframe(
+                    p,
+                    const [1, 1.2, 1],
+                    curves: const [beuiEaseOut],
+                  )
+                : 1,
+            child: MicroGlyph(
+              paths: [_bookmark],
+              fillColor: widget.saved ? widget.colors.foreground : null,
+              strokeColor: widget.colors.foreground,
+            ),
+          ),
         ),
       ),
     );
@@ -663,16 +789,29 @@ class _BookmarkButtonState extends State<_BookmarkButton> {
                 Transform.scale(scale: value.width, child: child),
             child: face,
           );
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onPressed,
-        canRequestFocus: true,
-        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-        child: scaled,
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          focusNode: _focusNode,
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
+          },
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTap: widget.onPressed,
+          canRequestFocus: true,
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          child: CustomPaint(
+            foregroundPainter: focusVisible
+                ? _RingPainter(widget.colors.ring, spread: 1)
+                : null,
+            child: scaled,
+          ),
+        ),
       ),
     );
   }
@@ -725,4 +864,32 @@ class _SparklinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
       oldDelegate.samples != samples || oldDelegate.color != color;
+}
+
+/// The button's 3px lip (`shadow-[0_3px_0]`), only where it shows below the
+/// button: CSS keeps a shadow out from under a see-through box, Flutter does
+/// not.
+class _LipPainter extends CustomPainter {
+  const _LipPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final face = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(20),
+    );
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRRect(face.shift(const Offset(0, 3))),
+        Path()..addRRect(face),
+      ),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LipPainter oldDelegate) => oldDelegate.color != color;
 }

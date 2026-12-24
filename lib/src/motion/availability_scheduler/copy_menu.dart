@@ -1,28 +1,43 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../locale/beui_locale.dart';
 import '../../overlay/beui_overlay.dart';
 import '../../theme/beui_colors.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
+import '../_anchored_panel.dart';
 import '../_engine.dart';
+import '../_input_modality.dart';
+import '../_press_target.dart';
 import '../checkbox.dart';
+import '../micro/_micro_button.dart';
 import '../tooltip.dart';
 import 'icon_button.dart';
 import 'types.dart';
 
+/// The menu's shadow: the source's `MorphPopover` drop-shadow,
+/// `drop-shadow(0 10px 18px rgba(0,0,0,0.14))`. A CSS drop-shadow blur is a
+/// standard deviation (sigma 18); Flutter's `blurRadius` is (sigma - 0.5) / 0.57735.
+const List<BoxShadow> _menuShadow = [
+  BoxShadow(color: Color(0x24000000), offset: Offset(0, 10), blurRadius: 30.31),
+];
+
 /// Copy this day's hours to other days — the Flutter port of the scheduler's
 /// `copy-menu.tsx`.
 ///
-/// The source uses the library `MorphPopover`; this port has no morph-popover
-/// widget, so it anchors an equivalent day-picker panel on the shared
-/// [BeuiOverlay] (root overlay, Esc / tap-outside dismiss). The trigger is a
+/// The source uses the library `MorphPopover`; this anchors an equivalent
+/// day-picker panel on the shared [BeuiOverlay] (root overlay, Esc /
+/// tap-outside dismiss), which opens upward where there is no room below. The
+/// trigger is a
 /// [SchedulerIconButton] whose glyph swaps Copy → Check for 1200ms after an
 /// apply (source `setTimeout(…, 1200)`); the swap scales `0.5 → 1` with a fade.
 /// The panel springs open on `SPRING_PANEL` ([beuiSpringPanel]) with a day
-/// checklist plus "Every day" / "Apply" actions.
+/// checklist plus "Every day" / "Apply" actions. Each day and each action is a
+/// [BeuiPressTarget], so Tab reaches it and Enter or Space chooses it.
 ///
 /// Reduced motion drops the glyph-swap scale and the panel scale/offset (opacity
 /// only).
@@ -30,10 +45,22 @@ import 'types.dart';
 /// Internal to the scheduler — not part of the public surface.
 class CopyMenu extends StatefulWidget {
   /// Creates a copy menu for [from] (excluded from the target list).
-  const CopyMenu({required this.from, required this.onApply, super.key});
+  const CopyMenu({
+    required this.from,
+    required this.names,
+    required this.t,
+    required this.onApply,
+    super.key,
+  });
 
   /// The source day — its row's day, excluded from the picker.
   final BeuiDayKey from;
+
+  /// Weekday names, Monday first, in the app's language.
+  final List<String> names;
+
+  /// The scheduler's resolved strings.
+  final BeuiTranslator t;
 
   /// Applies this day's hours to [targets].
   final ValueChanged<List<BeuiDayKey>> onApply;
@@ -47,7 +74,9 @@ class _CopyMenuState extends State<CopyMenu> {
   bool _copied = false;
   final Set<BeuiDayKey> _picked = <BeuiDayKey>{};
   Timer? _copiedTimer;
+  final GlobalKey _triggerKey = GlobalKey();
   final _panelFocus = FocusScopeNode();
+  final _triggerFocus = FocusNode(debugLabel: 'copy menu trigger');
 
   List<BeuiDayKey> get _others =>
       BeuiDayKey.values.where((d) => d != widget.from).toList();
@@ -56,12 +85,38 @@ class _CopyMenuState extends State<CopyMenu> {
   void dispose() {
     _copiedTimer?.cancel();
     _panelFocus.dispose();
+    _triggerFocus.dispose();
     super.dispose();
   }
 
-  void _setOpen(bool next) {
-    if (_open == next) return;
-    setState(() => _open = next);
+  /// Set when the keyboard opens the menu, so focus moves into it once it is
+  /// built. A pointer leaves focus where it was, as in the source.
+  bool _focusOnOpen = false;
+
+  void _openMenu() {
+    if (_open) return;
+    _focusOnOpen = BeuiInputModality.keyboard.value;
+    setState(() => _open = true);
+  }
+
+  /// Closes the menu. Focus inside it goes back to the trigger.
+  void _close() {
+    if (!_open) return;
+    final inside = _panelFocus.hasFocus;
+    setState(() => _open = false);
+    if (!inside) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_open) _triggerFocus.requestFocus();
+    });
+  }
+
+  KeyEventResult _onPanelKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    _close();
+    return KeyEventResult.handled;
   }
 
   void _toggle(BeuiDayKey k) {
@@ -72,13 +127,13 @@ class _CopyMenuState extends State<CopyMenu> {
 
   void _apply(List<BeuiDayKey> targets) {
     if (targets.isEmpty) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-    // Clear the parent traversal history before the owner chooses focus.
-    _panelFocus.unfocus();
+    _close();
     widget.onApply(targets);
+    if (!mounted) return;
+    // Restart the 1200ms "copied" glyph: a second apply inside the window
+    // extends it rather than being cut short by the first timer.
     _copiedTimer?.cancel();
     setState(() {
-      _open = false;
       _picked.clear();
       _copied = true;
     });
@@ -91,10 +146,12 @@ class _CopyMenuState extends State<CopyMenu> {
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = widget.t;
+    final fromName = widget.names[widget.from.index];
 
     return BeuiOverlay(
       open: _open,
-      onDismiss: () => _setOpen(false),
+      onDismiss: _close,
       trapFocus: false,
       barrierColor: const Color(0x00000000),
       enterDuration: const Duration(milliseconds: 220),
@@ -102,32 +159,51 @@ class _CopyMenuState extends State<CopyMenu> {
       overlayBuilder: (context, animation, link) =>
           _buildPanel(context, animation, link, colors, reduce),
       child: BeuiTooltip(
-        content: const Text('Copy times'),
+        key: _triggerKey,
+        content: Text(t('copyTimes')),
+        // The hint would lie over the menu it names.
+        disabled: _open,
         child: SchedulerIconButton(
-          label: 'Copy ${widget.from.label} hours to other days',
+          label: t('copyDay', {'day': fromName}),
           expanded: _open,
-          onPressed: () => _setOpen(!_open),
-          icon: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            switchInCurve: beuiEaseOut,
-            switchOutCurve: beuiEaseOut,
-            transitionBuilder: (child, anim) {
-              final fade = FadeTransition(opacity: anim, child: child);
-              if (reduce) return fade;
-              // Source: scale 0.5 → 1 on SPRING_PRESS; approximated with the
-              // switcher's EASE_OUT curve for this single-glyph swap.
-              return ScaleTransition(
-                scale: Tween<double>(begin: 0.5, end: 1).animate(anim),
-                child: fade,
-              );
-            },
-            child: _copied
-                ? const Icon(LucideIcons.check, key: ValueKey('done'))
-                : const Icon(LucideIcons.copy, key: ValueKey('copy')),
+          focusNode: _triggerFocus,
+          onPressed: _open ? _close : _openMenu,
+          // Source: both glyphs scale between 0.5 and 1 on SPRING_PRESS.
+          icon: MicroSwitch(
+            id: _copied,
+            enter: reduce ? _swapFade : beuiSpringPress,
+            exit: reduce ? _swapFade : beuiSpringPress,
+            face: _copied ? _doneFace(reduce, colors) : _copyFace(reduce),
           ),
         ),
       ),
     );
+  }
+
+  static const _swapFade = CurvedMotion(
+    Duration(milliseconds: 120),
+    Curves.easeInOut,
+  );
+
+  static Widget _glyph(double p, bool reduce, Widget icon) => Opacity(
+    opacity: p.clamp(0.0, 1.0),
+    child: Transform.scale(scale: reduce ? 1 : 0.5 + 0.5 * p, child: icon),
+  );
+
+  Widget Function(double) _doneFace(bool reduce, BeuiColors colors) =>
+      (p) =>
+          _glyph(p, reduce, Icon(LucideIcons.check, color: colors.foreground));
+
+  Widget Function(double) _copyFace(bool reduce) =>
+      (p) => _glyph(p, reduce, const Icon(LucideIcons.copy));
+
+  /// `w-52` (208px), grown with the text scale so the labels and the footer
+  /// still fit on a line, and kept within the screen.
+  static double _panelWidth(BuildContext context) {
+    const base = 208.0;
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final screen = MediaQuery.sizeOf(context).width - 32;
+    return math.max(base, math.min(base * scale, screen));
   }
 
   Widget _buildPanel(
@@ -137,123 +213,126 @@ class _CopyMenuState extends State<CopyMenu> {
     BeuiColors colors,
     bool reduce,
   ) {
+    final t = widget.t;
     final others = _others;
+    if (_focusOnOpen) {
+      _focusOnOpen = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_open) return;
+        _panelFocus.traversalDescendants.firstOrNull?.requestFocus();
+      });
+    }
 
     final panel = Material(
       type: MaterialType.transparency,
       child: Container(
-        width: 208, // w-52
+        width: _panelWidth(context),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: colors.popover,
           border: Border.all(color: colors.border),
           borderRadius: BorderRadius.circular(12),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x1F000000),
-              blurRadius: 24,
-              offset: Offset(0, 12),
-            ),
-          ],
+          boxShadow: _menuShadow,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Text(
-                'Copy times to',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: colors.mutedForeground,
+        child: SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(
+                  t('copyTo'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colors.mutedForeground,
+                  ),
                 ),
               ),
-            ),
-            for (final d in others)
-              _DayCheck(
-                label: d.label,
-                checked: _picked.contains(d),
-                colors: colors,
-                onToggle: () => _toggle(d),
-              ),
-            const SizedBox(height: 4),
-            Container(
-              margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.only(top: 8),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: colors.border)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _FooterButton(
-                      label: 'Every day',
-                      colors: colors,
-                      onTap: () => _apply(others),
+              for (final d in others)
+                _DayCheck(
+                  label: widget.names[d.index],
+                  checked: _picked.contains(d),
+                  colors: colors,
+                  onToggle: () => _toggle(d),
+                ),
+              const SizedBox(height: 4),
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 8),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: colors.border)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _FooterButton(
+                        label: t('everyDay'),
+                        colors: colors,
+                        onTap: () => _apply(others),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _FooterButton(
-                      label: 'Apply',
-                      colors: colors,
-                      primary: true,
-                      enabled: _picked.isNotEmpty,
-                      onTap: () => _apply(_picked.toList()),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _FooterButton(
+                        label: t('apply'),
+                        colors: colors,
+                        primary: true,
+                        enabled: _picked.isNotEmpty,
+                        onTap: () => _apply(_picked.toList()),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
 
-    return CompositedTransformFollower(
-      link: link,
-      showWhenUnlinked: false,
-      targetAnchor: Alignment.bottomRight,
-      followerAnchor: Alignment.topRight,
-      offset: const Offset(0, 6),
-      child: Align(
-        alignment: Alignment.topRight,
-        child: AnimatedBuilder(
-          animation: animation,
-          // Keep the scope inside Align so the anchored panel stays loose.
+    return BeuiAnchoredPanel(
+      anchorKey: _triggerKey,
+      right: Directionality.of(context) == TextDirection.ltr,
+      gap: 6,
+      builder: (context, spot) => AnimatedBuilder(
+        animation: animation,
+        child: Focus(
+          onKeyEvent: _onPanelKey,
           child: FocusScope(node: _panelFocus, autofocus: true, child: panel),
-          builder: (context, child) {
-            final t = animation.value.clamp(0.0, 1.0);
-            if (reduce) return Opacity(opacity: t, child: child);
-            return Opacity(
-              opacity: t,
-              child: SingleMotionBuilder(
-                value: 1,
-                from: 0,
-                motion: beuiSpringPanel,
-                child: child,
-                builder: (context, s, inner) => Transform.translate(
-                  offset: Offset(0, -6 * (1 - s)),
-                  child: Transform.scale(
-                    scale: 0.96 + 0.04 * s,
-                    alignment: Alignment.topRight,
-                    child: inner,
-                  ),
+        ),
+        builder: (context, child) {
+          final progress = animation.value.clamp(0.0, 1.0);
+          if (reduce) return Opacity(opacity: progress, child: child);
+          return Opacity(
+            opacity: progress,
+            child: SingleMotionBuilder(
+              value: 1,
+              from: 0,
+              motion: beuiSpringPanel,
+              child: child,
+              builder: (context, s, inner) => Transform.translate(
+                offset: Offset(0, (spot.above ? 6 : -6) * (1 - s)),
+                child: Transform.scale(
+                  scale: 0.96 + 0.04 * s,
+                  alignment: AlignmentDirectional(1, spot.above ? 1 : -1),
+                  child: inner,
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
 }
 
-/// One day row in the picker: label on the left, checkbox on the right (source
-/// `flex-row-reverse`), with a hover fill.
-class _DayCheck extends StatefulWidget {
+/// One day row in the picker: a full-width round row (`rounded-full px-3
+/// py-1.5`) with the day on the left and its checkbox on the right, and a
+/// muted fill on hover or keyboard focus.
+class _DayCheck extends StatelessWidget {
   const _DayCheck({
     required this.label,
     required this.checked,
@@ -267,52 +346,52 @@ class _DayCheck extends StatefulWidget {
   final VoidCallback onToggle;
 
   @override
-  State<_DayCheck> createState() => _DayCheckState();
-}
-
-class _DayCheckState extends State<_DayCheck> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = widget.colors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onToggle,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-            color: _hovered ? colors.muted : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            children: [
-              Expanded(
+    return BeuiPressTarget(
+      label: label,
+      toggled: checked,
+      ringRadius: 999,
+      onActivate: (_) => onToggle(),
+      builder: (context, state) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: state.hovered || state.focusVisible
+              ? colors.muted
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: ExcludeSemantics(
                 child: Text(
-                  widget.label,
+                  label,
                   style: TextStyle(fontSize: 14, color: colors.foreground),
                 ),
               ),
-              IgnorePointer(
-                child: BeuiCheckbox(
-                  value: widget.checked,
-                  onChanged: (_) => widget.onToggle(),
-                  style: const BeuiCheckboxStyle(size: 16, borderRadius: 5),
+            ),
+            // The row is the control: the box is drawn, not focused, so Enter
+            // and Space reach the row and not a box that would ignore them.
+            ExcludeSemantics(
+              child: ExcludeFocus(
+                child: IgnorePointer(
+                  child: BeuiCheckbox(
+                    value: checked,
+                    onChanged: (_) {},
+                    style: const BeuiCheckboxStyle(size: 16, borderRadius: 5),
+                  ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// A footer button ("Every day" / "Apply").
+/// A footer button ("Every day" / "Apply"): round, `text-xs`, and a
+/// [BeuiPressTarget], so it takes the keyboard and shows the focus ring.
 class _FooterButton extends StatefulWidget {
   const _FooterButton({
     required this.label,
@@ -333,16 +412,14 @@ class _FooterButton extends StatefulWidget {
 }
 
 class _FooterButtonState extends State<_FooterButton> {
-  bool _hovered = false;
-  bool _focusVisible = false;
-  final _focusNode = FocusNode();
+  final FocusNode _focusNode = FocusNode(debugLabel: 'copy menu footer');
 
   @override
-  void didUpdateWidget(_FooterButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled && !widget.enabled && _focusNode.hasFocus) {
-      // A disabled action must not activate the previously focused action.
-      // Unfocus clears this menu scope's history and focuses the scope itself.
+  void didUpdateWidget(_FooterButton old) {
+    super.didUpdateWidget(old);
+    // A disabled action must not take the next Enter. Focus goes back to the
+    // menu's own scope, so the keyboard stays in the menu.
+    if (old.enabled && !widget.enabled && _focusNode.hasFocus) {
       _focusNode.unfocus();
     }
   }
@@ -356,77 +433,49 @@ class _FooterButtonState extends State<_FooterButton> {
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
+    final label = widget.label;
+    final primary = widget.primary;
     final enabled = widget.enabled;
-
-    final Color bg;
-    final Color fg;
-    if (widget.primary) {
-      bg = colors.primary;
-      fg = colors.primaryForeground;
-    } else {
-      bg = _hovered ? colors.muted : Colors.transparent;
-      fg = _hovered ? colors.foreground : colors.mutedForeground;
-    }
-
-    return Opacity(
-      opacity: enabled ? (widget.primary && _hovered ? 0.9 : 1.0) : 0.4,
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: widget.label,
-        child: FocusableActionDetector(
-          focusNode: _focusNode,
-          enabled: enabled,
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                if (enabled) widget.onTap();
-                return null;
-              },
-            ),
-          },
-          onShowFocusHighlight: (value) =>
-              setState(() => _focusVisible = value),
-          child: MouseRegion(
-            cursor: enabled
-                ? SystemMouseCursors.click
-                : SystemMouseCursors.basic,
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: enabled ? widget.onTap : null,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                curve: Curves.ease,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: bg,
-                  border: _focusVisible
-                      ? Border.all(color: colors.ring, width: 2)
-                      : null,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  widget.label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: widget.primary
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                    color: fg,
-                  ),
-                ),
-              ),
+    return BeuiPressTarget(
+      label: label,
+      enabled: enabled,
+      focusNode: _focusNode,
+      ringRadius: primary ? 999 : null,
+      onActivate: (_) => widget.onTap(),
+      builder: (context, state) {
+        final Color bg;
+        final Color fg;
+        if (primary) {
+          // `hover:opacity-90`, drawn as a blended fill rather than a layer.
+          bg = state.hovered
+              ? colors.primary.withValues(alpha: colors.primary.a * 0.9)
+              : colors.primary;
+          fg = colors.primaryForeground;
+        } else {
+          bg = state.hovered || state.focusVisible
+              ? colors.muted
+              : Colors.transparent;
+          fg = state.hovered ? colors.foreground : colors.mutedForeground;
+        }
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.ease,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: fg,
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

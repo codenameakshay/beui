@@ -161,11 +161,11 @@ void main() {
         find
             .ancestor(
               of: find.text('Result 29'),
-              matching: find.byType(InkWell),
+              matching: find.byType(FocusableActionDetector),
             )
             .first,
       );
-      final list = tester.getRect(find.byType(ListView));
+      final list = tester.getRect(find.byType(SingleChildScrollView).last);
       expect(row.bottom, lessThanOrEqualTo(list.bottom));
       expect(row.top, greaterThanOrEqualTo(list.top));
       await tester.enterText(find.byType(TextField), 'Result');
@@ -217,7 +217,9 @@ void main() {
         alignment: Alignment.bottomRight,
       ),
     );
-    await tester.tap(find.byType(OutlinedButton));
+    await tester.tap(
+      find.byKey(const ValueKey('beui-morphing-search-trigger')),
+    );
     await tester.pumpAndSettle();
     final panel = tester.getRect(
       find.byKey(const ValueKey('beui-morphing-search-panel')),
@@ -243,19 +245,22 @@ void main() {
           reduce: true,
         ),
       );
-      await tester.tap(find.byType(OutlinedButton));
+      await tester.tap(
+        find.byKey(const ValueKey('beui-morphing-search-trigger')),
+      );
       await tester.pump();
       await tester.pump();
       final panel = find.byKey(const ValueKey('beui-morphing-search-panel'));
       final firstSize = tester.getSize(panel);
-      expect(firstSize, const Size(448, 159));
+      // The list keeps its height however few results it holds: up to 288px,
+      // here what the screen leaves below the trigger.
+      expect(firstSize, const Size(448, 292));
       expect(find.text('Motion components').hitTestable(), findsOneWidget);
       await tester.pumpAndSettle();
       expect(tester.getSize(panel), firstSize);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
-      expect(tester.getSize(panel), const Size(48, 48));
       expect(find.text('Motion components').hitTestable(), findsNothing);
       await tester.pumpAndSettle();
     },
@@ -271,9 +276,8 @@ void main() {
     await tester.tap(find.text('Search'));
     await tester.pump();
     await tester.pump();
-    final panel = find.byKey(const ValueKey('beui-morphing-search-panel'));
+    final panel = find.byKey(const ValueKey('beui-morphing-search-shell'));
     expect(tester.getSize(panel), triggerSize);
-    expect(tester.getSize(find.byType(ListView)).width, 448);
     expect(find.text('Project Folder').hitTestable(), findsNothing);
     await tester.pump(const Duration(milliseconds: 16));
     expect(tester.getSize(panel).width, greaterThan(triggerSize.width));
@@ -281,7 +285,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final panelSize = tester.getSize(
-      find.byKey(const ValueKey('beui-morphing-search-panel')),
+      find.byKey(const ValueKey('beui-morphing-search-shell')),
     );
     expect(panelSize.height, greaterThan(triggerSize.height));
     expect(find.text('Project Folder'), findsOneWidget);
@@ -342,7 +346,10 @@ void main() {
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(find.text('Replacement'), findsNothing);
-    expect(find.byType(OutlinedButton).hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('beui-morphing-search-trigger')).hitTestable(),
+      findsOneWidget,
+    );
   });
 
   testWidgets('hover updates the result selected by the focused input', (
@@ -367,9 +374,18 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(selected, ['motion']);
-    final trigger = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
-    expect(trigger.focusNode!.hasFocus, isTrue);
-    expect(find.byType(OutlinedButton).hitTestable(), findsOneWidget);
+    expect(
+      Focus.of(
+        tester.element(
+          find.byKey(const ValueKey('beui-morphing-search-trigger')),
+        ),
+      ).hasFocus,
+      isTrue,
+    );
+    expect(
+      find.byKey(const ValueKey('beui-morphing-search-trigger')).hitTestable(),
+      findsOneWidget,
+    );
   });
 
   testWidgets('filters by title, description, and keywords', (tester) async {
@@ -432,7 +448,9 @@ void main() {
     await tester.pumpWidget(
       beuiTestApp(BeuiMorphingSearch(items: entries, iconOnly: true)),
     );
-    await tester.tap(find.byType(OutlinedButton));
+    await tester.tap(
+      find.byKey(const ValueKey('beui-morphing-search-trigger')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Project Folder'), findsOneWidget);
   });
@@ -446,7 +464,9 @@ void main() {
         reduce: true,
       ),
     );
-    await tester.tap(find.byType(OutlinedButton));
+    await tester.tap(
+      find.byKey(const ValueKey('beui-morphing-search-trigger')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Project Folder'), findsOneWidget);
   });

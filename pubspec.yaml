@@ -1,6 +1,6 @@
 name: beui
 description: "Spring-physics motion components for Flutter — a one-to-one port of the beUI React library, from switches and docks to shader backgrounds."
-version: 3.1.0
+version: 4.0.0
 repository: https://github.com/codenameakshay/beui
 homepage: https://codenameakshay.github.io/beui/
 issue_tracker: https://github.com/codenameakshay/beui/issues
@@ -30,6 +30,9 @@ dependencies:
   # version the newest glyph we reference needs, and re-run `flutter analyze`
   # after any bump.
   flutter_lucide: ">=1.41.0 <1.64.0"
+  # Plays the synthesized interface sounds (lib/src/sound). Off unless a widget
+  # is given `sound: true`; replaceable through BeuiSoundOutput.instance.
+  audioplayers: ^6.8.1
   file_selector: ^1.1.0
   super_drag_and_drop: ^0.9.1
   web: ^1.1.1
@@ -90,6 +93,9 @@ flutter:
     - shaders/beui_grain_gradient.frag
     - shaders/beui_water.frag
     - shaders/beui_voice_orb.frag
+    # The front of BeuiWaveReveal.
+    - shaders/beui_wave_lens.frag
+    - shaders/beui_wave_color.frag
 
   # To add assets to your package, add an assets section, like this:
   # assets:

@@ -91,8 +91,8 @@ void main() {
         agentsCaptureTheme(brightness, palette: 'source-default-a76e57c9');
         final unknownTheme = agentsCaptureTheme(brightness, palette: 'blue');
         final expected = brightness == Brightness.dark
-            ? 0xFFF2F2F2
-            : 0xFF0B0B0B;
+            ? 0xFFF5F5F5
+            : 0xFF171717;
         expect(
           defaultTheme.extension<BeuiColors>()!.primary.toARGB32(),
           expected,

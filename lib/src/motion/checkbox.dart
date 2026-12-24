@@ -1,9 +1,26 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '_focus_ring.dart';
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
+import '_title_hint.dart';
+
+/// English strings for [BeuiCheckbox]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `checkbox`, the same keys as the source's `checkboxMessages`. They
+/// are the mark's title: a tooltip that names the state when the pointer rests
+/// on the check.
+const Map<String, String> beuiCheckboxMessages = {
+  'checked': 'Selected',
+  'indeterminate': 'Partially selected',
+};
 
 /// Optional style overrides for [BeuiCheckbox]. Null fields resolve from the
 /// ambient [BeuiColors] theme extension (or sensible defaults).
@@ -73,6 +90,7 @@ class BeuiCheckbox extends StatefulWidget {
     this.enabled = true,
     this.label,
     this.style,
+    this.labels,
     super.key,
   });
 
@@ -96,20 +114,46 @@ class BeuiCheckbox extends StatefulWidget {
   /// Optional visual overrides.
   final BeuiCheckboxStyle? style;
 
+  /// Overrides any built-in string (see [beuiCheckboxMessages]).
+  final Map<String, String>? labels;
+
   @override
   State<BeuiCheckbox> createState() => _BeuiCheckboxState();
 }
 
 class _BeuiCheckboxState extends State<BeuiCheckbox> {
-  late final FocusNode _focusNode = FocusNode();
+  final FocusNode _focusNode = FocusNode();
   bool _pressed = false;
-  bool _focusVisible = false;
+  bool _focused = false;
   bool _hovered = false;
 
   @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    _focusNode.removeListener(_onFocusChange);
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (mounted && _focused != _focusNode.hasFocus) {
+      setState(() => _focused = _focusNode.hasFocus);
+    }
+  }
+
+  // Focus-visible: a ring only for keyboard focus, so a pointer press that
+  // lands the focus on the box does not show one.
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
   }
 
   void _toggle() {
@@ -121,6 +165,13 @@ class _BeuiCheckboxState extends State<BeuiCheckbox> {
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final style = widget.style;
+    final t = BeuiTranslator.of(
+      context,
+      'checkbox',
+      beuiCheckboxMessages,
+      widget.labels,
+    );
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
 
     final reduce = MediaQuery.disableAnimationsOf(context);
     final enabled = widget.enabled;
@@ -162,75 +213,100 @@ class _BeuiCheckboxState extends State<BeuiCheckbox> {
           if (reduce) return fade; // opacity only under reduced motion
           return ScaleTransition(
             scale: Tween<double>(begin: 0.5, end: 1).animate(animation),
-            child: fade,
+            child: AnimatedBuilder(
+              animation: animation,
+              child: fade,
+              // Only the mark that leaves blurs, to 4px.
+              builder: (context, child) {
+                final sigma = animation.status == AnimationStatus.reverse
+                    ? beuiBlurSigma(4) * (1 - animation.value)
+                    : 0.0;
+                return ImageFiltered(
+                  enabled: sigma > 0.05,
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: sigma,
+                    sigmaY: sigma,
+                    tileMode: TileMode.decal,
+                  ),
+                  child: child,
+                );
+              },
+            ),
           );
         },
         child: showMark
-            ? _CheckMark(
+            // The source's SVG title.
+            ? BeuiTitleHint(
                 key: ValueKey(
                   widget.indeterminate ? 'indeterminate' : 'checked',
                 ),
-                indeterminate: widget.indeterminate,
-                color: markColor,
-                reduce: reduce,
-                boxSize: size,
+                title: t(widget.indeterminate ? 'indeterminate' : 'checked'),
+                child: _CheckMark(
+                  indeterminate: widget.indeterminate,
+                  color: markColor,
+                  reduce: reduce,
+                  boxSize: size,
+                ),
               )
             : SizedBox(key: const ValueKey('none'), width: size, height: size),
       ),
     );
 
-    final ringed = Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius + 4),
-        boxShadow: _focusVisible
-            ? [
-                BoxShadow(color: colors.ring, spreadRadius: 4),
-                BoxShadow(color: colors.background, spreadRadius: 2),
-              ]
-            : null,
-      ),
+    final ringed = BeuiFocusRing(
+      focused: focusVisible,
+      // ring-offset-2, showing whatever the control sits on.
+      offset: 2,
+      borderRadius: BorderRadius.circular(radius),
       child: box,
     );
 
-    final control = Listener(
-      onPointerDown: (_) {
-        if (enabled) setState(() => _pressed = true);
+    // Hover is a MouseRegion, not onShowHoverHighlight: that one goes quiet
+    // after any touch on a device with both a screen and a pointer.
+    final control = MouseRegion(
+      onEnter: (_) {
+        if (mounted && !_hovered) setState(() => _hovered = true);
       },
-      onPointerUp: (_) {
-        if (_pressed) setState(() => _pressed = false);
+      onExit: (_) {
+        if (mounted && _hovered) setState(() => _hovered = false);
       },
-      onPointerCancel: (_) {
-        if (_pressed) setState(() => _pressed = false);
-      },
-      child: FocusableActionDetector(
-        enabled: enabled,
-        focusNode: _focusNode,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.forbidden,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      child: Listener(
+        onPointerDown: (_) {
+          if (enabled) setState(() => _pressed = true);
         },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _toggle();
-              return null;
-            },
-          ),
+        onPointerUp: (_) {
+          if (_pressed) setState(() => _pressed = false);
         },
-        onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? _toggle : null,
-          child: SingleMotionBuilder(
-            value: pressTarget,
-            motion: beuiSpringPress,
-            builder: (context, scale, child) =>
-                Transform.scale(scale: scale, child: child),
-            child: Opacity(opacity: enabled ? 1.0 : 0.6, child: ringed),
+        onPointerCancel: (_) {
+          if (_pressed) setState(() => _pressed = false);
+        },
+        child: FocusableActionDetector(
+          enabled: enabled,
+          focusNode: _focusNode,
+          mouseCursor: enabled
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.forbidden,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _toggle();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? _toggle : null,
+            child: SingleMotionBuilder(
+              value: pressTarget,
+              motion: beuiSpringPress,
+              builder: (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: Opacity(opacity: enabled ? 1.0 : 0.6, child: ringed),
+            ),
           ),
         ),
       ),
@@ -283,7 +359,6 @@ class _CheckMark extends StatefulWidget {
     required this.color,
     required this.reduce,
     required this.boxSize,
-    super.key,
   });
 
   final bool indeterminate;

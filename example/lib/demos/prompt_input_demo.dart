@@ -59,6 +59,34 @@ const _actions = <BeuiPromptAction>[
   ),
 ];
 
+// Type "/" in the input to list these.
+const _commands = <BeuiPromptCommand>[
+  BeuiPromptCommand(
+    value: 'review',
+    label: 'Review',
+    description: 'Check the open changes',
+    icon: Icon(LucideIcons.scan_search),
+  ),
+  BeuiPromptCommand(
+    value: 'fix',
+    label: 'Fix',
+    description: 'Repair a failing test',
+    icon: Icon(LucideIcons.bug),
+  ),
+  BeuiPromptCommand(
+    value: 'plan',
+    label: 'Plan',
+    description: 'Break the task into steps',
+    icon: Icon(LucideIcons.list_checks),
+  ),
+  BeuiPromptCommand(
+    value: 'summarize',
+    label: 'Summarize',
+    description: 'Shorten the thread',
+    icon: Icon(LucideIcons.file_text),
+  ),
+];
+
 class _PromptInputDemo extends StatefulWidget {
   const _PromptInputDemo();
 
@@ -129,6 +157,9 @@ class _PromptInputDemoState extends State<_PromptInputDemo> {
                 loading: _loading,
                 onSubmit: _submit,
                 onStop: _stop,
+                commands: _commands,
+                onCommand: (command) =>
+                    setState(() => _notice = 'Command /$command added.'),
                 onAction: (action) {
                   BeuiPromptAction? selected;
                   for (final a in _actions) {

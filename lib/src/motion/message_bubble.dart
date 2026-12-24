@@ -7,14 +7,28 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_bubble_run_scope.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
+import '_focusable_detector.dart';
 import '_hit_target.dart';
 import 'message.dart';
+
+/// English strings for [BeuiMessageBubbleCollapsible]. Override per instance
+/// with `labels`, or app-wide with [BeuiLocaleProvider].
+///
+/// Namespace `messageBubble`, the same keys as the source's
+/// `messageBubbleMessages`. Order: the collapsible's `moreLabel` / `lessLabel`
+/// widgets, then `labels`, the app's provider, then these defaults.
+const Map<String, String> beuiMessageBubbleMessages = {
+  'showMore': 'Show more',
+  'showLess': 'Show less',
+};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -72,6 +86,26 @@ const _bubblePop = SpringMotion(
 const _contentReveal = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
 const Duration _contentRevealDelay = Duration(milliseconds: 40);
 
+/// Surface fade under the pop (source `BUBBLE_CONTENT_REVEAL`'s sibling:
+/// `opacity: { duration: 0.12, ease: EASE_OUT }`). The scale rides [_bubblePop].
+const _surfaceFade = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
+
+/// Expanded text wipes in from the clamped height (source `REVEAL`:
+/// 0.32s EASE_OUT).
+const _revealMotion = CurvedMotion(Duration(milliseconds: 320), beuiEaseOut);
+
+/// Clamped text stays solid down to this share of its height, then fades out
+/// (source `CLAMP_SOLID` = 68%).
+const double _clampSolid = 0.68;
+
+/// How soft the moving edge of the wipe is, as a share of the full text
+/// (source `WIPE_EDGE` = 12%).
+const double _wipeEdge = 0.12;
+
+/// The tight corner on the speaker's side (source `rounded-md`, 6px). Capped at
+/// the theme's own corner, so a theme with small bubbles keeps its radius.
+const double _tightRadius = 6;
+
 // ---------------------------------------------------------------------------
 // Inherited bubble context
 // ---------------------------------------------------------------------------
@@ -82,6 +116,7 @@ class _BubbleScope extends InheritedWidget {
     required this.animateIn,
     required this.variant,
     required this.notifyLayout,
+    required this.labels,
     required super.child,
   });
 
@@ -89,6 +124,7 @@ class _BubbleScope extends InheritedWidget {
   final bool animateIn;
   final BeuiMessageBubbleVariant variant;
   final VoidCallback notifyLayout;
+  final BeuiMessages? labels;
 
   static _BubbleScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_BubbleScope>();
@@ -97,7 +133,29 @@ class _BubbleScope extends InheritedWidget {
   bool updateShouldNotify(_BubbleScope oldWidget) =>
       align != oldWidget.align ||
       animateIn != oldWidget.animateIn ||
-      variant != oldWidget.variant;
+      variant != oldWidget.variant ||
+      labels != oldWidget.labels;
+}
+
+/// The bubble's corners, with the corner by the speaker tight (source
+/// `rounded-ee-md` / `rounded-es-md`). A bubble that follows one from the same
+/// speaker also tightens its top corner on that side (`rounded-se-md` /
+/// `rounded-ss-md`), so a run reads as one turn.
+///
+/// Logical corners, so RTL mirrors them: the speaker's corner is the trailing
+/// one for a user bubble and the leading one for an assistant bubble.
+BorderRadiusDirectional _bubbleCorners(
+  BorderRadius base, {
+  required bool user,
+  required bool followsSame,
+}) {
+  final tight = Radius.circular(math.min(_tightRadius, base.topLeft.x));
+  return BorderRadiusDirectional.only(
+    topStart: !user && followsSame ? tight : base.topLeft,
+    topEnd: user && followsSame ? tight : base.topRight,
+    bottomStart: !user ? tight : base.bottomLeft,
+    bottomEnd: user ? tight : base.bottomRight,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +189,7 @@ class BeuiMessageBubble extends StatefulWidget {
     this.variant = BeuiMessageBubbleVariant.soft,
     this.align,
     this.animateIn = false,
+    this.labels,
     super.key,
   });
 
@@ -155,6 +214,11 @@ class BeuiMessageBubble extends StatefulWidget {
   /// Reduced motion drops the scale and keeps the fade.
   final bool animateIn;
 
+  /// Per-instance strings, keyed as [beuiMessageBubbleMessages]. They win over
+  /// the app's provider and the English defaults, and reach the collapsible
+  /// inside this bubble unless it sets its own.
+  final BeuiMessages? labels;
+
   @override
   State<BeuiMessageBubble> createState() => _BeuiMessageBubbleState();
 }
@@ -177,6 +241,7 @@ class _BeuiMessageBubbleState extends State<BeuiMessageBubble> {
       animateIn: widget.animateIn,
       variant: widget.variant,
       notifyLayout: _notifyLayout,
+      labels: widget.labels,
       child: Align(
         // Bubbles align to the *logical* end/start, so the bubble and the
         // column it lives in can no longer disagree about sides in RTL.
@@ -286,6 +351,52 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
     });
   }
 
+  /// The surface's one-time pop: fade on [_surfaceFade], scale on [_bubblePop]
+  /// (source `initial {opacity 0, scale 0.92}` → `animate {opacity 1, scale 1}`).
+  ///
+  /// Once the pop has settled the surface is returned bare. An `Opacity` or
+  /// `Transform` left in place at 1 and 1 holds a layer on every settled bubble,
+  /// and a transcript holds hundreds of them. Reduced motion skips the pop
+  /// entirely, as the source does; the text keeps its own short fade.
+  Widget _popSurface({
+    required bool reduce,
+    required BeuiMessageBubbleSide align,
+    required Widget surface,
+  }) {
+    if (!_animateIn || reduce) return surface;
+    return SingleMotionBuilder(
+      value: _progress,
+      from: 0.0,
+      motion: _surfaceFade,
+      builder: (context, fade, child) {
+        final faded = fade.clamp(0.0, 1.0);
+        final scaled = SingleMotionBuilder(
+          value: _progress,
+          from: 0.0,
+          motion: _bubblePop,
+          builder: (context, s, child) {
+            // Settled: no transform at all. Within 0.0005 of 1 the difference
+            // is far below a pixel.
+            if ((s - 1).abs() < 0.0005) return child!;
+            return Transform.scale(
+              scale: 0.92 + 0.08 * s,
+              // The pop grows out of the bubble's own corner: trailing in LTR,
+              // leading in RTL.
+              alignment: align == BeuiMessageBubbleSide.end
+                  ? AlignmentDirectional.bottomEnd
+                  : AlignmentDirectional.bottomStart,
+              child: child,
+            );
+          },
+          child: child,
+        );
+        if (faded >= 1.0) return scaled;
+        return Opacity(opacity: faded, child: scaled);
+      },
+      child: surface,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
@@ -297,7 +408,14 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
     final interactive = widget.onTap != null;
     final ghost = variant == BeuiMessageBubbleVariant.ghost;
     final user = align == BeuiMessageBubbleSide.end;
-    final radius = agent.bubbleRadius(user: user);
+    // Source `rounded-2xl` with the speaker-side corner tight, and the top
+    // corner tight too when this bubble continues a run from the same speaker.
+    final radius = _bubbleCorners(
+      agent.bubbleRadius(user: user),
+      user: user,
+      followsSame: BubbleRunScope.of(context),
+    );
+    final ringRadius = radius.resolve(Directionality.of(context));
     final widthFactor =
         widget.maxWidthFactor ?? agent.layout.maxBubbleWidthFactor;
 
@@ -311,13 +429,13 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
         .destructive;
 
     final textColor = switch (variant) {
-      BeuiMessageBubbleVariant.solid => colors.background,
+      BeuiMessageBubbleVariant.solid => colors.primaryForeground,
       BeuiMessageBubbleVariant.danger => dangerPalette.foreground,
       _ => colors.foreground,
     };
 
     final surfaceColor = switch (variant) {
-      BeuiMessageBubbleVariant.solid => colors.foreground,
+      BeuiMessageBubbleVariant.solid => colors.primary,
       BeuiMessageBubbleVariant.soft => colors.muted,
       BeuiMessageBubbleVariant.tint => colors.primary.withValues(alpha: 0.1),
       // `outline` was `background` behind a border multiplied down to
@@ -370,18 +488,6 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
       ),
     );
 
-    // Reduced motion drops the pop's scale (snapped below) but keeps the
-    // surface fading in on a short curve rather than holding at NoMotion.
-    final surfaceMotion = motionFor(
-      context,
-      _bubblePop,
-      isMovement: true,
-      reducedFallback: const CurvedMotion(
-        Duration(milliseconds: 120),
-        beuiEaseOut,
-      ),
-    );
-
     // `min-w-9` against `0.82 × available` asserts in debug the moment the
     // shell gets narrower than ~44px — reachable through a `BeuiChatApp` whose
     // 272px sidebar left the body 28px on a 300px window. Clamp rather than
@@ -401,35 +507,16 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
           children: [
             if (!ghost)
               Positioned.fill(
-                child: SingleMotionBuilder(
-                  value: _progress,
-                  from: _animateIn ? 0.0 : 1.0,
-                  motion: surfaceMotion,
-                  builder: (context, t, child) {
-                    final tt = t.clamp(0.0, 1.0);
-                    final scale = reduce || !_animateIn
-                        ? 1.0
-                        : 0.92 + 0.08 * tt;
-                    return Opacity(
-                      opacity: tt,
-                      child: Transform.scale(
-                        scale: scale,
-                        // The pop grows out of the bubble's own corner,
-                        // which is the trailing corner in LTR and the leading
-                        // one in RTL.
-                        alignment: align == BeuiMessageBubbleSide.end
-                            ? AlignmentDirectional.bottomEnd
-                            : AlignmentDirectional.bottomStart,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: surfaceColor,
-                            border: border,
-                            borderRadius: radius, // rounded-2xl
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+                child: _popSurface(
+                  reduce: reduce,
+                  align: align,
+                  surface: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: surfaceColor,
+                      border: border,
+                      borderRadius: radius, // rounded-2xl, tight speaker corner
+                    ),
+                  ),
                 ),
               ),
             _ContentReveal(
@@ -460,7 +547,7 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
         return Semantics(
           button: true,
           label: widget.semanticLabel,
-          child: FocusableActionDetector(
+          child: BeuiFocusableDetector(
             mouseCursor: SystemMouseCursors.click,
             onShowFocusHighlight: (v) => setState(() => _focused = v),
             shortcuts: const <ShortcutActivator, Intent>{
@@ -497,9 +584,13 @@ class _BeuiMessageBubbleContentState extends State<BeuiMessageBubbleContent> {
                 // `focusRing` role.
                 child: BeuiFocusRing(
                   focused: _focused,
-                  borderRadius: radius,
+                  borderRadius: ringRadius,
                   width: agent.structure.emphasisBorderWidth,
-                  child: shell,
+                  // A name of its own replaces the text, not joins it.
+                  child: ExcludeSemantics(
+                    excluding: widget.semanticLabel != null,
+                    child: shell,
+                  ),
                 ),
               ),
             ),
@@ -531,6 +622,9 @@ class _ContentReveal extends StatefulWidget {
 class _ContentRevealState extends State<_ContentReveal> {
   double _value = 0;
   bool _started = false;
+
+  /// Keeps the content's element when the fade's `Opacity` comes and goes.
+  final GlobalKey _childKey = GlobalKey();
 
   /// This was a bare `Future.delayed` with only a `mounted` guard, so a
   /// bubble disposed inside the 40ms window left a pending callback holding
@@ -587,9 +681,15 @@ class _ContentRevealState extends State<_ContentReveal> {
       value: _value,
       from: 0,
       motion: _contentReveal,
-      builder: (context, t, child) =>
-          Opacity(opacity: t.clamp(0.0, 1.0), child: child),
-      child: widget.child,
+      builder: (context, t, child) {
+        final v = t.clamp(0.0, 1.0);
+        // Settled: the text is returned bare, with no `Opacity` layer. The
+        // GlobalKey keeps the same child element when that happens, so its
+        // state survives the switch.
+        if (v >= 1.0) return child!;
+        return Opacity(opacity: v, child: child);
+      },
+      child: KeyedSubtree(key: _childKey, child: widget.child),
     );
   }
 }
@@ -620,13 +720,28 @@ class BeuiMessageBubbleGroup extends StatelessWidget {
       BeuiMessageBubbleSpacing.compact => layout.groupedMessageSpacing,
       BeuiMessageBubbleSpacing.standard => layout.groupedMessageSpacingRelaxed,
     };
+    // A bubble continues a run when the one before it is a bubble from the same
+    // side. Bubbles that inherit their side read the ambient scope, as they do
+    // when they render. A child that is not a [BeuiMessageBubble] (a custom
+    // wrapper) takes no part in a run.
+    final ambient = BeuiMessageSideScope.maybeOf(context);
+    BeuiMessageBubbleSide? sideOf(Widget w) => w is BeuiMessageBubble
+        ? (w.align ?? ambient ?? BeuiMessageBubbleSide.start)
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) SizedBox(height: gap),
-          children[i],
+          BubbleRunScope(
+            // The first bubble goes on with the run its message is part of.
+            followsSame: i == 0
+                ? BubbleRunScope.of(context)
+                : sideOf(children[i]) != null &&
+                      sideOf(children[i]) == sideOf(children[i - 1]),
+            child: children[i],
+          ),
         ],
       ],
     );
@@ -651,6 +766,7 @@ class BeuiMessageBubbleCollapsible extends StatefulWidget {
     this.collapsedLines = 4,
     this.moreLabel,
     this.lessLabel,
+    this.labels,
     super.key,
   }) : assert(
          collapsedLines >= 2 && collapsedLines <= 6,
@@ -678,6 +794,10 @@ class BeuiMessageBubbleCollapsible extends StatefulWidget {
   /// "Show less" label. Defaults to a `Show less` text.
   final Widget? lessLabel;
 
+  /// Per-instance strings, keyed as [beuiMessageBubbleMessages]. They win over
+  /// the enclosing bubble's `labels`, the app's provider and the defaults.
+  final BeuiMessages? labels;
+
   @override
   State<BeuiMessageBubbleCollapsible> createState() =>
       _BeuiMessageBubbleCollapsibleState();
@@ -687,8 +807,21 @@ class _BeuiMessageBubbleCollapsibleState
     extends State<BeuiMessageBubbleCollapsible> {
   late bool _internalOpen = widget.defaultOpen;
 
+  /// Keeps the text's element as the mask comes and goes around it, so what is
+  /// inside keeps its state.
+  final GlobalKey _textKey = GlobalKey();
+
   bool get _isControlled => widget.open != null;
   bool get _open => widget.open ?? _internalOpen;
+
+  @override
+  void didUpdateWidget(BeuiMessageBubbleCollapsible old) {
+    super.didUpdateWidget(old);
+    // A controlled value going back to null hands control back to the internal
+    // state. It takes the last value the parent set, rather than the seed from
+    // mount, so the text does not jump to a stale state.
+    if (old.open != null && widget.open == null) _internalOpen = old.open!;
+  }
 
   void _setOpen(bool next) {
     // Notify parent bubble to re-layout surface (source notifyLayout).
@@ -702,10 +835,16 @@ class _BeuiMessageBubbleCollapsibleState
     final colors = BeuiColors.resolve(context);
     final agent = BeuiAgentTheme.of(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(
+      context,
+      'messageBubble',
+      beuiMessageBubbleMessages,
+      widget.labels ?? _BubbleScope.maybeOf(context)?.labels,
+    );
     final chevronMotion = motionFor(context, beuiSpringSwap, isMovement: true);
 
-    final more = widget.moreLabel ?? const Text('Show more');
-    final less = widget.lessLabel ?? const Text('Show less');
+    final more = widget.moreLabel ?? Text(t('showMore'));
+    final less = widget.lessLabel ?? Text(t('showLess'));
 
     // The collapsed height was always measured with the *assistant* body
     // style, so a user-side bubble whose type ramp differs clipped at the
@@ -713,70 +852,52 @@ class _BeuiMessageBubbleCollapsibleState
     final user =
         _BubbleScope.maybeOf(context)?.align == BeuiMessageBubbleSide.end;
     final body = agent.bodyStyle(user: user);
-    final lineH = (body.height ?? 24 / 14) * (body.fontSize ?? 14);
+    final lineH =
+        (body.height ?? 24 / 14) *
+        MediaQuery.textScalerOf(context).scale(body.fontSize ?? 14);
     final collapsedH = widget.collapsedLines * lineH;
 
-    // Expanding used to snap: the chevron sprang while the content
-    // popped to full height in one frame. Height now rides the same
-    // 220ms/140ms disclosure curve as the rest of the library, and the fade
-    // mask dissolves with it rather than switching off.
-    final target = _open ? 1.0 : 0.0;
-    // Reduced motion drops *movement*, not the transition: the height snaps
-    // but a short opacity ramp survives, matching `_disclosure.dart`. Crucially
-    // this must be a motion that actually ARRIVES — `const NoMotion()` here
-    // holds its seeded value forever (see
-    // `test/motion/_no_motion_semantics_test.dart`), which froze the reveal at
-    // 0 and left "Show more" swapping its label while the body stayed clipped.
-    // [reducedFallback] is exactly this: a real curve for the reduced case
-    // rather than a hold.
-    final motion = motionFor(
+    // Source: opening shows the whole text at once, with no height animation,
+    // and wipes the new lines in from the top. Closing clamps straight back.
+    // So the height snaps both ways, and only the mask moves.
+    final open = _open;
+    final wipe = motionFor(
       context,
-      _open
-          ? const CurvedMotion(Duration(milliseconds: 220), beuiEaseOut)
-          : const CurvedMotion(Duration(milliseconds: 140), beuiEaseOut),
-      isMovement: true,
-      reducedFallback: const CurvedMotion(
-        Duration(milliseconds: 120),
-        beuiEaseOut,
-      ),
+      open
+          ? _revealMotion
+          // Zero duration: the progress lands on 0 at once, so a reopen wipes
+          // from the clamped height again rather than from wherever a close
+          // left it.
+          : const CurvedMotion(Duration.zero, beuiEaseOut),
+      isMovement: false,
     );
 
     final content = SingleMotionBuilder(
-      value: target,
-      motion: motion,
-      builder: (context, t, child) {
-        final v = t.clamp(0.0, 1.0);
-        // The channel split, exactly as `_disclosure.dart` does it: the height
-        // is movement and snaps under reduced motion, the mask fade rides the
-        // 120ms curve. The `v > 0.01` term holds the height open while a
-        // fade-out runs — snap it to 0 on the first frame instead and the fade
-        // is invisible, because a zero-height box cannot be seen fading.
-        final h = reduce ? ((_open || v > 0.01) ? 1.0 : 0.0) : v;
-        return _CollapseBox(
-          collapsedHeight: collapsedH,
-          t: h,
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) {
-              // source: linear-gradient(to bottom, #000 68%, transparent 100%)
-              // The stop travels to 1.0 and the tail turns opaque as the panel
-              // opens, so the mask cross-fades out instead of vanishing.
-              return LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black,
-                  Colors.black,
-                  Color.lerp(Colors.transparent, Colors.black, v)!,
-                ],
-                stops: [0.0, lerpDouble(0.68, 1.0, v)!, 1.0],
-              ).createShader(bounds);
-            },
-            child: child,
+      value: open ? 1.0 : 0.0,
+      from: open ? 1.0 : 0.0,
+      motion: wipe,
+      builder: (context, p, child) {
+        // Reduced motion: no wipe at all, as the source's `reduce` start of
+        // 100%.
+        final progress = reduce ? (open ? 1.0 : 0.0) : p.clamp(0.0, 1.0);
+        // The mask goes around the clamped box, so its fade ends at the last
+        // line shown and not at the end of the hidden text.
+        return _clampMask(
+          _CollapseBox(
+            collapsedHeight: collapsedH,
+            t: open ? 1.0 : 0.0,
+            child: child!,
           ),
+          open: open,
+          progress: progress,
+          collapsedHeight: collapsedH,
         );
       },
-      child: SizedBox(width: double.infinity, child: widget.child),
+      child: SizedBox(
+        key: _textKey,
+        width: double.infinity,
+        child: widget.child,
+      ),
     );
 
     return Column(
@@ -795,6 +916,62 @@ class _BeuiMessageBubbleCollapsibleState
           onPressed: () => _setOpen(!_open),
         ),
       ],
+    );
+  }
+
+  /// The fade mask over the text, in source terms: solid from the top down to
+  /// `solid`%, then clear by `clear`%.
+  ///
+  /// Clamped: solid to 68%, clear at the bottom (source `CLAMP_SOLID`). Open,
+  /// the mask wipes: it starts at the clamped height (less the wipe edge) and
+  /// runs to solid to 100% and clear by 112%, so the new lines fade in from the
+  /// top. Once the wipe is done the child is returned bare, with no
+  /// `ShaderMask` layer left behind.
+  Widget _clampMask(
+    Widget child, {
+    required bool open,
+    required double progress,
+    required double collapsedHeight,
+  }) {
+    if (open && progress >= 1.0) return child;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        double solid;
+        double clear;
+        if (!open) {
+          solid = _clampSolid;
+          clear = 1.0;
+        } else {
+          // The box is the full text while open, so the clamped height as a
+          // share of it is where the wipe starts.
+          final full = bounds.height;
+          final start = full > 0
+              ? math.min(1.0, collapsedHeight / full) - _wipeEdge
+              : 0.0;
+          solid = lerpDouble(start, 1.0, progress)!;
+          clear = lerpDouble(start + _wipeEdge, 1.0 + _wipeEdge, progress)!;
+        }
+        solid = solid.clamp(0.0, 1.0);
+        clear = math.max(clear, solid);
+        // A stop past the end of the box is clipped, so the colour at the
+        // bottom edge is interpolated by hand, as CSS would do.
+        final stop = math.min(clear, 1.0);
+        final tail = clear <= 1.0
+            ? Colors.transparent
+            : Color.lerp(
+                Colors.black,
+                Colors.transparent,
+                (1.0 - solid) / (clear - solid),
+              )!;
+        return LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.black, Colors.black, tail],
+          stops: [0.0, solid, stop],
+        ).createShader(bounds);
+      },
+      child: child,
     );
   }
 }
@@ -943,7 +1120,7 @@ class _CollapsibleTriggerState extends State<_CollapsibleTrigger> {
       child: Semantics(
         button: true,
         expanded: widget.open,
-        child: FocusableActionDetector(
+        child: BeuiFocusableDetector(
           mouseCursor: SystemMouseCursors.click,
           onShowHoverHighlight: (v) => setState(() => _hovered = v),
           onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -980,12 +1157,9 @@ class _CollapsibleTriggerState extends State<_CollapsibleTrigger> {
                     color: _hovered ? colors.muted : Colors.transparent,
                     borderRadius: agent.shapes.pill,
                   ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: SizedBox(
-                    height: 28, // h-7
+                  padding: const EdgeInsets.symmetric(horizontal: 8), // px-2
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 28), // h-7
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

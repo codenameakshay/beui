@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../locale/beui_locale.dart';
 import '../motion/_engine.dart'
     show
         MotionBuilder,
@@ -22,6 +23,12 @@ import '../tokens/motion.dart' show beuiEaseOut, beuiSpringLayout, motionFor;
 import '_shared.dart';
 import '_xy.dart';
 import '_xy_parts.dart';
+
+/// English defaults for [BeuiBarChart] (the source's `barChart` namespace).
+const beuiBarChartMessages = <String, String>{
+  'label': 'Bar chart',
+  'inspect': '{label}: inspect categories',
+};
 
 /// Public series type used by [BeuiBarChart].
 typedef BeuiBarChartSeries = BeuiXYSeries;
@@ -70,6 +77,8 @@ class BeuiBarChartModel {
     required this.totals,
     required this.domain,
     required this.label,
+    required this.t,
+    required this.xy,
     required this.formatValue,
     required this.formatTick,
     required this.highlightedSeries,
@@ -89,6 +98,12 @@ class BeuiBarChartModel {
   final List<String> categories;
   final List<BeuiXYRow> visibleRows;
   final List<String> hiddenSeries;
+
+  /// The chart's own strings (`barChart`).
+  final BeuiTranslator t;
+
+  /// The shared XY strings (`xyChart`), used by the legend and readouts.
+  final BeuiTranslator xy;
   final String? activeId;
   final int activeIndex;
   final bool open;
@@ -135,7 +150,8 @@ class BeuiBarChart extends StatefulWidget {
     this.controlledHiddenSeries = false,
     this.formatValue,
     this.formatTick,
-    this.label = 'Bar chart',
+    this.label,
+    this.labels,
     this.child,
   });
 
@@ -170,7 +186,11 @@ class BeuiBarChart extends StatefulWidget {
   final bool controlledHiddenSeries;
   final String Function(num value)? formatValue;
   final String Function(num value)? formatTick;
-  final String label;
+  final String? label;
+
+  /// Overrides built-in strings, keyed by `barChart` and `xyChart` message
+  /// names. Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Custom chart composition. The data table is retained beneath it.
   final Widget? child;
@@ -290,6 +310,19 @@ class _BeuiBarChartState extends State<BeuiBarChart> {
         ? requested
         : null;
     final highlighted = _hoveredSeries;
+    final t = BeuiTranslator.of(
+      context,
+      'barChart',
+      beuiBarChartMessages,
+      widget.labels,
+    );
+    final xy = BeuiTranslator.of(
+      context,
+      'xyChart',
+      beuiXYChartMessages,
+      widget.labels,
+    );
+    final label = widget.label ?? t('label');
     final model = BeuiBarChartModel._(
       rows: data.rows,
       categories: data.categories,
@@ -305,7 +338,9 @@ class _BeuiBarChartState extends State<BeuiBarChart> {
       order: List.unmodifiable(order),
       totals: List.unmodifiable(totals),
       domain: domain,
-      label: widget.label,
+      label: label,
+      t: t,
+      xy: xy,
       formatValue:
           widget.formatValue ??
           (value) => beuiChartFormatNumber(value, maximumFractionDigits: 2),
@@ -349,7 +384,7 @@ class _BeuiBarChartState extends State<BeuiBarChart> {
       model: model,
       child: Semantics(
         container: true,
-        label: widget.label,
+        label: label,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -372,10 +407,11 @@ class _BeuiBarChartState extends State<BeuiBarChart> {
               ),
             const SizedBox(height: 12),
             BeuiXYDataTable(
-              label: widget.label,
+              label: label,
               rows: data.rows,
               categories: data.categories,
               formatValue: model.formatValue,
+              t: xy,
             ),
           ],
         ),
@@ -464,7 +500,7 @@ class _BeuiBarChartPlotState extends State<BeuiBarChartPlot>
         height: height,
         child: Center(
           child: Text(
-            'No data',
+            model.xy('noData'),
             style: TextStyle(fontSize: 12, color: colors.mutedForeground),
           ),
         ),
@@ -657,16 +693,23 @@ class _BeuiBarChartPlotState extends State<BeuiBarChartPlot>
                     activeIndex: activeRank,
                     onActiveIndexChanged: (rank) =>
                         model.onActive(model.categories[model.order[rank]]),
-                    label: '${model.label}: inspect categories',
+                    label: model.t('inspect', {'label': model.label}),
                     valueText: (rank) {
                       final i = model.order[rank];
                       return [
                         model.categories[i],
                         for (final row in visible)
-                          '${row.name} ${row.values[i] == null ? 'no data' : model.formatValue(row.values[i]!)}',
+                          model.xy('seriesValue', {
+                            'name': row.name,
+                            'value': row.values[i] == null
+                                ? model.xy('missing')
+                                : model.formatValue(row.values[i]!),
+                          }),
                         if (model.layout == BeuiBarChartLayout.stacked &&
                             visible.length > 1)
-                          'Total ${model.formatValue(model.totals[i])}',
+                          model.xy('totalValue', {
+                            'value': model.formatValue(model.totals[i]),
+                          }),
                       ].join('. ');
                     },
                     mode: BeuiXYInspectionMode.band,
@@ -1224,7 +1267,7 @@ class BeuiBarChartLegend extends StatelessWidget {
       onToggle: model.onToggleSeries,
       onHover: model.onHoverSeries,
       canHover: model.canHover,
-      label: 'Series',
+      label: model.xy('series'),
     );
   }
 }
@@ -1279,6 +1322,7 @@ class BeuiBarChartTooltip extends StatelessWidget {
               ? total
               : null,
           compact: true,
+          t: model.xy,
         );
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final surfaceMaxWidth = math.min(256.0, math.max(0.0, viewportWidth - 16));

@@ -3,10 +3,12 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '_focus_ring.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_cascade_text.dart';
 import '_engine.dart';
+import '_focusable_detector.dart';
 import 'button/base.dart'; // BeuiButtonVariant / BeuiButtonSize (public API)
 
 /// The transition used when an [BeuiActionSwapText] / [BeuiActionSwapIcon] /
@@ -51,9 +53,8 @@ const _rollExitDuration = Duration(
 ); // ROLL_EXIT_TRANSITION 0.14s
 const _widthDuration = Duration(milliseconds: 220); // inline `width 220ms`
 
-// Blur radii. Framer `blur(Npx)` → sigma N/2 in Flutter's ImageFilter.
-const _swapBlurSigma = 4.0; // SWAP_BLUR blur(8px)
-const _rollBlurSigma = 1.5; // ROLL_BLUR blur(3px)
+final _swapBlurSigma = beuiBlurSigma(2); // SWAP_BLUR blur(2px)
+final _rollBlurSigma = beuiBlurSigma(3); // ROLL_BLUR blur(3px)
 
 /// Framer Motion's built-in `"easeInOut"` is cubic-bezier(0.42, 0, 0.58, 1),
 /// i.e. Flutter's [Curves.easeInOut]. The source's `BLUR_TRANSITION.ease`
@@ -170,6 +171,9 @@ class BeuiActionSwapText extends StatelessWidget {
             style: style,
             maxLines: 1,
             softWrap: false,
+            // The source's `truncate`: text too long for its slot ends in an
+            // ellipsis instead of being cut through a letter.
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ),
@@ -402,18 +406,13 @@ class _BeuiActionSwapButtonState extends State<BeuiActionSwapButton> {
       ),
     );
 
-    // Keyboard focus ring (a11y), matching the base button — the shadow is
+    // Keyboard focus ring (a11y), matching the base button — the ring is
     // toggled, not the widget, so focus changes never restructure the subtree.
-    box = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: _focusVisible
-            ? [
-                BoxShadow(color: colors.ring, spreadRadius: 3),
-                BoxShadow(color: colors.background, spreadRadius: 1),
-              ]
-            : null,
-      ),
+    box = BeuiFocusRing(
+      focused: _focusVisible,
+      // A gap of 1px that shows whatever the button sits on.
+      offset: 1,
+      borderRadius: radius,
       child: box,
     );
 
@@ -445,7 +444,7 @@ class _BeuiActionSwapButtonState extends State<BeuiActionSwapButton> {
 
     return Semantics(
       button: true,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         mouseCursor: SystemMouseCursors.click,
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),

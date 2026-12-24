@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -10,8 +9,12 @@ import 'package:flutter/services.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
+import '../locale/beui_locale.dart';
 import '../tokens/motion.dart';
+import '../tokens/shadows.dart';
 import '_engine.dart';
+import 'menu/_menu_highlight.dart';
+import 'menu/_menu_navigation.dart';
 
 // ---------------------------------------------------------------------------
 // Tokens — mirror source constants
@@ -22,10 +25,15 @@ const Duration _longPressDelay = Duration(milliseconds: 520);
 const double _longPressTolerance = 10;
 const Duration _morphDuration = Duration(milliseconds: 300);
 const Duration _reduceMorphDuration = Duration(milliseconds: 100);
-const Duration _typeaheadReset = Duration(milliseconds: 500);
 const double _minWidth = 224; // source min-w-56
-const double _panelRadius = 12;
-const double _rowRadius = 8; // rounded-lg
+// Source `rounded-2xl p-2`: the panel's radius and padding, so its rows sit at
+// 8px (16 − 8, concentric).
+const double _panelRadius = 16;
+const double _panelPadding = 8;
+
+/// English defaults. Override per instance with `labels`, or app-wide with a
+/// `BeuiLocaleProvider`.
+const Map<String, String> beuiContextMenuMessages = {'label': 'Context menu'};
 
 /// Visual tone for a selectable context-menu row.
 enum BeuiContextMenuTone {
@@ -262,7 +270,8 @@ class BeuiContextMenu extends StatefulWidget {
     this.defaultOpen = false,
     this.onOpenChange,
     this.enabled = true,
-    this.semanticLabel = 'Context menu',
+    this.semanticLabel,
+    this.labels,
     this.minWidth = _minWidth,
     super.key,
   });
@@ -285,8 +294,12 @@ class BeuiContextMenu extends StatefulWidget {
   /// When false, pointer / keyboard open is ignored.
   final bool enabled;
 
-  /// Accessibility label for the menu panel (source `ariaLabel`).
-  final String semanticLabel;
+  /// Accessibility label for the menu panel (source `ariaLabel`). Defaults to
+  /// the translated "Context menu".
+  final String? semanticLabel;
+
+  /// Overrides any built-in string, such as the default panel label.
+  final BeuiMessages? labels;
 
   /// Minimum panel width (source `min-w-56` = 224).
   final double minWidth;
@@ -305,6 +318,13 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
   Offset _position = Offset.zero;
   Offset _origin = const Offset(12, 12);
   bool _morphReady = false;
+  // Whether the highlight glides to the row (pointer) or jumps (keyboard).
+  bool _glide = true;
+  // Set by Escape and Tab: the menu leaves at once, as the keyboard asked.
+  bool _closeNow = false;
+  final FocusNode _triggerFocus = FocusNode(
+    debugLabel: 'BeuiContextMenu trigger',
+  );
 
   final GlobalKey _triggerKey = GlobalKey();
   final GlobalKey _panelKey = GlobalKey();
@@ -312,10 +332,9 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
   final Map<int, GlobalKey> _rowKeys = {};
   final FocusNode _menuFocus = FocusNode(debugLabel: 'BeuiContextMenu');
 
-  Timer? _longPressTimer;
+  /// Where a finger went down, until it moves too far for a long press.
   Offset? _longPressOrigin;
-  String _typeahead = '';
-  Timer? _typeaheadTimer;
+  final _navigator = BeuiMenuNavigator();
 
   bool get _open => widget.open ?? _internalOpen;
 
@@ -329,9 +348,9 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
 
   @override
   void dispose() {
-    _cancelLongPress();
-    _typeaheadTimer?.cancel();
+    _navigator.dispose();
     _menuFocus.dispose();
+    _triggerFocus.dispose();
     super.dispose();
   }
 
@@ -347,7 +366,7 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
       _activeIndex = -1;
       _pillRect = null;
       _morphReady = false;
-      _typeahead = '';
+      _navigator.reset();
     }
   }
 
@@ -360,41 +379,30 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
       _pillRect = null;
       _panelSize = Size.zero;
       _morphReady = false;
+      _closeNow = false;
+      _glide = true;
       _position = globalPoint;
       _origin = const Offset(12, 12);
     });
     _setOpen(true);
   }
 
-  void _cancelLongPress() {
-    _longPressTimer?.cancel();
-    _longPressTimer = null;
-    _longPressOrigin = null;
-  }
-
-  void _onPointerDown(PointerDownEvent event) {
-    if (!widget.enabled) return;
-    if (event.kind != PointerDeviceKind.touch &&
-        event.kind != PointerDeviceKind.stylus) {
-      return;
-    }
-    _cancelLongPress();
-    _longPressOrigin = event.position;
-    _longPressTimer = Timer(_longPressDelay, () {
-      final origin = _longPressOrigin;
-      if (origin == null || !mounted) return;
-      _longPressTimer = null;
-      _longPressOrigin = null;
-      _openAt(origin, BeuiContextMenuModality.touch);
-    });
-  }
+  void _onPointerDown(PointerDownEvent event) =>
+      _longPressOrigin = event.position;
 
   void _onPointerMove(PointerMoveEvent event) {
     final origin = _longPressOrigin;
-    if (origin == null) return;
-    if ((event.position - origin).distance > _longPressTolerance) {
-      _cancelLongPress();
+    if (origin != null &&
+        (event.position - origin).distance > _longPressTolerance) {
+      _longPressOrigin = null;
     }
+  }
+
+  /// Opens where the finger rests. A screen reader's long press has no place,
+  /// so it opens where the keyboard would.
+  void _onLongPress() {
+    final origin = _longPressOrigin;
+    if (origin != null) _openAt(origin, BeuiContextMenuModality.touch);
   }
 
   void _openFromKeyboard() {
@@ -509,33 +517,28 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
               as RenderBox?;
       final listBox = _listKey.currentContext?.findRenderObject() as RenderBox?;
       if (rowBox == null || listBox == null || !rowBox.attached) return;
-      final rect =
+      // The row box includes its side padding; the highlight covers the row
+      // itself, which sits inside the panel's p-2.
+      final box =
           rowBox.localToGlobal(Offset.zero, ancestor: listBox) & rowBox.size;
+      final rect = Rect.fromLTRB(
+        box.left + _panelPadding,
+        box.top,
+        box.right - _panelPadding,
+        box.bottom,
+      );
       if (rect != _pillRect) setState(() => _pillRect = rect);
     });
   }
 
-  void _setActive(int index) {
-    if (index == _activeIndex) return;
+  void _setActive(int index, {bool glide = true}) {
+    if (index == _activeIndex && glide == _glide) return;
     if (index >= 0 && !widget.items[index].isSelectable) return;
-    setState(() => _activeIndex = index);
+    setState(() {
+      _activeIndex = index;
+      _glide = glide;
+    });
     _schedulePillMeasure();
-  }
-
-  void _moveActive(int direction) {
-    final selectable = _selectableIndices;
-    if (selectable.isEmpty) return;
-    final current = selectable.indexOf(_activeIndex);
-    final next = current < 0
-        ? 0
-        : (current + direction + selectable.length) % selectable.length;
-    _setActive(selectable[next]);
-  }
-
-  void _activateHomeEnd({required bool home}) {
-    final selectable = _selectableIndices;
-    if (selectable.isEmpty) return;
-    _setActive(home ? selectable.first : selectable.last);
   }
 
   void _selectIndex(int index) {
@@ -550,20 +553,24 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
     if (item.closeOnSelect) _setOpen(false);
   }
 
-  void _typeaheadKey(String ch) {
-    _typeahead += ch.toLowerCase();
-    _typeaheadTimer?.cancel();
-    _typeaheadTimer = Timer(_typeaheadReset, () {
-      _typeahead = '';
-    });
-    final selectable = _selectableIndices;
-    for (final i in selectable) {
-      final label = widget.items[i].label.trim().toLowerCase();
-      if (label.startsWith(_typeahead)) {
-        _setActive(i);
-        return;
-      }
-    }
+  /// Escape and Tab close at once, and focus goes back to the trigger.
+  void _closeFromKey() {
+    _closeNow = true;
+    _setOpen(false);
+    _triggerFocus.requestFocus();
+  }
+
+  /// Rows the keyboard can stop on, one flag per item, in item order.
+  List<bool> get _enabledFlags => [
+    for (final item in widget.items) item.isSelectable,
+  ];
+
+  /// Keyboard moves go through the shared navigator, so every menu moves the
+  /// same way. They jump: a spring trails behind fast arrowing.
+  void _moveTo(int? index) {
+    if (index == null) return;
+    _setActive(index, glide: false);
+    beuiMenuReveal(_rowKeys[index]?.currentContext);
   }
 
   KeyEventResult _onMenuKey(FocusNode node, KeyEvent event) {
@@ -571,20 +578,25 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowDown) {
-      _moveActive(1);
+    final enabled = _enabledFlags;
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
+      _moveTo(
+        _navigator.arrow(
+          current: _activeIndex,
+          enabled: enabled,
+          forward: key == LogicalKeyboardKey.arrowDown,
+        ),
+      );
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.arrowUp) {
-      _moveActive(-1);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.home) {
-      _activateHomeEnd(home: true);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.end) {
-      _activateHomeEnd(home: false);
+    if (key == LogicalKeyboardKey.home || key == LogicalKeyboardKey.end) {
+      _moveTo(
+        _navigator.edge(
+          enabled: enabled,
+          first: key == LogicalKeyboardKey.home,
+        ),
+      );
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter ||
@@ -592,19 +604,32 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
       if (_activeIndex >= 0) _selectIndex(_activeIndex);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.tab) {
-      _setOpen(false);
+    if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.tab) {
+      _closeFromKey();
       return KeyEventResult.handled;
     }
-    // Typeahead — single printable characters without modifiers.
-    final label = event.character;
-    if (label != null &&
-        label.length == 1 &&
-        !HardwareKeyboard.instance.isControlPressed &&
-        !HardwareKeyboard.instance.isMetaPressed &&
-        !HardwareKeyboard.instance.isAltPressed &&
-        label.codeUnitAt(0) >= 32) {
-      _typeaheadKey(label);
+    final ch = event.character;
+    if (ch != null &&
+        BeuiMenuNavigator.isTypeahead(
+          ch,
+          command:
+              HardwareKeyboard.instance.isControlPressed ||
+              HardwareKeyboard.instance.isMetaPressed ||
+              HardwareKeyboard.instance.isAltPressed,
+        )) {
+      // A space with nothing typed yet presses the active row.
+      if (_navigator.presses(ch) && _activeIndex >= 0) {
+        _selectIndex(_activeIndex);
+        return KeyEventResult.handled;
+      }
+      _moveTo(
+        _navigator.typeahead(
+          ch,
+          current: _activeIndex,
+          texts: [for (final item in widget.items) item.label],
+          enabled: enabled,
+        ),
+      );
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -614,23 +639,51 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
   Widget build(BuildContext context) {
     if (_open) _scheduleMeasureAndFocus();
 
-    final trigger = Listener(
-      onPointerDown: _onPointerDown,
-      onPointerMove: _onPointerMove,
-      onPointerUp: (_) => _cancelLongPress(),
-      onPointerCancel: (_) => _cancelLongPress(),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onSecondaryTapDown: (details) {
-          _cancelLongPress();
-          _openAt(details.globalPosition, BeuiContextMenuModality.pointer);
-        },
-        child: KeyedSubtree(key: _triggerKey, child: widget.child),
+    final trigger = Semantics(
+      onLongPress: widget.enabled ? _openFromKeyboard : null,
+      child: Listener(
+        onPointerDown: _onPointerDown,
+        onPointerMove: _onPointerMove,
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.translucent,
+          excludeFromSemantics: true,
+          gestures: {
+            if (widget.enabled)
+              // Competes with the child's own gestures, so a press that opens
+              // the menu does not also tap what is under it.
+              LongPressGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    LongPressGestureRecognizer
+                  >(
+                    () => LongPressGestureRecognizer(
+                      duration: _longPressDelay,
+                      supportedDevices: const {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.stylus,
+                      },
+                    ),
+                    (recognizer) => recognizer.onLongPress = _onLongPress,
+                  ),
+            TapGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                  TapGestureRecognizer.new,
+                  (recognizer) => recognizer.onSecondaryTapDown = (details) =>
+                      _openAt(
+                        details.globalPosition,
+                        BeuiContextMenuModality.pointer,
+                      ),
+                ),
+          },
+          child: KeyedSubtree(key: _triggerKey, child: widget.child),
+        ),
       ),
     );
 
     final focusedTrigger = FocusableActionDetector(
       enabled: widget.enabled,
+      focusNode: _triggerFocus,
+      // The child says what it is. From here it would be a nameless stop.
+      includeFocusSemantics: false,
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.f10, shift: true):
             _OpenContextMenuIntent(),
@@ -656,7 +709,9 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
       barrierDismissible: true,
       trapFocus: true,
       enterDuration: _morphDuration,
-      exitDuration: const Duration(milliseconds: 160),
+      exitDuration: _closeNow
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
       overlayBuilder: _buildPanel,
       child: focusedTrigger,
     );
@@ -734,11 +789,19 @@ class _BeuiContextMenuState extends State<BeuiContextMenu> {
                 rowKeys: _rowKeys,
                 items: widget.items,
                 activeIndex: _activeIndex,
+                glide: _glide,
                 pillRect: _pillRect,
                 colors: colors,
                 reduce: reduce,
                 minWidth: widget.minWidth,
-                semanticLabel: widget.semanticLabel,
+                semanticLabel:
+                    widget.semanticLabel ??
+                    BeuiTranslator.of(
+                      context,
+                      'contextMenu',
+                      beuiContextMenuMessages,
+                      widget.labels,
+                    )('label'),
                 focusNode: _menuFocus,
                 onKey: _onMenuKey,
                 onHover: _setActive,
@@ -763,6 +826,7 @@ class _MenuPanel extends StatelessWidget {
     required this.rowKeys,
     required this.items,
     required this.activeIndex,
+    required this.glide,
     required this.pillRect,
     required this.colors,
     required this.reduce,
@@ -780,6 +844,7 @@ class _MenuPanel extends StatelessWidget {
   final Map<int, GlobalKey> rowKeys;
   final List<BeuiContextMenuItem> items;
   final int activeIndex;
+  final bool glide;
   final Rect? pillRect;
   final BeuiColors colors;
   final bool reduce;
@@ -795,84 +860,66 @@ class _MenuPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     onPillMeasure();
 
-    // Fixed min width (source min-w-56) — Positioned overlay has no max
-    // constraint, so stretch columns need a definite width.
+    // At least `min-w-56`, and as wide as the longest row needs up to the
+    // screen's edges, where a label is cut short.
+    final screen = MediaQuery.sizeOf(context);
     final panel = Material(
       color: Colors.transparent,
-      child: SizedBox(
-        width: minWidth,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: minWidth,
+          maxWidth: math.max(minWidth, screen.width - 2 * _viewportPadding),
+          maxHeight: math.max(0, screen.height - 2 * _viewportPadding),
+        ),
         child: Container(
-          padding: const EdgeInsets.all(6), // p-1.5
+          // p-2 on the sides rows carry themselves, so only the top and bottom
+          // are padded here.
+          padding: const EdgeInsets.symmetric(vertical: _panelPadding),
           decoration: BoxDecoration(
-            color: colors.card,
+            // bg-background with the system's one floating shadow.
+            color: colors.background,
             border: Border.all(color: colors.border),
             borderRadius: BorderRadius.circular(_panelRadius),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.2),
-                blurRadius: 28,
-                offset: const Offset(0, 18),
-              ),
-            ],
+            boxShadow: beuiPanelShadow,
           ),
-          child: Stack(
-            key: listKey,
-            children: [
-              if (pillRect != null)
-                MotionBuilder<Rect>(
-                  value: pillRect!,
-                  motion: motionFor(
-                    context,
-                    beuiSpringLayout,
-                    isMovement: true,
-                  ),
-                  converter: const RectMotionConverter(),
-                  builder: (context, rect, _) {
-                    final activeItem =
-                        activeIndex >= 0 && activeIndex < items.length
-                        ? items[activeIndex]
-                        : null;
-                    final destructive =
-                        activeItem?.tone == BeuiContextMenuTone.destructive;
-                    // NoMotion holds the rect it was seeded with, so under
-                    // reduced motion the highlight parked on the first row and
-                    // arrow-key navigation had no visible indicator at all.
-                    // Read the target rect directly instead — the same
-                    // compensation `expandable_action_bar` uses.
-                    final r = reduce ? pillRect! : rect;
-                    return Positioned(
-                      left: r.left,
-                      top: r.top,
-                      width: r.width,
-                      height: r.height,
-                      child: DecoratedBox(
-                        key: const ValueKey('beui-context-menu-highlight'),
-                        decoration: BoxDecoration(
-                          color: destructive
-                              ? colors.destructive.withValues(alpha: 0.10)
-                              : colors.foreground.withValues(alpha: 0.065),
-                          borderRadius: BorderRadius.circular(_rowRadius),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          // Scrolls when the screen has no room for every row.
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: IntrinsicWidth(
+              child: Stack(
+                key: listKey,
                 children: [
-                  for (var i = 0; i < items.length; i++)
-                    _MenuRow(
-                      key: rowKeys.putIfAbsent(i, GlobalKey.new),
-                      item: items[i],
-                      active: i == activeIndex,
-                      colors: colors,
-                      onHover: () => onHover(i),
-                      onTap: () => onSelect(i),
-                    ),
+                  // Glides after the pointer, jumps after a key (shared with the
+                  // dropdown menu); reduced motion jumps too.
+                  BeuiMenuHighlight(
+                    key: const ValueKey('beui-context-menu-highlight'),
+                    rect: pillRect,
+                    glide: glide,
+                    reduce: reduce,
+                    destructive:
+                        activeIndex >= 0 &&
+                        activeIndex < items.length &&
+                        items[activeIndex].tone ==
+                            BeuiContextMenuTone.destructive,
+                  ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < items.length; i++)
+                        _MenuRow(
+                          key: rowKeys.putIfAbsent(i, GlobalKey.new),
+                          item: items[i],
+                          active: i == activeIndex,
+                          colors: colors,
+                          onHover: () => onHover(i),
+                          onTap: () => onSelect(i),
+                        ),
+                    ],
+                  ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -881,6 +928,8 @@ class _MenuPanel extends StatelessWidget {
     return Focus(
       focusNode: focusNode,
       onKeyEvent: onKey,
+      // The active row carries focus for a screen reader.
+      includeSemantics: false,
       child: Semantics(
         container: true,
         label: semanticLabel,
@@ -916,27 +965,42 @@ class _MenuRow extends StatelessWidget {
           child: Divider(height: 1, thickness: 1, color: colors.border),
         );
       case BeuiContextMenuItemKind.label:
+        // Upstream ContextMenuLabel: px-3 pb-1 pt-1.5, text-[11px] font-medium,
+        // uppercase, tracking-[0.12em], inside the panel's p-2.
         return Padding(
-          padding: EdgeInsets.fromLTRB(item.inset ? 32 : 10, 6, 10, 4),
-          child: Text(
-            item.label.toUpperCase(),
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.2,
-              color: colors.mutedForeground,
+          padding: const EdgeInsets.symmetric(horizontal: _panelPadding),
+          child: Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              item.inset ? 36 : 12,
+              6,
+              12,
+              4,
+            ),
+            child: Text(
+              item.label.toUpperCase(),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 1.32,
+                color: colors.mutedForeground,
+              ),
             ),
           ),
         );
       case BeuiContextMenuItemKind.action:
       case BeuiContextMenuItemKind.checkbox:
       case BeuiContextMenuItemKind.radio:
-        return _SelectableRow(
-          item: item,
-          active: active,
-          colors: colors,
-          onHover: onHover,
-          onTap: onTap,
+        // The rows carry the panel's side padding, so a separator above can
+        // run edge to edge (upstream `-mx-2`).
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _panelPadding),
+          child: _SelectableRow(
+            item: item,
+            active: active,
+            colors: colors,
+            onHover: onHover,
+            onTap: onTap,
+          ),
         );
     }
   }
@@ -963,75 +1027,89 @@ class _SelectableRow extends StatelessWidget {
     final fg = destructive ? colors.destructive : colors.foreground;
     final enabled = item.enabled;
 
+    // Only an icon leads a row. Checks and radio marks sit at the end of the
+    // row, never before the label (source: "Selection marks ... sit at the end").
     Widget? leading;
-    if (item.kind == BeuiContextMenuItemKind.checkbox) {
-      // Source: a Lucide `Check` (h-3.5) that pops in on SPRING_PANEL under
-      // AnimatePresence — `{opacity: 0, scale: 0.75} → {opacity: 1, scale: 1}`.
-      leading = SizedBox(
-        width: 16,
-        height: 16,
-        child: _CheckMark(checked: item.checked, color: fg),
-      );
-    } else if (item.kind == BeuiContextMenuItemKind.radio) {
-      leading = SizedBox(
-        width: 16,
-        height: 16,
-        child: Center(
-          child: AnimatedOpacity(
-            opacity: item.checked ? 1 : 0,
-            duration: const Duration(milliseconds: 120),
-            child: Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
-            ),
-          ),
-        ),
-      );
-    } else if (item.icon != null) {
+    if (item.icon != null) {
       leading = Icon(item.icon, size: 16, color: fg);
     }
 
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      child: Row(
-        children: [
-          if (leading != null) ...[leading, const SizedBox(width: 10)],
-          Expanded(
-            child: Text(
-              item.label,
-              style: TextStyle(
-                fontSize: 13,
-                color: fg,
-                fontWeight: FontWeight.w400,
+    // h-8 rows (32px) with px-3; the panel's p-2 supplies the outer 8px.
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 32),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          children: [
+            if (leading != null) ...[leading, const SizedBox(width: 10)],
+            Expanded(
+              child: Text(
+                item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 20 / 14,
+                  color: fg,
+                  fontWeight: FontWeight.w400,
+                ),
               ),
             ),
-          ),
-          if (item.shortcut != null) ...[
-            const SizedBox(width: 16),
-            Text(
-              item.shortcut!,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-                letterSpacing: 0.4,
-                color: colors.mutedForeground,
+            if (item.shortcut != null) ...[
+              const SizedBox(width: 16),
+              ExcludeSemantics(
+                child: Text(
+                  item.shortcut!,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.4,
+                    color: colors.mutedForeground,
+                  ),
+                ),
               ),
-            ),
+            ],
+            if (item.kind == BeuiContextMenuItemKind.checkbox) ...[
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: _CheckMark(checked: item.checked, color: fg),
+              ),
+            ],
+            if (item.kind == BeuiContextMenuItemKind.radio) ...[
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: Center(
+                  child: AnimatedOpacity(
+                    opacity: item.checked ? 1 : 0,
+                    duration: const Duration(milliseconds: 150),
+                    child: Icon(LucideIcons.check, size: 14, color: fg),
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
 
     return Semantics(
       button: true,
       enabled: enabled,
+      focusable: enabled,
+      focused: enabled ? active : null,
+      inMutuallyExclusiveGroup: item.kind == BeuiContextMenuItemKind.radio
+          ? true
+          : null,
       checked:
           item.kind == BeuiContextMenuItemKind.checkbox ||
               item.kind == BeuiContextMenuItemKind.radio
           ? item.checked
           : null,
-      label: item.label,
+      // The row's own text names it.
       child: MouseRegion(
         onEnter: enabled ? (_) => onHover() : null,
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,

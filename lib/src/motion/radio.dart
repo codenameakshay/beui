@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '_focus_ring.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 
 /// Ring stroke width — the source's `border-2`.
 const double _borderWidth = 2;
@@ -88,6 +90,11 @@ class _BeuiRadioGroupState<T> extends State<BeuiRadioGroup<T>> {
   @override
   void didUpdateWidget(BeuiRadioGroup<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Controlled back to null: the group restarts from defaultValue. While
+    // controlled, taps never wrote _internal, so it holds a stale selection.
+    if (oldWidget.value != null && widget.value == null) {
+      _internal = widget.defaultValue;
+    }
     final values = widget.items.map((i) => i.value).toSet();
     if (!values.containsAll(_circleKeys.keys) ||
         _circleKeys.length != values.length) {
@@ -230,15 +237,37 @@ class BeuiRadioItem<T> extends StatefulWidget {
 }
 
 class _BeuiRadioItemState<T> extends State<BeuiRadioItem<T>> {
-  late final FocusNode _focusNode = FocusNode();
+  final FocusNode _focusNode = FocusNode();
   bool _pressed = false;
-  bool _focusVisible = false;
+  bool _focused = false;
   bool _hovered = false;
 
   @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    _focusNode.removeListener(_onFocusChange);
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (mounted && _focused != _focusNode.hasFocus) {
+      setState(() => _focused = _focusNode.hasFocus);
+    }
+  }
+
+  // Focus-visible: the ring shows for keyboard focus only.
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
   }
 
   @override
@@ -250,6 +279,7 @@ class _BeuiRadioItemState<T> extends State<BeuiRadioItem<T>> {
     final reduce = scope.reduce;
     final selected = scope.selected == widget.value;
     final size = widget.size;
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
 
     final borderColor = selected
         ? colors.primary
@@ -273,58 +303,61 @@ class _BeuiRadioItemState<T> extends State<BeuiRadioItem<T>> {
       ),
     );
 
-    final ringed = Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: _focusVisible
-            ? [
-                BoxShadow(color: colors.ring, spreadRadius: 4),
-                BoxShadow(color: colors.background, spreadRadius: 2),
-              ]
-            : null,
-      ),
+    final ringed = BeuiFocusRing(
+      focused: focusVisible,
+      // ring-offset-2, showing whatever the control sits on.
+      offset: 2,
+      borderRadius: BorderRadius.circular(999),
       child: ring,
     );
 
-    final control = Listener(
-      onPointerDown: (_) {
-        if (enabled) setState(() => _pressed = true);
+    // Hover is a MouseRegion, not onShowHoverHighlight: that one goes quiet
+    // after any touch on a device with both a screen and a pointer.
+    final control = MouseRegion(
+      onEnter: (_) {
+        if (mounted && !_hovered) setState(() => _hovered = true);
       },
-      onPointerUp: (_) {
-        if (_pressed) setState(() => _pressed = false);
+      onExit: (_) {
+        if (mounted && _hovered) setState(() => _hovered = false);
       },
-      onPointerCancel: (_) {
-        if (_pressed) setState(() => _pressed = false);
-      },
-      child: FocusableActionDetector(
-        enabled: enabled,
-        focusNode: _focusNode,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.forbidden,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      child: Listener(
+        onPointerDown: (_) {
+          if (enabled) setState(() => _pressed = true);
         },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              if (enabled) scope.onSelect(widget.value);
-              return null;
-            },
-          ),
+        onPointerUp: (_) {
+          if (_pressed) setState(() => _pressed = false);
         },
-        onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? () => scope.onSelect(widget.value) : null,
-          child: SingleMotionBuilder(
-            value: pressTarget,
-            motion: beuiSpringPress,
-            builder: (context, scale, child) =>
-                Transform.scale(scale: scale, child: child),
-            child: Opacity(opacity: enabled ? 1.0 : 0.6, child: ringed),
+        onPointerCancel: (_) {
+          if (_pressed) setState(() => _pressed = false);
+        },
+        child: FocusableActionDetector(
+          enabled: enabled,
+          focusNode: _focusNode,
+          mouseCursor: enabled
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.forbidden,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                if (enabled) scope.onSelect(widget.value);
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? () => scope.onSelect(widget.value) : null,
+            child: SingleMotionBuilder(
+              value: pressTarget,
+              motion: beuiSpringPress,
+              builder: (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: Opacity(opacity: enabled ? 1.0 : 0.6, child: ringed),
+            ),
           ),
         ),
       ),

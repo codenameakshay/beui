@@ -1,7 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'demo_random.dart';
 
 /// Preview for the bump chart.
 Widget bumpChartDemo(BuildContext context) => const _BumpChartDemo();
@@ -14,7 +13,7 @@ class _BumpChartDemo extends StatefulWidget {
 }
 
 class _BumpChartDemoState extends State<_BumpChartDemo> {
-  final _random = math.Random();
+  final _random = demoRandom();
   List<List<int?>> _ranks = [
     [4, 3, 2, 3, 2, 1],
     [1, 1, 3, 2, 1, 2],
@@ -95,7 +94,7 @@ class _BumpChartDemoState extends State<_BumpChartDemo> {
                 id: 'studio',
                 name: 'Studio',
                 ranks: _ranks[0],
-                color: '#8b5cf6',
+                color: '#0285f7',
               ),
               BeuiBumpSeries(
                 id: 'canvas',
@@ -113,7 +112,7 @@ class _BumpChartDemoState extends State<_BumpChartDemo> {
                 id: 'orbit',
                 name: 'Orbit',
                 ranks: _ranks[3],
-                color: '#3b82f6',
+                color: '#16a34a',
               ),
               BeuiBumpSeries(
                 id: 'frame',

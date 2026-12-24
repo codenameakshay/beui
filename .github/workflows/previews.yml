@@ -1,0 +1,124 @@
+name: Previews
+
+# Records every widget in the gallery as a GIF.
+#
+# On a pull request it records the base and the head on the same runner,
+# compares them frame by frame, and hands the result to previews-publish.yml,
+# which puts the before and after in the pull request's description.
+#
+# On a version tag (or by hand, for a release branch) it records the gallery and
+# publishes it for that version's README. See docs/PREVIEWS.md.
+on:
+  pull_request:
+    paths:
+      - "lib/**"
+      - "shaders/**"
+      - "assets/**"
+      - "example/**"
+      - "pubspec.yaml"
+      - "tool/previews.dart"
+      - ".github/workflows/previews.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: previews-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  record:
+    name: Record (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The merge commit and its first parent, which is the base.
+          fetch-depth: 2
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Record
+        run: |
+          (cd example && flutter pub get)
+          dart tool/previews.dart record --out build/after --shard ${{ matrix.shard }}/4
+
+      - name: Record the base
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p build/before
+          git worktree add ../base HEAD^1
+          if [ -f ../base/tool/previews.dart ]; then
+            (cd ../base/example && flutter pub get)
+            out="$PWD/build/before"
+            (cd ../base && dart tool/previews.dart record --out "$out" --shard ${{ matrix.shard }}/4)
+          fi
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: recordings-${{ matrix.shard }}
+          path: |
+            build/after
+            build/before
+          retention-days: 3
+
+  compare:
+    name: Before and after
+    needs: record
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: recordings-*
+          path: build
+          merge-multiple: true
+
+      - name: Compare
+        shell: bash
+        run: |
+          dart tool/previews.dart compare build/before build/after build/report | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "${{ github.event.pull_request.number }}" > build/report/pr
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-report
+          path: build/report
+          retention-days: 14
+
+  release:
+    name: Publish for this version
+    needs: record
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: recordings-*
+          path: build
+          merge-multiple: true
+      - name: Publish
+        run: dart tool/previews.dart publish-version build/after

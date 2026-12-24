@@ -122,8 +122,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
 
+      // The first is the card's; the checkbox has one of its own.
       expect(
-        tester.widget<BeuiFocusRing>(find.byType(BeuiFocusRing)).focused,
+        tester.widget<BeuiFocusRing>(find.byType(BeuiFocusRing).first).focused,
         isTrue,
       );
     });

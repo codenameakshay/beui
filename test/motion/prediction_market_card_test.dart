@@ -172,18 +172,19 @@ void main() {
     );
   });
 
-  testWidgets('each outcome CTA buys that outcome, independent of its color', (
+  testWidgets('each outcome CTA buys that outcome, and its side alternates', (
     tester,
   ) async {
     final selections = <BeuiPredictionMarketCardSelection>[];
     await tester.pumpWidget(_app(onOutcomeClick: selections.add));
     await tester.tap(find.bySemanticsLabel('Trade Celtics at 51%'));
     await tester.tap(find.bySemanticsLabel('Trade Lakers at 49%'));
+    // Upstream: "yes" on the 1st, 3rd, ... outcome and "no" on the others.
     expect(
       selections.map((selection) => (selection.outcomeId, selection.side)),
       [
         ('celtics', BeuiPredictionMarketCardSide.yes),
-        ('lakers', BeuiPredictionMarketCardSide.yes),
+        ('lakers', BeuiPredictionMarketCardSide.no),
       ],
     );
   });

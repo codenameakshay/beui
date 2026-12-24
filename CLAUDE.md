@@ -43,7 +43,7 @@ Intended layout for the package:
 - **`motor` stays an implementation detail.** The shared token constants live in `lib/src/tokens/motion.dart`, but `motor`'s builder/controller types are the animation core of nearly every component (plus the component-local bespoke springs in the spec's Motion tokens table). To keep "swap motor → rewrite a few files" true, route builder/controller construction through a thin `lib/src/motion/_engine.dart` facade — otherwise the coupling is real and per-component. Pin `motor` tighter than `^1.1.0`.
 - **Gate transform motion on reduced motion:** `MediaQuery.disableAnimationsOf(context)` → swap to `motor.NoMotion` (movement-free). `motor` does not do this for you. Reduced motion keeps opacity/color transitions and drops *movement* — it is not a blanket duration-zeroing. Centralize the check in one resolver rather than per widget.
 - **Build decorative hover effects (magnetic, tilt) on `MouseRegion`**, never `GestureDetector` — this naturally excludes touch devices, matching the source's `useHoverCapable()` gate.
-- Animate transform/opacity only; blur ≤ 10px; exits faster than entrances; UI motion < ~300ms, press feedback ~100–160ms.
+- Animate transform/opacity only; blur ≤ 10px, always through `beuiBlurSigma(cssPx)`; exits faster than entrances; UI motion < ~300ms, press feedback ~100–160ms.
 
 ### Naming
 
@@ -57,7 +57,11 @@ Default icon set is `flutter_lucide`, re-exported through the barrel (and refere
 
 - Mirror the source's controlled + uncontrolled pattern: a `value` + `onChanged` pair, with internal state when `value` is null (Flutter's own `Switch`/`Slider` convention).
 - Expose source variants (e.g. tabs pill/segment/underline, action-swap blur/roll/cascade) as a Dart `enum` parameter or named constructors.
-- A new component is not done until it has: the widget under `lib/src/`, a barrel export in `lib/beui.dart`, a route in the `example/` gallery, and a test. Check it against the catalog in the spec first — port what exists there; don't invent components.
+- A new component is not done until it has: the widget under `lib/src/`, a barrel export in `lib/beui.dart`, a route in the `example/` gallery, a scene in `example/previews/scenes.dart`, and a test. Check it against the catalog in the spec first — port what exists there; don't invent components.
+
+### Previews
+
+Every gallery entry has a recorded GIF, and CI puts a before and after of each changed widget in the PR description. Read [docs/PREVIEWS.md](docs/PREVIEWS.md) before touching `example/previews/`, `tool/previews.dart` or the `previews*.yml` workflows. Widgets must read the time through `package:clock`, measure elapsed time with `beuiStopwatch()` (`clock.stopwatch()` follows the time of day, which can jump), and get randomness from `beuiRandom()`: a direct `DateTime.now()`, `Stopwatch()` or `Random()` makes the recording differ every run. After changing the catalog or the version, run `dart tool/previews.dart readme`.
 
 ## What NOT to port
 

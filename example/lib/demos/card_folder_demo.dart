@@ -57,8 +57,9 @@ class _DemoCard extends StatelessWidget {
                 'SAURABH CHAUHAN',
                 style: TextStyle(
                   color: Color(0x8CFFFFFF),
-                  fontSize: 10,
-                  letterSpacing: 2.2,
+                  fontSize: 11,
+                  height: 1.5,
+                  letterSpacing: 2.42, // tracking-[0.22em]
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -103,8 +104,8 @@ class _DemoCard extends StatelessWidget {
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.7,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: -0.72,
                 ),
               ),
               const SizedBox(width: 8),
@@ -153,8 +154,9 @@ class _ArtworkField extends StatelessWidget {
         label.toUpperCase(),
         style: const TextStyle(
           color: Color(0x66FFFFFF),
-          fontSize: 8,
-          letterSpacing: 1.28,
+          fontSize: 11,
+          height: 1.5,
+          letterSpacing: 1.76, // tracking-[0.16em]
           fontWeight: FontWeight.w500,
         ),
       ),

@@ -13,6 +13,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+/// An absolute path with one kind of separator. The analyzer's machine format
+/// also escapes backslashes, which the caller undoes.
+String _normal(String path) => File(path).absolute.path.replaceAll(r'\', '/');
+
 void main() {
   test('README dart snippets compile against the public API', () async {
     final readme = File('README.md').readAsLinesSync();
@@ -62,11 +66,13 @@ void main() {
       ];
       final file = File('${dir.path}/snippet_$index.dart')
         ..writeAsStringSync(lines.map((l) => l.$1).join('\n'));
-      readmeLines[file.absolute.path] = [for (final l in lines) l.$2];
+      readmeLines[_normal(file.path)] = [for (final l in lines) l.$2];
     }
 
     final flutterRoot = Platform.environment['FLUTTER_ROOT'];
-    final dart = flutterRoot == null ? 'dart' : '$flutterRoot/bin/dart';
+    // On Windows `bin/dart` is a shell script that Process.run cannot start.
+    final name = Platform.isWindows ? 'dart.bat' : 'dart';
+    final dart = flutterRoot == null ? name : '$flutterRoot/bin/$name';
     final result = await Process.run(dart, [
       'analyze',
       '--format=machine',
@@ -79,8 +85,8 @@ void main() {
     for (final row in output.split('\n')) {
       final f = row.split('|');
       if (f.length < 8 || !{'ERROR', 'WARNING'}.contains(f[0])) continue;
-      final path = File(f[3]).absolute.path;
-      if (path == canary.absolute.path) {
+      final path = _normal(f[3].replaceAll(r'\\', r'\'));
+      if (path == _normal(canary.path)) {
         canaryCodes.add(f[2]);
         continue;
       }

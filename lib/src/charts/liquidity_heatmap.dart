@@ -6,9 +6,24 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_shared.dart';
+
+/// English defaults for [BeuiLiquidityHeatmap] (the source's
+/// `liquidityHeatmap` namespace).
+const beuiLiquidityHeatmapMessages = <String, String>{
+  'label': 'Liquidity heatmap',
+  'unit': 'units',
+  'empty': 'No liquidity data',
+  'table': 'Liquidity by price and time',
+  'cell': '{time}, {price}: {size} {unit}',
+  'cellEmpty': '{time}, {price}: No data',
+  'noData': 'No data',
+  'market': 'Market {price}',
+  'legend': 'Resting liquidity · {unit}',
+};
 
 /// One time-ordered order-book observation.
 @immutable
@@ -54,10 +69,11 @@ class BeuiLiquidityHeatmap extends StatelessWidget {
     required this.snapshots,
     super.key,
     this.maxSize,
-    this.unit = 'units',
-    this.label = 'Liquidity heatmap',
+    this.unit,
+    this.label,
     this.formatPrice,
     this.formatSize,
+    this.labels,
     this.child,
   });
 
@@ -67,11 +83,15 @@ class BeuiLiquidityHeatmap extends StatelessWidget {
   /// Fixed intensity ceiling for comparable streaming colors.
   final double? maxSize;
 
-  /// Unit label for sizes.
-  final String unit;
+  /// Unit label for sizes. Defaults to "units".
+  final String? unit;
 
-  /// Accessible chart label.
-  final String label;
+  /// Accessible chart label. Defaults to "Liquidity heatmap".
+  final String? label;
+
+  /// Overrides built-in strings, keyed by the `liquidityHeatmap` message
+  /// names. Wins over [BeuiLocaleProvider].
+  final Map<String, String>? labels;
 
   /// Optional price formatter.
   final String Function(double value)? formatPrice;
@@ -84,16 +104,23 @@ class BeuiLiquidityHeatmap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = BeuiTranslator.of(
+      context,
+      'liquidityHeatmap',
+      beuiLiquidityHeatmapMessages,
+      labels,
+    );
     return _LiquidityScope(
       snapshots: snapshots,
       ceiling: maxSize ?? 0,
-      unit: unit,
+      unit: unit ?? t('unit'),
+      t: t,
       formatPrice:
           formatPrice ??
           (v) => beuiChartFormatNumber(v, maximumFractionDigits: 2),
       formatSize: formatSize ?? (v) => beuiChartFormatNumber(v, compact: true),
       child: BeuiChartFrame(
-        label: label,
+        label: label ?? t('label'),
         child:
             child ??
             const Column(
@@ -116,6 +143,7 @@ class _LiquidityScope extends InheritedWidget {
     required this.unit,
     required this.formatPrice,
     required this.formatSize,
+    required this.t,
     required super.child,
   });
 
@@ -124,6 +152,7 @@ class _LiquidityScope extends InheritedWidget {
   final String unit;
   final String Function(double) formatPrice;
   final String Function(double) formatSize;
+  final BeuiTranslator t;
 
   static _LiquidityScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_LiquidityScope>()!;
@@ -163,18 +192,31 @@ class _BeuiLiquidityPlotState extends State<BeuiLiquidityPlot>
       return true;
     }
     final index = math.max(0, _ids.indexOf(_cursor ?? _active ?? ''));
+    final row = index ~/ columns;
     final column = index % columns;
-    final offset = switch (event.logicalKey) {
-      LogicalKeyboardKey.arrowRight => 1,
-      LogicalKeyboardKey.arrowLeft => -1,
-      LogicalKeyboardKey.arrowDown => columns,
-      LogicalKeyboardKey.arrowUp => -columns,
-      LogicalKeyboardKey.home => -column,
-      LogicalKeyboardKey.end => columns - 1 - column,
+    // Move within the grid: arrows stop at its edges instead of wrapping to
+    // the neighbouring row, and Home/End stay on the current row.
+    final target = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowRight => (row, column + 1),
+      LogicalKeyboardKey.arrowLeft => (row, column - 1),
+      LogicalKeyboardKey.arrowDown => (row + 1, column),
+      LogicalKeyboardKey.arrowUp => (row - 1, column),
+      LogicalKeyboardKey.home => (row, 0),
+      LogicalKeyboardKey.end => (row, columns - 1),
       _ => null,
     };
-    if (offset == null) return false;
-    final id = _ids[(index + offset).clamp(0, _ids.length - 1)];
+    if (target == null) return false;
+    final rows = (_ids.length / columns).ceil();
+    final (targetRow, targetColumn) = target;
+    if (targetRow < 0 ||
+        targetRow >= rows ||
+        targetColumn < 0 ||
+        targetColumn >= columns) {
+      return true;
+    }
+    final next = targetRow * columns + targetColumn;
+    if (next >= _ids.length) return true;
+    final id = _ids[next];
     _focus[id]?.requestFocus();
     setState(() => _cursor = id);
     setActiveId(id);
@@ -229,9 +271,9 @@ class _BeuiLiquidityPlotState extends State<BeuiLiquidityPlot>
       entry.value.skipTraversal = entry.key != _cursor;
     }
     if (columns.isEmpty || prices.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: Text('No liquidity data')),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48),
+        child: Center(child: Text(scope.t('empty'))),
       );
     }
     final maximum = scope.ceiling > 0 && scope.ceiling.isFinite
@@ -306,10 +348,14 @@ class _BeuiLiquidityPlotState extends State<BeuiLiquidityPlot>
                                             '${scope.formatSize(value.toDouble())} ${scope.unit}',
                                       )
                                     else
-                                      const Text('No data'),
+                                      Text(scope.t('noData')),
                                     if (columns[col].snapshot.price
                                         case final p? when p.isFinite)
-                                      Text('Market ${scope.formatPrice(p)}'),
+                                      Text(
+                                        scope.t('market', {
+                                          'price': scope.formatPrice(p),
+                                        }),
+                                      ),
                                   ],
                                 ),
                                 child: Semantics(
@@ -317,8 +363,23 @@ class _BeuiLiquidityPlotState extends State<BeuiLiquidityPlot>
                                   selected:
                                       row == activeRow && col == activeCol,
                                   label:
-                                      '${columns[col].snapshot.label}, ${scope.formatPrice(prices[row])}: '
-                                      '${columns[col].levels[prices[row]] == null ? 'No data' : '${scope.formatSize(columns[col].levels[prices[row]]!)} ${scope.unit}'}',
+                                      columns[col].levels[prices[row]] == null
+                                      ? scope.t('cellEmpty', {
+                                          'time': columns[col].snapshot.label,
+                                          'price': scope.formatPrice(
+                                            prices[row],
+                                          ),
+                                        })
+                                      : scope.t('cell', {
+                                          'time': columns[col].snapshot.label,
+                                          'price': scope.formatPrice(
+                                            prices[row],
+                                          ),
+                                          'size': scope.formatSize(
+                                            columns[col].levels[prices[row]]!,
+                                          ),
+                                          'unit': scope.unit,
+                                        }),
                                   child: InkWell(
                                     focusNode:
                                         _focus[_ids[row * columns.length +
@@ -398,7 +459,7 @@ class _BeuiLiquidityPlotState extends State<BeuiLiquidityPlot>
                             scope.formatPrice(prices[row]),
                             textAlign: TextAlign.right,
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 11,
                               color: colors.mutedForeground,
                             ),
                           ),
@@ -427,7 +488,7 @@ class _BeuiLiquidityPlotState extends State<BeuiLiquidityPlot>
                   Text(
                     columns[i].snapshot.label,
                     style: TextStyle(
-                      fontSize: 9,
+                      fontSize: 11,
                       color: colors.mutedForeground,
                     ),
                   ),
@@ -606,18 +667,18 @@ class BeuiLiquidityLegend extends StatelessWidget {
     return Row(
       children: [
         Text(
-          'Resting liquidity · ${scope.unit}',
-          style: TextStyle(fontSize: 10, color: colors.mutedForeground),
+          scope.t('legend', {'unit': scope.unit}),
+          style: TextStyle(fontSize: 11, color: colors.mutedForeground),
         ),
         const Spacer(),
-        const Text('0', style: TextStyle(fontSize: 10)),
+        const Text('0', style: TextStyle(fontSize: 11)),
         const SizedBox(width: 6),
         for (final color in palette)
           Container(width: 16, height: 8, color: color),
         const SizedBox(width: 6),
         Text(
           '${scope.formatSize(ceiling)}+',
-          style: TextStyle(fontSize: 10, color: colors.mutedForeground),
+          style: TextStyle(fontSize: 11, color: colors.mutedForeground),
         ),
       ],
     );

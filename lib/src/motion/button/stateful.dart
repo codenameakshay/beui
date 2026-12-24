@@ -2,12 +2,23 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../../locale/beui_locale.dart';
 import '../../tokens/icons.dart';
 import '../../tokens/motion.dart';
 import '../_cascade_text.dart';
 import '../_engine.dart';
 import '../_spinner.dart';
 import 'base.dart';
+
+/// English defaults for [BeuiStatefulButton]. Every key is used.
+///
+/// Override one string per button with `labels`, or app-wide with
+/// `BeuiLocaleProvider` under the `statefulButton` namespace.
+const Map<String, String> beuiStatefulButtonMessages = {
+  'loading': 'Loading',
+  'success': 'Done',
+  'error': 'Try again',
+};
 
 /// Lifecycle state of a [BeuiStatefulButton].
 enum BeuiButtonState {
@@ -37,12 +48,14 @@ class BeuiStatefulButton extends StatelessWidget {
     required this.label,
     this.state = BeuiButtonState.idle,
     this.onPressed,
-    this.loadingText = 'Loading',
-    this.successText = 'Done',
-    this.errorText = 'Try again',
+    this.loadingText,
+    this.successText,
+    this.errorText,
     this.icon,
     this.variant = BeuiButtonVariant.primary,
     this.size = BeuiButtonSize.md,
+    this.sound = false,
+    this.labels,
     super.key,
   });
 
@@ -55,14 +68,16 @@ class BeuiStatefulButton extends StatelessWidget {
   /// Tap callback (ignored while loading).
   final VoidCallback? onPressed;
 
-  /// Text shown while loading.
-  final String loadingText;
+  /// Text shown while loading. Null uses [labels], then the English default
+  /// `Loading`.
+  final String? loadingText;
 
-  /// Text shown on success.
-  final String successText;
+  /// Text shown on success. Null uses [labels], then the English default `Done`.
+  final String? successText;
 
-  /// Text shown on error.
-  final String errorText;
+  /// Text shown on error. Null uses [labels], then the English default
+  /// `Try again`.
+  final String? errorText;
 
   /// Optional leading icon shown in the idle state.
   final IconData? icon;
@@ -73,10 +88,16 @@ class BeuiStatefulButton extends StatelessWidget {
   /// Size.
   final BeuiButtonSize size;
 
-  String get _text => switch (state) {
-    BeuiButtonState.loading => loadingText,
-    BeuiButtonState.success => successText,
-    BeuiButtonState.error => errorText,
+  /// Play a soft press sound, as [BeuiButton.sound]. Off by default.
+  final bool sound;
+
+  /// Overrides any built-in string (see [beuiStatefulButtonMessages]).
+  final Map<String, String>? labels;
+
+  String _textFor(BeuiTranslator t) => switch (state) {
+    BeuiButtonState.loading => loadingText ?? t('loading'),
+    BeuiButtonState.success => successText ?? t('success'),
+    BeuiButtonState.error => errorText ?? t('error'),
     BeuiButtonState.idle => label,
   };
 
@@ -95,6 +116,12 @@ class BeuiStatefulButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final isBusy = state == BeuiButtonState.loading;
+    final t = BeuiTranslator.of(
+      context,
+      'statefulButton',
+      beuiStatefulButtonMessages,
+      labels,
+    );
 
     return Semantics(
       liveRegion: true,
@@ -102,29 +129,35 @@ class BeuiStatefulButton extends StatelessWidget {
         onPressed: isBusy ? null : onPressed,
         variant: variant,
         size: size,
-        // Source passes `whileHover={undefined}` to the base Button — the state
-        // swap owns the motion, so the 1.02 hover lift is killed here.
+        sound: sound,
+        // Source passes `whileHover={undefined}` to the base Button - the state
+        // swap owns the motion, so the hover lift is killed here.
         enableHoverScale: false,
         child: AnimatedSize(
           duration: const Duration(milliseconds: 300),
           curve: beuiEaseOut,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _IconSlot(
-                icon: _leadingIcon,
-                spinner: isBusy,
-                side: _IconSide.leading,
-                reduce: reduce,
-              ),
-              BeuiCascadeText(_text),
-              _IconSlot(
-                icon: _trailingIcon,
-                spinner: false,
-                side: _IconSide.trailing,
-                reduce: reduce,
-              ),
-            ],
+          // A label too long for the button, as at large text sizes, shrinks to
+          // fit rather than running out of it.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _IconSlot(
+                  icon: _leadingIcon,
+                  spinner: isBusy,
+                  side: _IconSide.leading,
+                  reduce: reduce,
+                ),
+                BeuiCascadeText(_textFor(t), blur: 6),
+                _IconSlot(
+                  icon: _trailingIcon,
+                  spinner: false,
+                  side: _IconSide.trailing,
+                  reduce: reduce,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -141,7 +174,7 @@ class BeuiStatefulButton extends StatelessWidget {
 enum _IconSide { leading, trailing }
 
 // Source ICON_VARIANTS tokens (stateful.tsx).
-const double _iconBlurSigma = 3; // ROLL_BLUR blur(6px) → sigma 3
+final double _iconBlurSigma = beuiBlurSigma(6); // ROLL_BLUR blur(6px)
 const int _iconExitMs = 160; // exit `duration: 0.16`
 
 /// A single leading/trailing icon cell — the Flutter port of the source's

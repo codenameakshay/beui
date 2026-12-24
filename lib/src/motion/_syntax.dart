@@ -274,6 +274,11 @@ List<BeuiSyntaxToken> beuiHighlightLine(
   BeuiCodeLanguage language,
   BeuiSyntaxPalette palette,
 ) {
+  // A stream can stop between the two halves of an emoji. Half of one is not
+  // text, and Flutter reports it as an error.
+  if (line.isNotEmpty && _isHighSurrogate(line.codeUnitAt(line.length - 1))) {
+    line = line.substring(0, line.length - 1);
+  }
   if (line.isEmpty) return const [];
 
   switch (language) {
@@ -347,8 +352,9 @@ List<BeuiSyntaxToken> _highlightJson(String line, BeuiSyntaxPalette palette) {
       i = end;
       continue;
     }
-    out.add(BeuiSyntaxToken(ch, palette.punct));
-    i++;
+    final end = _scanOther(line, i);
+    out.add(BeuiSyntaxToken(line.substring(i, end), palette.punct));
+    i = end;
   }
   return out;
 }
@@ -482,6 +488,14 @@ List<BeuiSyntaxToken> _highlightGeneric(
       continue;
     }
 
+    if (line.codeUnitAt(i) >= 0x80) {
+      final end = _scanOther(line, i);
+      out.add(BeuiSyntaxToken(line.substring(i, end), palette.base));
+      previousIdentifier = null;
+      i = end;
+      continue;
+    }
+
     // Punctuation / whitespace.
     final assignment = ch == '=' || (ch == '>' && i > 0 && line[i - 1] == '=');
     out.add(
@@ -523,6 +537,18 @@ bool _callsAhead(String line, int end) {
   }
   return j < line.length && line[j] == '(';
 }
+
+/// The end of the character at [start], or of the whole run when it is not
+/// ASCII: an emoji takes several code units, and must stay in one span.
+int _scanOther(String s, int start) {
+  var i = start;
+  while (i < s.length && s.codeUnitAt(i) >= 0x80) {
+    i++;
+  }
+  return i == start ? start + 1 : i;
+}
+
+bool _isHighSurrogate(int c) => (c & 0xFC00) == 0xD800;
 
 bool _isDigit(int c) => c >= 0x30 && c <= 0x39;
 

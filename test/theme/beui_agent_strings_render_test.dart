@@ -29,10 +29,17 @@ bool _labelled(WidgetTester tester, String label) => tester
     .widgetList<Semantics>(find.byType(Semantics))
     .any((s) => s.properties.label == label);
 
+/// True when any [BeuiTooltip] in the tree shows [message] as its text.
+bool _beuiTooltipped(WidgetTester tester, String message) => tester
+    .widgetList<BeuiTooltip>(find.byType(BeuiTooltip))
+    .any((t) => t.semanticLabel == message);
+
 /// True when any [Tooltip] in the tree carries [message].
-bool _tooltipped(WidgetTester tester, String message) => tester
-    .widgetList<Tooltip>(find.byType(Tooltip))
-    .any((t) => t.message == message);
+bool _tooltipped(WidgetTester tester, String message) =>
+    _beuiTooltipped(tester, message) ||
+    tester
+        .widgetList<Tooltip>(find.byType(Tooltip))
+        .any((t) => t.message == message);
 
 String _lines(int n) =>
     [for (var i = 0; i < n; i++) 'const line$i = $i;'].join('\n');

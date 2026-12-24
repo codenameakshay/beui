@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart' show LucideIcons;
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_press_target.dart';
+
+/// English strings for [BeuiAlert]. Override per instance with `labels`, or
+/// app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `alert`, the same keys as the source's `alertMessages`.
+const Map<String, String> beuiAlertMessages = {'dismiss': 'Dismiss alert'};
 
 /// Visual tone of a [BeuiAlert].
 enum BeuiAlertVariant { default_, info, success, warning, destructive }
@@ -18,6 +26,7 @@ class _AlertState {
     required this.reduce,
     required this.setOpen,
     required this.dismiss,
+    required this.dismissLabel,
   });
 
   final bool open;
@@ -25,6 +34,7 @@ class _AlertState {
   final bool reduce;
   final ValueChanged<bool> setOpen;
   final VoidCallback dismiss;
+  final String dismissLabel;
 }
 
 class _AlertScope extends InheritedWidget {
@@ -55,6 +65,7 @@ class BeuiAlert extends StatefulWidget {
     this.onOpenChange,
     this.returnFocus,
     this.role,
+    this.labels,
     required this.children,
     super.key,
   });
@@ -67,6 +78,9 @@ class BeuiAlert extends StatefulWidget {
 
   /// Semantic role override: `alert` or `status`.
   final String? role;
+
+  /// Overrides any built-in string (see [beuiAlertMessages]).
+  final BeuiMessages? labels;
   final List<Widget> children;
 
   @override
@@ -153,6 +167,12 @@ class _BeuiAlertState extends State<BeuiAlert> {
       reduce: movement is NoMotion,
       setOpen: _setOpen,
       dismiss: _dismiss,
+      dismissLabel: BeuiTranslator.of(
+        context,
+        'alert',
+        beuiAlertMessages,
+        widget.labels,
+      )('dismiss'),
     );
     final surface = Semantics(
       key: _surfaceKey,
@@ -206,7 +226,7 @@ class _BeuiAlertState extends State<BeuiAlert> {
             color: widget.variant == BeuiAlertVariant.default_
                 ? BeuiColors.resolve(context).background
                 : background.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16), // rounded-2xl
           ),
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -342,7 +362,7 @@ class _BeuiAlertIconState extends State<BeuiAlertIcon> {
   Widget build(BuildContext context) {
     final state = _AlertScope.of(context, 'BeuiAlertIcon');
     return Padding(
-      padding: const EdgeInsets.only(top: 2, right: 12),
+      padding: const EdgeInsetsDirectional.only(top: 2, end: 12),
       child: IconTheme.merge(
         data: const IconThemeData(size: 16),
         child: SizedBox(
@@ -465,45 +485,40 @@ class BeuiAlertAction extends StatelessWidget {
 
 /// Dismisses the enclosing alert; the default button is labelled for assistive
 /// technology and returns focus to [BeuiAlert.returnFocus] when supplied.
-class BeuiAlertClose extends StatefulWidget {
+class BeuiAlertClose extends StatelessWidget {
   const BeuiAlertClose({super.key, this.child});
   final Widget? child;
-
-  @override
-  State<BeuiAlertClose> createState() => _BeuiAlertCloseState();
-}
-
-class _BeuiAlertCloseState extends State<BeuiAlertClose> {
-  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final state = _AlertScope.of(context, 'BeuiAlertClose');
     final colors = BeuiColors.resolve(context);
-    final foreground = colors.foreground;
     return Transform.translate(
-      offset: const Offset(6, -6),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: DecoratedBox(
+      offset: Offset(
+        Directionality.of(context) == TextDirection.rtl ? -6 : 6,
+        -6,
+      ),
+      child: BeuiPressTarget(
+        label: state.dismissLabel,
+        ringRadius: 16,
+        onActivate: (_) => state.dismiss(),
+        builder: (context, press) => AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: _hovered
-                ? foreground.withValues(alpha: 0.05)
+            color: press.hovered
+                ? colors.foreground.withValues(alpha: 0.05)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            shape: BoxShape.circle,
           ),
-          child: IconButton(
-            tooltip: 'Dismiss alert',
-            visualDensity: VisualDensity.standard,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            padding: EdgeInsets.zero,
-            style: IconButton.styleFrom(
-              foregroundColor: _hovered ? foreground : colors.mutedForeground,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          child: IconTheme.merge(
+            data: IconThemeData(
+              size: 16,
+              color: press.hovered ? colors.foreground : colors.mutedForeground,
             ),
-            onPressed: state.dismiss,
-            icon: widget.child ?? const Icon(LucideIcons.x, size: 16),
+            child: child ?? const Icon(LucideIcons.x),
           ),
         ),
       ),

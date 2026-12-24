@@ -1,12 +1,83 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
-import '_engine.dart';
+import '_announcer.dart';
+import '_command_search.dart';
+import 'search_recents_storage.dart';
+
+/// English defaults for the palette's strings (source `commandPaletteMessages`).
+const BeuiMessages beuiCommandPaletteMessages = {
+  'placeholder': 'Type a command or search…',
+  'empty': 'No results found.',
+  'close': 'Close command palette',
+  'dialog': 'Command palette',
+  'list': 'Commands',
+  'results': 'Results',
+  'navigate': 'Navigate',
+  'select': 'Select',
+  'dismiss': 'Close',
+  'recent': 'Recent',
+  'clearRecent': 'Clear recent',
+};
+
+/// Opened by a shortcut many times a day, so it reads as instant: a short fade
+/// and an 8px drop on `EASE_OUT`, and an exit that mirrors it a little faster
+/// (source `PANEL_IN` 0.18s, `PANEL_OUT` 0.14s).
+const Duration _panelIn = Duration(milliseconds: 180);
+const Duration _panelOut = Duration(milliseconds: 140);
+const double _dropPx = 8;
+
+/// The highlight glides between rows on a short `EASE_OUT` tween (source
+/// `HIGHLIGHT`, 0.15s), so it keeps up with the arrow keys.
+const Duration _highlightDuration = Duration(milliseconds: 150);
+
+/// Fixed sizes the list height is computed from, as in the source: list padding
+/// (8px top and bottom), a 26px group label (pt-1.5, a 16px line, pb-1), 8px
+/// between groups, and 36px rows (py-2 around a 20px line).
+const double _listPad = 8;
+const double _groupLabel = 26;
+const double _groupGap = 8;
+const double _rowHeight = 36;
+
+/// The list is at least 160px and at most 352px (22rem) tall, and never taller
+/// than 55% of the screen.
+const double _listMin = 160;
+const double _listMax = 352;
+const double _listScreenShare = 0.55;
+
+/// The row and label heights at the current text size. At normal size they are
+/// the source's 36px and 26px; larger text grows them so nothing is cut off.
+class _Metrics {
+  _Metrics(TextScaler scaler)
+    : row = math.max(_rowHeight, scaler.scale(20) + 16),
+      label = math.max(_groupLabel, scaler.scale(16) + 10);
+
+  final double row;
+  final double label;
+
+  /// The list's height for the unfiltered items, so the panel never jumps as
+  /// the search narrows them.
+  double listHeight(int groups, int rows) =>
+      (_listPad * 2 +
+              groups * label +
+              math.max(0, groups - 1) * _groupGap +
+              rows * row)
+          .clamp(_listMin, _listMax)
+          .toDouble();
+}
+
+/// Where the recent commands are kept, unless the palette names another key.
+const String _recentKey = 'beui-command-palette-recent';
 
 /// One command in a [BeuiCommandPalette] (source `CommandItem`).
 @immutable
@@ -23,22 +94,23 @@ class BeuiCommandItem {
     this.badge,
   });
 
-  /// Stable identity.
+  /// Stable identity. Recent commands are remembered by this id.
   final String id;
 
-  /// Row label; also the primary fuzzy-match haystack.
+  /// Row label; also a search haystack.
   final String label;
 
   /// Invoked when the item is chosen; the palette closes after.
   final VoidCallback onSelect;
 
-  /// Section header this item is grouped under (default `Results`).
+  /// Heading the command is listed under; also searched. Defaults to the
+  /// translated `results` string, "Results".
   final String? group;
 
   /// Trailing keyboard hint chip (e.g. `⌘N`).
   final String? hint;
 
-  /// Extra fuzzy-match haystacks.
+  /// Extra search terms, such as aliases, that match this command.
   final List<String> keywords;
 
   /// Optional leading glyph.
@@ -48,50 +120,38 @@ class BeuiCommandItem {
   final Widget? badge;
 }
 
-/// Subsequence fuzzy match (source `fuzzyMatch`).
-bool _fuzzyMatch(String needle, String hay) {
-  if (needle.isEmpty) return true;
-  final n = needle.toLowerCase();
-  final h = hay.toLowerCase();
-  var i = 0;
-  for (var j = 0; j < h.length && i < n.length; j++) {
-    if (h.codeUnitAt(j) == n.codeUnitAt(i)) i++;
-  }
-  return i == n.length;
-}
-
-/// Opened via a keyboard shortcut many times a day — the entrance must read
-/// as instant. Tight spring, even faster exit (source `PANEL_SPRING`,
-/// 560 · 40 · 0.5).
-const _panelSpring = SpringMotion(
-  SpringDescription(mass: 0.5, stiffness: 560, damping: 40),
-);
-
-/// Exit: 120ms `EASE_OUT` (source close transition).
-const _exitMotion = CurvedMotion(Duration(milliseconds: 120), beuiEaseOut);
-
-/// Active-row glide — tracks rapid arrow-key navigation, deliberately tighter
-/// than `SPRING_LAYOUT` so it never lags (source 480 · 38).
-const _rowSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 480, damping: 38),
-);
-
-/// A ⌘K command palette: fuzzy filter, grouped results, spring-gliding active
-/// row — the Flutter port of beUI's `CommandPalette`, built on [BeuiOverlay].
+/// A ⌘K command palette: fuzzy filter, grouped results, a gliding highlight on
+/// the active row, and optional recent commands — the Flutter port of beUI's
+/// `command-palette`, built on [BeuiOverlay].
 ///
-/// Mount it anywhere (optionally around a [child] trigger); it listens for
-/// Cmd/Ctrl+[shortcut] app-wide, exactly like the source's window listener.
-/// `open` follows the library's controlled + uncontrolled convention.
+/// It listens for Cmd/Ctrl+[shortcut] app-wide, like the source's window
+/// listener. The search field takes focus on open. Arrow keys move the
+/// highlight, Enter chooses the highlighted command (and is ignored while an
+/// input method is composing), and Escape or a backdrop tap closes it. The
+/// highlight returns to the first match whenever the query changes, so it
+/// never picks a row the query no longer shows.
+///
+/// **Controlled** ([open] + [onOpenChange]) or uncontrolled (shortcut only). A
+/// close the owner does not honour leaves the palette open.
+///
+/// [recent] lists the commands last chosen, newest first, while the search is
+/// empty. On the web they are saved in `localStorage` under [recentKey], as in
+/// the source. Elsewhere they last as long as this widget: Flutter has no
+/// built-in storage.
 class BeuiCommandPalette extends StatefulWidget {
   /// Creates a command palette host.
   const BeuiCommandPalette({
     required this.items,
     this.shortcut = 'k',
-    this.placeholder = 'Type a command or search…',
-    this.emptyMessage = 'No results found.',
+    this.placeholder,
+    this.emptyMessage,
     this.open,
     this.onOpenChange,
     this.child,
+    this.labels,
+    this.recent = false,
+    this.recentLimit = 5,
+    this.recentKey = _recentKey,
     super.key,
   });
 
@@ -101,32 +161,74 @@ class BeuiCommandPalette extends StatefulWidget {
   /// Opens with Cmd/Ctrl + this key (source `shortcut = "k"`).
   final String shortcut;
 
-  /// Search field placeholder.
-  final String placeholder;
+  /// Search field hint. Defaults to the translated `placeholder` string.
+  final String? placeholder;
 
-  /// Shown when the filter matches nothing.
-  final String emptyMessage;
+  /// Shown when the filter matches nothing. Defaults to the translated `empty`
+  /// string, "No results found.".
+  final String? emptyMessage;
 
   /// Controlled open state; null for uncontrolled.
   final bool? open;
 
-  /// Fires when the palette wants to open/close.
+  /// Fires when the palette wants to open or close. The owner decides whether
+  /// it does.
   final ValueChanged<bool>? onOpenChange;
 
   /// Optional in-tree child (e.g. a trigger button).
   final Widget? child;
 
+  /// Overrides for the palette's built-in strings, keyed like the English
+  /// defaults. Missing keys fall back to the nearest locale provider, then to
+  /// English.
+  final BeuiMessages? labels;
+
+  /// Whether to list the commands last chosen under "Recent" while the search
+  /// is empty.
+  final bool recent;
+
+  /// How many recent commands to keep.
+  final int recentLimit;
+
+  /// The storage key of the recent commands on the web.
+  final String recentKey;
+
   @override
   State<BeuiCommandPalette> createState() => _BeuiCommandPaletteState();
+}
+
+/// A labelled run of rows, in the order they are drawn.
+class _Group {
+  const _Group(this.label, this.items);
+  final String label;
+  final List<BeuiCommandItem> items;
 }
 
 class _BeuiCommandPaletteState extends State<BeuiCommandPalette> {
   bool _internalOpen = false;
   final TextEditingController _query = TextEditingController();
+  final FocusNode _input = FocusNode(debugLabel: 'beui command palette');
+  final ScrollController _scroll = ScrollController();
+
+  /// Recent command ids, newest first.
+  final List<String> _recentIds = <String>[];
+
+  /// The row the keyboard or the pointer last moved to, by command id, and the
+  /// query it was placed under. A changed query or a row that has left the list
+  /// drops it, and the highlight is back on the first row. So Enter never picks
+  /// a row nobody aimed at.
+  String? _cursorId;
+  String _cursorQuery = '';
+
+  /// The highlighted row's index in [_rows], resolved by the last build.
   int _active = 0;
-  final Map<String, GlobalKey> _rowKeys = {};
-  final GlobalKey _listKey = GlobalKey();
-  Rect? _pillRect;
+
+  _Metrics _metrics = _Metrics(TextScaler.noScaling);
+
+  /// The rows drawn by the last build, in order, and their tops within the
+  /// list's scroll content (measured from below the top padding).
+  List<BeuiCommandItem> _rows = const [];
+  List<double> _rowTops = const [];
 
   bool get _open => widget.open ?? _internalOpen;
 
@@ -134,32 +236,65 @@ class _BeuiCommandPaletteState extends State<BeuiCommandPalette> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
+    if (_open) _readRecent();
   }
+
+  @override
+  void didUpdateWidget(BeuiCommandPalette old) {
+    super.didUpdateWidget(old);
+    // Opened by its owner. The field may still be on screen from a close in
+    // progress, so it is cleared after this build.
+    if (widget.open == true && old.open != true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _open) setState(_startFresh);
+      });
+    }
+  }
+
+  /// Every opening starts from a clean search and the first row. Closing keeps
+  /// the query, so the list does not refill while it fades out.
+  void _startFresh() {
+    _query.clear();
+    _cursorId = null;
+    _readRecent();
+  }
+
+  void _readRecent() {
+    if (!widget.recent) return;
+    final saved = searchRecentsStorage.read(
+      widget.recentKey,
+      widget.recentLimit,
+    );
+    if (saved == null) return;
+    _recentIds
+      ..clear()
+      ..addAll(saved);
+  }
+
+  void _writeRecent() =>
+      searchRecentsStorage.write(widget.recentKey, List<String>.of(_recentIds));
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _query.dispose();
+    _input.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   void _setOpen(bool value) {
     if (value == _open) return;
-    if (value) {
-      _query.clear();
-      _active = 0;
-      _pillRect = null;
-    }
     if (widget.open == null) {
-      setState(() => _internalOpen = value);
-    } else {
-      setState(() {}); // re-render pending the controlled echo
+      setState(() {
+        if (value) _startFresh();
+        _internalOpen = value;
+      });
     }
     widget.onOpenChange?.call(value);
   }
 
-  /// The source's window keydown listener: Cmd/Ctrl+shortcut toggles.
-  /// (Esc-to-close is [BeuiOverlay]'s job while open.)
+  /// The window-level Cmd/Ctrl+shortcut toggle. Esc is [BeuiOverlay]'s job.
   bool _onGlobalKey(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
     final keyboard = HardwareKeyboard.instance;
@@ -172,113 +307,140 @@ class _BeuiCommandPaletteState extends State<BeuiCommandPalette> {
     return false;
   }
 
-  List<BeuiCommandItem> get _filtered {
-    final query = _query.text;
-    final matched = query.isEmpty
-        ? widget.items
-        : widget.items.where((it) {
-            return _fuzzyMatch(query, it.label) ||
-                _fuzzyMatch(query, it.group ?? '') ||
-                it.keywords.any((k) => _fuzzyMatch(query, k));
-          }).toList();
-    // Flatten in grouped display order — the source's `cursor` walks the
-    // grouped list, so arrow keys follow what the eye sees.
-    final grouped = _group(matched);
-    return [for (final list in grouped.values) ...list];
-  }
+  List<BeuiCommandItem> _filter(String query) => beuiSearchCommands(
+    widget.items,
+    query,
+    label: (item) => item.label,
+    group: (item) => item.group,
+    keywords: (item) => item.keywords,
+  );
 
-  Map<String, List<BeuiCommandItem>> _group(List<BeuiCommandItem> items) {
-    final grouped = <String, List<BeuiCommandItem>>{};
-    for (final item in items) {
-      grouped.putIfAbsent(item.group ?? 'Results', () => []).add(item);
+  /// Recent commands that still exist, newest first, up to [BeuiCommandPalette.recentLimit].
+  List<BeuiCommandItem> get _recentItems {
+    final out = <BeuiCommandItem>[];
+    for (final id in _recentIds) {
+      for (final item in widget.items) {
+        if (item.id == id) {
+          out.add(item);
+          break;
+        }
+      }
+      if (out.length >= widget.recentLimit) break;
     }
-    return grouped;
+    return out;
   }
 
-  void _setActive(int index, {bool measure = true}) {
-    if (index == _active) return;
-    setState(() => _active = index);
-    if (measure) _schedulePillMeasure();
+  void _remember(BeuiCommandItem item) {
+    if (!widget.recent) return;
+    _recentIds
+      ..remove(item.id)
+      ..insert(0, item.id);
+    if (_recentIds.length > widget.recentLimit) {
+      _recentIds.removeRange(widget.recentLimit, _recentIds.length);
+    }
+    _writeRecent();
   }
 
   void _select(BeuiCommandItem item) {
+    _remember(item);
     item.onSelect();
-    _setOpen(false);
+    // The command may have removed the palette.
+    if (mounted) _setOpen(false);
   }
 
-  KeyEventResult _onListKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
-    final filtered = _filtered;
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      _setActive(
-        filtered.isEmpty ? 0 : (_active + 1).clamp(0, filtered.length - 1),
+  void _setActive(int index) {
+    if (index < 0 || index >= _rows.length) return;
+    if (_rows[index].id == _cursorId && _cursorQuery == _query.text) return;
+    setState(() {
+      _cursorId = _rows[index].id;
+      _cursorQuery = _query.text;
+      _active = index;
+    });
+  }
+
+  /// Keeps the highlighted row on screen. It runs after the frame, when the
+  /// rows have been laid out at their new tops.
+  void _revealActive() {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final index = _active;
+      if (index < 0 || index >= _rowTops.length) return;
+      final position = _scroll.position;
+      if (index == 0) {
+        position.jumpTo(position.minScrollExtent);
+        return;
+      }
+      final top = _listPad + _rowTops[index];
+      final bottom = top + _metrics.row;
+      final viewport = position.viewportDimension;
+      final target = top < position.pixels
+          ? top
+          : bottom > position.pixels + viewport
+          ? bottom - viewport
+          : position.pixels;
+      position.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
       );
+    });
+  }
+
+  KeyEventResult _onInputKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final rows = _rows;
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      _setActive(rows.isEmpty ? 0 : (_active + 1).clamp(0, rows.length - 1));
       _revealActive();
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      _setActive(
-        (_active - 1).clamp(0, filtered.isEmpty ? 0 : filtered.length - 1),
-      );
+      _setActive((_active - 1).clamp(0, math.max(0, rows.length - 1)));
       _revealActive();
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-      if (_active < filtered.length) _select(filtered[_active]);
+      // Enter confirms an input method's composition, not a command.
+      if (_query.value.isComposingRangeValid) return KeyEventResult.ignored;
+      if (_active < rows.length) _select(rows[_active]);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
 
-  void _revealActive() {
-    final filtered = _filtered;
-    if (_active >= filtered.length) return;
-    final context = _rowKeys[filtered[_active].id]?.currentContext;
-    if (context == null) return;
-    Scrollable.ensureVisible(
-      context,
-      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-    );
-    Scrollable.ensureVisible(
-      context,
-      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-    );
-  }
-
-  /// Measures the active row against the list content — the `layoutId` pill.
-  void _schedulePillMeasure() {
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_open) return;
-      final filtered = _filtered;
-      if (_active >= filtered.length) {
-        if (_pillRect != null) setState(() => _pillRect = null);
-        return;
-      }
-      final rowBox =
-          _rowKeys[filtered[_active].id]?.currentContext?.findRenderObject()
-              as RenderBox?;
-      final listBox = _listKey.currentContext?.findRenderObject() as RenderBox?;
-      if (rowBox == null || listBox == null || !rowBox.attached) return;
-      final rect =
-          rowBox.localToGlobal(Offset.zero, ancestor: listBox) & rowBox.size;
-      if (rect != _pillRect) setState(() => _pillRect = rect);
-    });
+  void _clearRecent() {
+    setState(_recentIds.clear);
+    _writeRecent();
+    // The button goes away with the recents; keep focus in the palette.
+    _input.requestFocus();
   }
 
   @override
   Widget build(BuildContext context) {
+    final t = BeuiTranslator.of(
+      context,
+      'commandPalette',
+      beuiCommandPaletteMessages,
+      widget.labels,
+    );
+    final dark = Theme.of(context).brightness == Brightness.dark;
+
     return BeuiOverlay(
       open: _open,
+      barrier: true,
+      // The source's scrim is a plain dim (bg-black/25, dark:bg-black/50). It
+      // has no blur, to keep the page legible and cheap to paint.
+      barrierColor: dark ? const Color(0x80000000) : const Color(0x40000000),
+      barrierEnterDuration: _panelIn,
+      barrierExitDuration: _panelOut,
+      barrierCurve: beuiEaseOut,
+      barrierLabel: t('close'),
+      // Always given, so Escape stops here when the palette is controlled
+      // and the owner refuses the close.
       onDismiss: () => _setOpen(false),
-      // bg-background/5 + backdrop blur(12px) — the source's glass veil.
-      barrierColor: BeuiColors.resolve(
-        context,
-      ).background.withValues(alpha: 0.05),
-      barrierBlur: 6, // blur(12px) ≈ σ6
-      enterDuration: const Duration(milliseconds: 180),
-      exitDuration: const Duration(milliseconds: 120),
-      overlayBuilder: _buildPanel,
+      enterDuration: _panelIn,
+      exitDuration: _panelOut,
+      overlayBuilder: (context, animation, link) =>
+          _buildPanel(context, animation, t),
       child: widget.child ?? const SizedBox.shrink(),
     );
   }
@@ -286,36 +448,217 @@ class _BeuiCommandPaletteState extends State<BeuiCommandPalette> {
   Widget _buildPanel(
     BuildContext context,
     Animation<double> animation,
-    LayerLink link,
+    BeuiTranslator t,
   ) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final media = MediaQuery.of(context);
-    final filtered = _filtered;
-    final hasIcons = widget.items.any((it) => it.icon != null);
+    final size = MediaQuery.sizeOf(context);
 
-    final grouped = _group(filtered);
-    _schedulePillMeasure();
+    final content = _panelContent(context, colors, t, reduce, size);
 
-    // Prune anchors for rows that fell out of the filter so a long session
-    // does not leak a GlobalKey per query ever typed.
-    final liveIds = {for (final item in filtered) item.id};
-    _rowKeys.removeWhere((id, _) => !liveIds.contains(id));
-    final indexById = {for (final (i, item) in filtered.indexed) item.id: i};
+    return Positioned.fill(
+      child: Padding(
+        // pt-[18vh], inset-x-4 and bottom-4.
+        padding: EdgeInsets.only(
+          top: size.height * 0.18,
+          left: 16,
+          right: 16,
+          bottom: 16,
+        ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 576), // max-w-xl
+            child: Semantics(
+              scopesRoute: true,
+              namesRoute: true,
+              explicitChildNodes: true,
+              label: t('dialog'),
+              child: AnimatedBuilder(
+                animation: animation,
+                child: content,
+                builder: (context, child) {
+                  // Enter: fade in and drop from 8px above. Exit: the same
+                  // motion forward, from wherever the panel is.
+                  final raw = animation.value.clamp(0.0, 1.0);
+                  final exiting =
+                      animation.status == AnimationStatus.reverse ||
+                      animation.status == AnimationStatus.dismissed;
+                  final p = exiting
+                      ? 1 - beuiEaseOut.transform(1 - raw)
+                      : beuiEaseOut.transform(raw);
+                  return Opacity(
+                    opacity: p.clamp(0.0, 1.0),
+                    child: Transform.translate(
+                      offset: Offset(0, reduce ? 0 : -_dropPx * (1 - p)),
+                      child: child,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-    // `rounded-2xl border border-border bg-card shadow-2xl`.
-    Widget panel = Container(
-      clipBehavior: Clip.antiAlias,
+  Widget _panelContent(
+    BuildContext context,
+    BeuiColors colors,
+    BeuiTranslator t,
+    bool reduce,
+    Size size,
+  ) {
+    final query = _query.text;
+    final filtered = _filter(query);
+    final known = widget.recent ? _recentItems : const <BeuiCommandItem>[];
+    // Recents are listed only while the search is empty.
+    final recentItems = query.trim().isEmpty
+        ? known
+        : const <BeuiCommandItem>[];
+    final metrics = _metrics = _Metrics(MediaQuery.textScalerOf(context));
+    final touch =
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android;
+    final resultsLabel = t('results');
+
+    // Recent commands are listed once, at the top, not again in their group.
+    final listedIds = {for (final item in recentItems) item.id};
+    final byGroup = <String, List<BeuiCommandItem>>{};
+    for (final item in filtered) {
+      if (listedIds.contains(item.id)) continue;
+      byGroup.putIfAbsent(item.group ?? resultsLabel, () => []).add(item);
+    }
+    final groups = [
+      if (recentItems.isNotEmpty) _Group(t('recent'), recentItems),
+      for (final entry in byGroup.entries) _Group(entry.key, entry.value),
+    ];
+    final rows = [for (final group in groups) ...group.items];
+
+    // The list's height comes from the unfiltered items, so filtering keeps it.
+    final unfilteredGroups = {
+      for (final item in widget.items) item.group ?? resultsLabel,
+    }.length;
+    final listHeight = math.min(
+      metrics.listHeight(
+        unfilteredGroups + (known.isEmpty ? 0 : 1),
+        widget.items.length,
+      ),
+      size.height * _listScreenShare,
+    );
+
+    final cursor = _cursorQuery == query
+        ? rows.indexWhere((item) => item.id == _cursorId)
+        : -1;
+    if (cursor < 0) _cursorId = null;
+    _active = math.max(0, cursor);
+    _rows = rows;
+
+    final hasIcons = widget.items.any((item) => item.icon != null);
+    final rowTops = <double>[];
+    final children = <Widget>[];
+    var y = 0.0;
+    var index = 0;
+    for (var g = 0; g < groups.length; g++) {
+      if (g > 0) {
+        y += _groupGap;
+        children.add(const SizedBox(height: _groupGap));
+      }
+      final group = groups[g];
+      children.add(
+        SizedBox(
+          height: metrics.label,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4), // px-3 pb-1
+            child: Align(
+              alignment: AlignmentDirectional.bottomStart,
+              child: ExcludeSemantics(
+                child: Text(
+                  group.label,
+                  style: TextStyle(
+                    fontSize: 12, // text-xs
+                    height: 16 / 12,
+                    fontWeight: FontWeight.w500, // font-medium
+                    color: colors.mutedForeground,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      y += metrics.label;
+      for (final item in group.items) {
+        final i = index++;
+        rowTops.add(y);
+        children.add(
+          _CommandRow(
+            key: ValueKey<String>('beui-command-row-${item.id}'),
+            item: item,
+            active: i == _active,
+            hasIcons: hasIcons,
+            height: metrics.row,
+            colors: colors,
+            onHover: () => _setActive(i),
+            onTap: () => _select(item),
+          ),
+        );
+        y += metrics.row;
+      }
+    }
+    _rowTops = rowTops;
+
+    final list = rows.isEmpty
+        ? _emptyState(colors, widget.emptyMessage ?? t('empty'))
+        : SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.symmetric(
+              vertical: _listPad,
+              horizontal: 8, // px-2
+            ),
+            child: Stack(
+              children: [
+                if (_active < rowTops.length)
+                  AnimatedPositioned(
+                    // Keyed by the query: it glides between rows, and never
+                    // flies across a list that was just filtered again.
+                    key: ValueKey('beui-command-palette-highlight-$query'),
+                    duration: reduce ? Duration.zero : _highlightDuration,
+                    curve: beuiEaseOut,
+                    left: 0,
+                    right: 0,
+                    top: rowTops[_active],
+                    height: metrics.row,
+                    child: DecoratedBox(
+                      key: const ValueKey('beui-command-palette-highlight'),
+                      decoration: BoxDecoration(
+                        // bg-foreground/[0.06]: a light tint of the text colour.
+                        color: colors.foreground.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(8), // rounded-lg
+                      ),
+                    ),
+                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
+              ],
+            ),
+          );
+
+    return Container(
+      clipBehavior: Clip.antiAlias, // overflow-hidden
       decoration: BoxDecoration(
-        color: colors.card,
+        color: colors.background, // bg-background
         borderRadius: BorderRadius.circular(16), // rounded-2xl
         border: Border.all(color: colors.border),
         boxShadow: const [
-          // shadow-2xl: 0 25px 50px -12px rgb(0 0 0 / 0.25)
+          // shadow-[0_16px_48px_-12px_rgb(0_0_0/0.25)]
           BoxShadow(
             color: Color(0x40000000),
-            offset: Offset(0, 25),
-            blurRadius: 50,
+            offset: Offset(0, 16),
+            blurRadius: 40.69,
             spreadRadius: -12,
           ),
         ],
@@ -324,174 +667,80 @@ class _BeuiCommandPaletteState extends State<BeuiCommandPalette> {
         type: MaterialType.transparency,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _SearchRow(
               controller: _query,
-              placeholder: widget.placeholder,
+              focusNode: _input,
+              placeholder: widget.placeholder ?? t('placeholder'),
               colors: colors,
               onChanged: (_) {
-                _active = 0;
+                // The highlight returns to the first match of the new query.
                 setState(() {});
-                _schedulePillMeasure();
+                _revealActive();
               },
-              onKeyEvent: _onListKey,
+              touch: touch,
+              onKeyEvent: _onInputKey,
             ),
-            Flexible(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: media.size.height * 0.6, // max-h-[60vh]
-                ),
-                child: filtered.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.all(32), // p-8
-                        child: Text(
-                          widget.emptyMessage,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: colors.mutedForeground,
-                          ),
-                        ),
-                      )
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.all(8), // p-2
-                        child: Stack(
-                          key: _listKey,
-                          children: [
-                            if (_pillRect != null)
-                              MotionBuilder<Rect>(
-                                value: _pillRect!,
-                                motion: motionFor(
-                                  context,
-                                  _rowSpring,
-                                  isMovement: true,
-                                ),
-                                converter: const RectMotionConverter(),
-                                builder: (context, rect, _) {
-                                  // NoMotion holds the rect it was seeded with,
-                                  // so under reduced motion the highlight
-                                  // parked on the first row and arrow-key
-                                  // navigation had no visible indicator at all.
-                                  // Read the target rect directly instead —
-                                  // the same compensation
-                                  // `expandable_action_bar` uses.
-                                  final r = reduce ? _pillRect! : rect;
-                                  return Positioned(
-                                    left: r.left,
-                                    top: r.top,
-                                    width: r.width,
-                                    height: r.height,
-                                    child: DecoratedBox(
-                                      key: const ValueKey(
-                                        'beui-command-palette-highlight',
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.primary.withValues(
-                                          alpha: 0.05,
-                                        ),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (final (i, entry)
-                                    in grouped.entries.indexed) ...[
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 6,
-                                    ),
-                                    child: ExcludeSemantics(
-                                      child: Text(
-                                        entry.key.toUpperCase(),
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          // The source's inherited leading —
-                                          // a 15px line box on a 10px face.
-                                          height: 1.5,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: 0.8,
-                                          color: colors.mutedForeground,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  for (final item in entry.value)
-                                    _CommandRow(
-                                      key: _rowKeys.putIfAbsent(
-                                        item.id,
-                                        GlobalKey.new,
-                                      ),
-                                      item: item,
-                                      active: indexById[item.id] == _active,
-                                      hasIcons: hasIcons,
-                                      colors: colors,
-                                      onHover: () =>
-                                          _setActive(indexById[item.id]!),
-                                      onTap: () => _select(item),
-                                    ),
-                                  // `mb-1 last:mb-0` on the group wrapper.
-                                  if (i < grouped.length - 1)
-                                    const SizedBox(height: 4),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
+            SizedBox(
+              height: listHeight,
+              child: Semantics(
+                label: t('list'),
+                container: true,
+                explicitChildNodes: true,
+                child: list,
               ),
             ),
+            // Key hints are for keyboards, so touch keeps only Clear recent.
+            if (!touch || known.isNotEmpty)
+              _Footer(
+                touch: touch,
+                colors: colors,
+                navigate: t('navigate'),
+                select: t('select'),
+                dismiss: t('dismiss'),
+                clearRecentLabel: known.isEmpty ? null : t('clearRecent'),
+                onClearRecent: _clearRecent,
+              ),
           ],
         ),
       ),
     );
+  }
 
-    panel = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 576), // max-w-xl
-      child: panel,
-    );
-
-    // Entrance: opacity + y -8 + scale 0.97 on PANEL_SPRING; exit 120ms
-    // EASE_OUT. Reduced motion keeps the fade only (~100ms).
-    final fade = animation.drive(CurveTween(curve: beuiEaseOut));
-    Widget animated = FadeTransition(opacity: fade, child: panel);
-    if (!reduce) {
-      animated = SingleMotionBuilder(
-        value: _open ? 1.0 : 0.0,
-        from: 0.0,
-        motion: _open ? _panelSpring : _exitMotion,
-        builder: (context, t, child) => Transform.translate(
-          offset: Offset(0, -8 * (1 - t)),
-          child: Transform.scale(
-            scale: 0.97 + 0.03 * t.clamp(0.0, 1.0),
-            child: child,
-          ),
-        ),
-        child: animated,
-      );
-    }
-
-    return Positioned.fill(
-      child: Padding(
-        padding: EdgeInsets.only(
-          top: media.size.height * 0.18, // pt-[18vh]
-          left: 16,
-          right: 16,
-          bottom: 16,
-        ),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Semantics(
-            scopesRoute: true,
-            namesRoute: true,
-            explicitChildNodes: true,
-            label: 'Command palette',
-            child: animated,
-          ),
+  Widget _emptyState(BeuiColors colors, String message) {
+    // Scrolls if large text needs more than the list's height.
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(
+              child: Container(
+                width: 40, // size-10
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: colors.border),
+                ),
+                child: Icon(
+                  LucideIcons.search,
+                  size: 16,
+                  color: colors.mutedForeground,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12), // gap-3
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: colors.mutedForeground),
+            ),
+            // A live region around an empty box never speaks, so the announcer
+            // carries the message.
+            BeuiAnnouncer(message),
+          ],
         ),
       ),
     );
@@ -501,53 +750,67 @@ class _BeuiCommandPaletteState extends State<BeuiCommandPalette> {
 class _SearchRow extends StatelessWidget {
   const _SearchRow({
     required this.controller,
+    required this.focusNode,
     required this.placeholder,
     required this.colors,
     required this.onChanged,
+    required this.touch,
     required this.onKeyEvent,
   });
 
   final TextEditingController controller;
+  final FocusNode focusNode;
   final String placeholder;
   final BeuiColors colors;
   final ValueChanged<String> onChanged;
+
+  /// Text is 16px on touch, so a phone browser does not zoom in on the field.
+  final bool touch;
   final KeyEventResult Function(FocusNode, KeyEvent) onKeyEvent;
 
   @override
   Widget build(BuildContext context) {
-    // `h-12` sits on the *input*, not the row — so the row is 48px of input
-    // plus the 1px `border-b`, 49 total. Container adds the border to its
-    // own padding, so the SizedBox keeps the input at exactly 48.
+    // `h-12` sits on the input; the row adds the 1px border-b beneath it.
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16), // px-4
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: colors.border)),
       ),
       child: Row(
-        spacing: 12, // gap-3
         children: [
           Icon(LucideIcons.search, size: 16, color: colors.mutedForeground),
+          const SizedBox(width: 12), // gap-3
           Expanded(
-            child: SizedBox(
-              height: 48, // h-12 on the input
-              // `isCollapsed` fields align to the top of a tight box; the
-              // source centres the text in the 48px input.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48), // h-12
               child: Center(
+                heightFactor: 1,
                 child: Focus(
                   onKeyEvent: onKeyEvent,
-                  child: TextField(
-                    controller: controller,
-                    autofocus: true,
-                    onChanged: onChanged,
-                    style: TextStyle(fontSize: 14, color: colors.foreground),
-                    cursorColor: colors.foreground,
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      border: InputBorder.none,
-                      hintText: placeholder,
-                      hintStyle: TextStyle(
-                        fontSize: 14,
-                        color: colors.mutedForeground,
+                  includeSemantics: false,
+                  child: MergeSemantics(
+                    child: Semantics(
+                      // The hint names an empty field, and leaves with it.
+                      label: controller.text.isEmpty ? null : placeholder,
+                      child: TextField(
+                        controller: controller,
+                        focusNode: focusNode,
+                        autofocus: true,
+                        onChanged: onChanged,
+                        style: TextStyle(
+                          fontSize: touch ? 16 : 14,
+                          color: colors.foreground,
+                        ),
+                        cursorColor: colors.foreground,
+                        decoration: InputDecoration(
+                          isCollapsed: true,
+                          border: InputBorder.none,
+                          hintText: placeholder,
+                          hintStyle: TextStyle(
+                            fontSize: touch ? 16 : 14,
+                            color: colors.mutedForeground,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -555,7 +818,6 @@ class _SearchRow extends StatelessWidget {
               ),
             ),
           ),
-          _Kbd(label: 'ESC', colors: colors),
         ],
       ),
     );
@@ -567,6 +829,7 @@ class _CommandRow extends StatelessWidget {
     required this.item,
     required this.active,
     required this.hasIcons,
+    required this.height,
     required this.colors,
     required this.onHover,
     required this.onTap,
@@ -576,6 +839,7 @@ class _CommandRow extends StatelessWidget {
   final BeuiCommandItem item;
   final bool active;
   final bool hasIcons;
+  final double height;
   final BeuiColors colors;
   final VoidCallback onHover;
   final VoidCallback onTap;
@@ -583,41 +847,66 @@ class _CommandRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active ? colors.foreground : colors.mutedForeground;
+    // The semantics node carries the label and the tap. The visible content is
+    // excluded, so a screen reader reads each option once, and can choose it.
     return Semantics(
       button: true,
       selected: active,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => onHover(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(8), // px-2 py-2
-            child: Row(
-              spacing: 12, // gap-3
-              children: [
-                if (item.icon != null)
-                  Icon(item.icon, size: 16, color: color)
-                else if (hasIcons)
-                  const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    // `text-sm` — 14px on a 20px line box, which is what makes
-                    // the row 36px tall (py-2 + 20).
-                    style: TextStyle(
-                      fontSize: 14,
+      label: item.label,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => onHover(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: SizedBox(
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12), // px-3
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(
+                    milliseconds: 150,
+                  ), // transition-colors
+                  curve: beuiEaseOut,
+                  // Merged into the theme's style: AnimatedDefaultTextStyle
+                  // replaces it, which would drop the app's font family.
+                  style: DefaultTextStyle.of(context).style.merge(
+                    TextStyle(
+                      fontSize: 14, // text-sm
                       height: 20 / 14,
                       color: color,
                     ),
                   ),
+                  child: Row(
+                    children: [
+                      if (item.icon != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 12),
+                          child: Icon(item.icon, size: 16, color: color),
+                        )
+                      else if (hasIcons)
+                        const SizedBox(width: 28), // 16 + gap-3
+                      Expanded(
+                        child: Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (item.badge != null) ...[
+                        const SizedBox(width: 12), // gap-3
+                        item.badge!,
+                      ],
+                      if (item.hint != null) ...[
+                        const SizedBox(width: 12),
+                        _Kbd(label: item.hint!, colors: colors, onRow: true),
+                      ],
+                    ],
+                  ),
                 ),
-                if (item.badge != null) item.badge!,
-                if (item.hint != null) _Kbd(label: item.hint!, colors: colors),
-              ],
+              ),
             ),
           ),
         ),
@@ -626,28 +915,129 @@ class _CommandRow extends StatelessWidget {
   }
 }
 
+class _Footer extends StatelessWidget {
+  const _Footer({
+    required this.touch,
+    required this.colors,
+    required this.navigate,
+    required this.select,
+    required this.dismiss,
+    required this.clearRecentLabel,
+    required this.onClearRecent,
+  });
+
+  final bool touch;
+  final BeuiColors colors;
+  final String navigate;
+  final String select;
+  final String dismiss;
+  final String? clearRecentLabel;
+  final VoidCallback onClearRecent;
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = TextStyle(fontSize: 12, color: colors.mutedForeground);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 40), // h-10
+      padding: const EdgeInsets.symmetric(horizontal: 16), // px-4
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: colors.border)),
+      ),
+      child: Row(
+        children: [
+          // A narrow panel cuts the hints short rather than overflowing.
+          Expanded(
+            child: touch
+                ? const SizedBox.shrink()
+                : ExcludeSemantics(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const NeverScrollableScrollPhysics(),
+                      child: Row(
+                        children: [
+                          _Kbd(label: '↑', colors: colors),
+                          const SizedBox(width: 4),
+                          _Kbd(label: '↓', colors: colors),
+                          const SizedBox(width: 6),
+                          Text(navigate, style: hint),
+                          const SizedBox(width: 16), // gap-4
+                          _Kbd(label: '↵', colors: colors),
+                          const SizedBox(width: 6),
+                          Text(select, style: hint),
+                        ],
+                      ),
+                    ),
+                  ),
+          ),
+          if (clearRecentLabel != null) ...[
+            Semantics(
+              button: true,
+              label: clearRecentLabel,
+              onTap: onClearRecent,
+              child: ExcludeSemantics(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: onClearRecent,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Text(clearRecentLabel!, style: hint),
+                  ),
+                ),
+              ),
+            ),
+            if (!touch) const SizedBox(width: 16),
+          ],
+          if (!touch)
+            ExcludeSemantics(
+              child: Row(
+                children: [
+                  _Kbd(label: 'Esc', colors: colors),
+                  const SizedBox(width: 6),
+                  Text(dismiss, style: hint),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A keyboard key chip (source `KEY`): 20px tall, 11px, a 1px border.
 class _Kbd extends StatelessWidget {
-  const _Kbd({required this.label, required this.colors});
+  const _Kbd({required this.label, required this.colors, this.onRow = false});
 
   final String label;
   final BeuiColors colors;
 
+  /// Inside a row the chip sits on the background, not the panel.
+  final bool onRow;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: colors.background,
-        border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        // 14px line box + py-0.5 + 1px borders = the source's 20px chip.
-        style: TextStyle(
-          fontSize: 10,
-          height: 1.4,
-          color: colors.mutedForeground,
+    // h-5 min-w-5, growing with larger text. The label is centred inside a box
+    // that hugs it: a Container with an alignment would fill its row.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: onRow ? colors.background : null,
+          border: Border.all(color: colors.border),
+          borderRadius: BorderRadius.circular(6), // rounded-md
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4), // px-1
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 11, color: colors.mutedForeground),
+            ),
+          ),
         ),
       ),
     );

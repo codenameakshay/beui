@@ -20,7 +20,8 @@ void main() {
     await tester.pumpAndSettle();
     final title = tester.widget<Text>(find.text('Create your account'));
     expect(title.style!.fontSize, 20);
-    expect(title.style!.fontWeight, FontWeight.w600);
+    // Upstream 2a02046 moved the heading from font-semibold to font-medium.
+    expect(title.style!.fontWeight, FontWeight.w500);
     expect(
       tester
           .getSize(

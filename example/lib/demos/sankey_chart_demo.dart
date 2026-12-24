@@ -23,7 +23,7 @@ const sankeyDemoNodes = <BeuiSankeyNode>[
   BeuiSankeyNode(
     id: 'marketplace',
     label: 'Marketplace',
-    color: Color(0xff6366f1),
+    color: Color(0xff06b6d4),
   ),
   BeuiSankeyNode(id: 'revenue', label: 'Revenue', color: Color(0xff64748b)),
   BeuiSankeyNode(
@@ -81,27 +81,14 @@ class _SankeyChartDemoState extends State<SankeyChartDemo> {
         children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: Theme(
-              data: Theme.of(context).copyWith(
-                extensions: [
-                  ...Theme.of(
-                    context,
-                  ).extensions.values.where((value) => value is! BeuiColors),
-                  BeuiColors.resolve(context).copyWith(
-                    primary: const Color(0xff0285f7),
-                    primaryForeground: const Color(0xffffffff),
-                  ),
-                ],
-              ),
-              child: BeuiTabs<String>(
-                value: quarter,
-                onChanged: (q) => setState(() => quarter = q),
-                variant: BeuiTabsVariant.segment,
-                tabs: const [
-                  BeuiTab(value: 'q2', label: Text('Q2')),
-                  BeuiTab(value: 'q3', label: Text('Q3')),
-                ],
-              ),
+            child: BeuiTabs<String>(
+              value: quarter,
+              onChanged: (q) => setState(() => quarter = q),
+              variant: BeuiTabsVariant.segment,
+              tabs: const [
+                BeuiTab(value: 'q2', label: Text('Q2')),
+                BeuiTab(value: 'q3', label: Text('Q3')),
+              ],
             ),
           ),
           const SizedBox(height: 16),

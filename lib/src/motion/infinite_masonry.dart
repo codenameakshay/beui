@@ -2,13 +2,18 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 
+import '../locale/beui_locale.dart';
+import '../theme/beui_agent_strings.dart';
 import '../theme/beui_agent_theme.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_announcer.dart';
 import '_engine.dart' show SingleMotionBuilder;
+import '_input_modality.dart';
 
 /// The identity of a masonry item — a `String` or `int` returned by
 /// [BeuiInfiniteMasonry.getItemKey].
@@ -20,6 +25,32 @@ import '_engine.dart' show SingleMotionBuilder;
 typedef BeuiInfiniteMasonryKey = Object;
 
 /// Returns the stable [BeuiInfiniteMasonryKey] for [item] at [index].
+/// English defaults for [BeuiInfiniteMasonry]. Pass
+/// [BeuiInfiniteMasonry.labels] to override one, or a [BeuiLocaleProvider] to
+/// translate the whole app.
+const Map<String, String> beuiInfiniteMasonryMessages = {
+  'label': 'Infinite masonry feed',
+  'emptyTitle': 'No items yet',
+  'emptyDescription': 'New items will appear here when they become available.',
+  'loadError': "Couldn't load more",
+  'retry': 'Try again',
+  'loadingMore': 'Loading more items',
+};
+
+/// The retry label: the app's own [BeuiAgentStrings.retry] when it was changed
+/// from its default, otherwise the translated `retry` message. A per-widget
+/// `retry` label always wins.
+String _retryLabel(
+  BuildContext context,
+  BeuiTranslator t,
+  Map<String, String>? labels,
+) {
+  final custom = BeuiAgentTheme.of(context).strings.retry;
+  final overridden = labels?.containsKey('retry') ?? false;
+  if (overridden || custom == const BeuiAgentStrings().retry) return t('retry');
+  return custom;
+}
+
 typedef BeuiMasonryKeyBuilder<T> =
     BeuiInfiniteMasonryKey Function(T item, int index);
 
@@ -94,7 +125,8 @@ class BeuiInfiniteMasonry<T> extends StatefulWidget {
     this.overscan = 4,
     this.prefetch = 3,
     this.animateItems = true,
-    this.ariaLabel = 'Infinite masonry feed',
+    this.ariaLabel,
+    this.labels,
     this.controller,
     super.key,
   }) : assert(maxColumns >= 1, 'maxColumns must be >= 1'),
@@ -167,8 +199,13 @@ class BeuiInfiniteMasonry<T> extends StatefulWidget {
   /// reduced motion (source `animateItems = true`).
   final bool animateItems;
 
-  /// Accessibility label for the feed region (source `ariaLabel`).
-  final String ariaLabel;
+  /// Accessibility label for the feed region (source `ariaLabel`). Default:
+  /// the `label` message, "Infinite masonry feed".
+  final String? ariaLabel;
+
+  /// Overrides for any built-in string, over [BeuiLocaleProvider] and the
+  /// English defaults in [beuiInfiniteMasonryMessages].
+  final Map<String, String>? labels;
 
   /// Optional external scroll controller. When null, an internal one is created
   /// and disposed.
@@ -274,18 +311,27 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
       _scrollOffset = position.pixels;
       _viewportHeight = position.viewportDimension;
       _updateVisibleRange();
-      if ((oldFirst != _firstVisibleIndex || oldLast != _lastVisibleIndex) &&
-          mounted &&
-          !_controllerRebuildScheduled) {
-        _controllerRebuildScheduled = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _controllerRebuildScheduled = false;
-          if (mounted) setState(() {});
-        });
+      if (oldFirst != _firstVisibleIndex || oldLast != _lastVisibleIndex) {
+        _rebuildAfterFrame();
       }
       _maybeLoadMore(position);
     }
   }
+
+  void _rebuildAfterFrame() {
+    if (!mounted || _controllerRebuildScheduled) return;
+    _controllerRebuildScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _controllerRebuildScheduled = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  /// A scroll position can move while the page is being laid out, when its
+  /// content changes height. Nothing may rebuild until that is over.
+  bool get _inLayout =>
+      SchedulerBinding.instance.schedulerPhase ==
+      SchedulerPhase.persistentCallbacks;
 
   double _estimate(T item, int index) =>
       widget.estimateSize?.call(item, index) ?? 240;
@@ -306,7 +352,7 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
       final oldLast = _lastVisibleIndex;
       _updateVisibleRange();
       if (oldFirst != _firstVisibleIndex || oldLast != _lastVisibleIndex) {
-        setState(() {});
+        _inLayout ? _rebuildAfterFrame() : setState(() {});
       }
     }
     _maybeLoadMore(notification.metrics);
@@ -330,7 +376,25 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
 
   void _fireLoadMore() {
     _loadPending = true;
-    final result = widget.onLoadMore();
+    // The owner answers with a setState.
+    if (_inLayout) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _callLoadMore();
+      });
+      return;
+    }
+    _callLoadMore();
+  }
+
+  void _callLoadMore() {
+    final FutureOr<void> result;
+    try {
+      result = widget.onLoadMore();
+    } catch (_) {
+      // It threw before it began: the next scroll may ask again.
+      _loadPending = false;
+      rethrow;
+    }
     Future<void>.value(result).whenComplete(() {
       if (mounted) _loadPending = false;
     });
@@ -386,6 +450,14 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
   Widget build(BuildContext context) {
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final t = BeuiTranslator.of(
+      context,
+      'infiniteMasonry',
+      beuiInfiniteMasonryMessages,
+      widget.labels,
+    );
+    final label = widget.ariaLabel ?? t('label');
+    final retry = _retryLabel(context, t, widget.labels);
 
     final radius = BorderRadius.circular(24); // rounded-3xl
 
@@ -396,7 +468,8 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
         !_hasError) {
       return Semantics(
         container: true,
-        label: widget.ariaLabel,
+        explicitChildNodes: true,
+        label: label,
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: colors.background,
@@ -405,7 +478,13 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
           ),
           child: ClipRRect(
             borderRadius: radius,
-            child: widget.emptyState ?? _DefaultEmptyState(colors: colors),
+            child:
+                widget.emptyState ??
+                _DefaultEmptyState(
+                  colors: colors,
+                  title: t('emptyTitle'),
+                  description: t('emptyDescription'),
+                ),
           ),
         ),
       );
@@ -413,7 +492,8 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
 
     return Semantics(
       container: true,
-      label: widget.ariaLabel,
+      explicitChildNodes: true,
+      label: label,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: colors.background,
@@ -454,6 +534,15 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
+                        // The loading status, spoken politely. It is a real
+                        // live region, not an empty box, which Flutter drops.
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          child: BeuiAnnouncer(
+                            widget.loading ? t('loadingMore') : '',
+                          ),
+                        ),
                         for (final placement in _visiblePlacements(columns))
                           _buildPlacement(
                             placement,
@@ -461,6 +550,8 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
                             columns,
                             colors,
                             reduce,
+                            t,
+                            retry,
                           ),
                         if (hasEndState)
                           Positioned(
@@ -628,6 +719,8 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
     int columns,
     BeuiColors colors,
     bool reduce,
+    BeuiTranslator t,
+    String retry,
   ) {
     final columnWidth = math.max(
       0.0,
@@ -649,6 +742,8 @@ class _BeuiInfiniteMasonryState<T> extends State<BeuiInfiniteMasonry<T>> {
           child: _ErrorTailCard(
             colors: colors,
             error: widget.error!,
+            loadError: t('loadError'),
+            retryLabel: retry,
             onRetry: widget.onRetry,
           ),
         ),
@@ -980,11 +1075,15 @@ class _ErrorTailCard extends StatelessWidget {
   const _ErrorTailCard({
     required this.colors,
     required this.error,
+    required this.loadError,
+    required this.retryLabel,
     required this.onRetry,
   });
 
   final BeuiColors colors;
   final Widget error;
+  final String loadError;
+  final String retryLabel;
   final VoidCallback? onRetry;
 
   @override
@@ -1014,7 +1113,7 @@ class _ErrorTailCard extends StatelessWidget {
               // overflowing (columns can be as narrow as ~208px).
               Expanded(
                 child: Text(
-                  "Couldn't load more",
+                  loadError,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
@@ -1035,7 +1134,7 @@ class _ErrorTailCard extends StatelessWidget {
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 12),
-            _RetryButton(colors: colors, onRetry: onRetry!),
+            _RetryButton(colors: colors, label: retryLabel, onRetry: onRetry!),
           ],
         ],
       ),
@@ -1043,11 +1142,18 @@ class _ErrorTailCard extends StatelessWidget {
   }
 }
 
-/// The "Try again" pill on the error card, with a hover fill.
+/// The "Try again" pill on the error card, with a hover fill. A real button:
+/// a pointer press and Enter or Space both retry, and keyboard focus draws a
+/// ring.
 class _RetryButton extends StatefulWidget {
-  const _RetryButton({required this.colors, required this.onRetry});
+  const _RetryButton({
+    required this.colors,
+    required this.label,
+    required this.onRetry,
+  });
 
   final BeuiColors colors;
+  final String label;
   final VoidCallback onRetry;
 
   @override
@@ -1055,39 +1161,84 @@ class _RetryButton extends StatefulWidget {
 }
 
 class _RetryButtonState extends State<_RetryButton> {
+  final _focusNode = FocusNode();
   bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
-    final retryLabel = BeuiAgentTheme.of(context).strings.retry;
+    final focusVisible = _focused && BeuiInputModality.keyboard.value;
     return Semantics(
       button: true,
-      label: retryLabel,
+      label: widget.label,
+      excludeSemantics: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onRetry,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: beuiEaseOut,
-            constraints: const BoxConstraints(minHeight: 40), // min-h-10
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: _hovered ? colors.muted : colors.background,
-              borderRadius: BorderRadius.circular(999), // rounded-full
-              border: Border.all(color: colors.border),
+        child: FocusableActionDetector(
+          focusNode: _focusNode,
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
+          },
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onRetry();
+                return null;
+              },
             ),
-            child: Text(
-              retryLabel,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: colors.foreground,
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _focusNode.requestFocus();
+              widget.onRetry();
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              curve: beuiEaseOut,
+              constraints: const BoxConstraints(minHeight: 40), // min-h-10
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _hovered ? colors.muted : colors.background,
+                borderRadius: BorderRadius.circular(999), // rounded-full
+                border: Border.all(color: colors.border),
+              ),
+              foregroundDecoration: focusVisible
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: colors.focusRing, width: 2),
+                    )
+                  : null,
+              child: Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: colors.foreground,
+                ),
               ),
             ),
           ),
@@ -1100,9 +1251,15 @@ class _RetryButtonState extends State<_RetryButton> {
 /// Default empty state (source `DefaultEmptyState`): an Inbox glyph over a
 /// title and supporting copy, centered.
 class _DefaultEmptyState extends StatelessWidget {
-  const _DefaultEmptyState({required this.colors});
+  const _DefaultEmptyState({
+    required this.colors,
+    required this.title,
+    required this.description,
+  });
 
   final BeuiColors colors;
+  final String title;
+  final String description;
 
   @override
   Widget build(BuildContext context) {
@@ -1117,7 +1274,7 @@ class _DefaultEmptyState extends StatelessWidget {
           Icon(LucideIcons.inbox, size: 32, color: colors.mutedForeground),
           const SizedBox(height: 12),
           Text(
-            'No items yet',
+            title,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
@@ -1129,7 +1286,7 @@ class _DefaultEmptyState extends StatelessWidget {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320), // max-w-xs
             child: Text(
-              'New items will appear here when they become available.',
+              description,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,

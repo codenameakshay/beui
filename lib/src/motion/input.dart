@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -108,7 +109,7 @@ class BeuiInputStyle {
 /// error (matching the source's `transition-colors duration-200`). When an
 /// [error] first appears the field **shakes** on a keyframed
 /// `x: [0, -6, 6, -4, 4, -2, 0]` over 450ms; a string [error] also reveals an
-/// alert message that slides down 4px and unblurs (σ2) over 200ms. Passing
+/// alert message that slides down 4px and unblurs from 4px over 200ms. Passing
 /// [success] swaps the right slot for a green check that **strokes itself on**
 /// (a `CustomPaint` path-draw, 350ms EASE_OUT).
 ///
@@ -309,6 +310,13 @@ class _BeuiInputState extends State<BeuiInput>
         composing: TextRange.empty,
       );
     }
+    // Controlled back to null with the internal controller: the field
+    // restarts from defaultValue instead of keeping the parent's last text.
+    if (widget.value == null &&
+        old.value != null &&
+        widget.controller == null) {
+      _controller.text = widget.defaultValue ?? '';
+    }
     // Fire the shake on the rising edge of an error, mirroring the source's
     // `useEffect([hasError])` — or whenever the caller bumps `errorNonce`, so a
     // repeated rejection of the same value still registers as a rejection.
@@ -350,7 +358,11 @@ class _BeuiInputState extends State<BeuiInput>
       color: colors.foreground,
     ).merge(s?.textStyle);
 
-    final height = s?.height ?? 44.0;
+    // Taller than asked where the text is: one line and a little room.
+    final line = MediaQuery.textScalerOf(
+      context,
+    ).scale(fieldTextStyle.fontSize! * (fieldTextStyle.height ?? 1.5));
+    final height = math.max(s?.height ?? 44.0, line + 8);
     final radius = s?.borderRadius ?? height / 2;
     final errorColor = s?.errorColor ?? colors.destructive;
     final successColor = s?.successColor ?? colors.success;
@@ -646,7 +658,7 @@ class _CheckPainter extends CustomPainter {
       old.progress != progress || old.color != color;
 }
 
-/// The alert message under the field. Animates in (slide-down 4px + unblur σ2,
+/// The alert message under the field. Animates in (slide-down 4px + unblur,
 /// 200ms) when [message] appears and out when it clears — opacity-only under
 /// [reduce]. Uses an [AnimatedSwitcher] so add/remove both animate, mirroring
 /// the source's `AnimatePresence`.
@@ -677,7 +689,7 @@ class _ErrorMessage extends StatelessWidget {
       ),
       transitionBuilder: (child, animation) {
         if (reduce) return FadeTransition(opacity: animation, child: child);
-        // y: -4 → 0, blur(4px) → 0 (σ2 → 0).
+        // y: -4 → 0, blur(4px) → 0.
         return FadeTransition(
           opacity: animation,
           child: AnimatedBuilder(

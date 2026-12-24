@@ -62,4 +62,15 @@ void main() {
     // A known sidebar entry is present.
     expect(find.text('Switch'), findsWidgets);
   });
+
+  testWidgets('the top bar clears the status bar and the notch', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(402, 874);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 62, bottom: 34);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const BeuiExplorerApp());
+    expect(tester.getTopLeft(find.byType(ExplorerTopBar)).dy, 62);
+  });
 }

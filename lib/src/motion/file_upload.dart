@@ -4,16 +4,20 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '_focusable_detector.dart';
 import 'upload_acquisition.dart';
 import 'upload_acquisition_capability.dart'
     show UploadFileCapability, UploadPickerOperation;
 import 'upload_file.dart';
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
+import '_dashed_border.dart';
 import '_engine.dart';
 import '_focus_ring.dart';
 import '_hit_target.dart';
+import 'tooltip.dart';
 
 /// Upload state of one row (source `FileUploadStatus`).
 enum BeuiFileUploadStatus {
@@ -101,8 +105,22 @@ class BeuiFileUploadItem {
   );
 }
 
+/// A number with [digits] decimals, through the app's [formatNumber] when one
+/// is given. Without it the plain digits are used.
+String beuiFormatDigits(
+  num value,
+  int digits, [
+  BeuiNumberFormatter? formatNumber,
+]) {
+  if (formatNumber == null) return value.toStringAsFixed(digits);
+  return formatNumber(double.parse(value.toStringAsFixed(digits)));
+}
+
 /// Human-readable byte size (source `formatBytes`).
-String beuiFormatBytes(int bytes) {
+///
+/// [formatNumber] localizes the digits; the unit stays the English `KB`/`MB`
+/// form, since the unit names are not translatable without `intl`.
+String beuiFormatBytes(int bytes, {BeuiNumberFormatter? formatNumber}) {
   if (bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   final exponent = math.min(
@@ -110,11 +128,35 @@ String beuiFormatBytes(int bytes) {
     units.length - 1,
   );
   final value = bytes / math.pow(1024, exponent);
-  final text = value >= 10 || exponent == 0
-      ? value.toStringAsFixed(0)
-      : value.toStringAsFixed(1);
+  final text = beuiFormatDigits(
+    value,
+    value >= 10 || exponent == 0 ? 0 : 1,
+    formatNumber,
+  );
   return '$text ${units[exponent]}';
 }
+
+/// English strings for [BeuiFileUpload]. Override per instance with `labels`,
+/// or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `fileUpload`, the same keys as the source's `fileUploadMessages`.
+/// `{name}` fills the per-file labels, `{count}` and `{max}` fill
+/// `limitDescription`.
+const Map<String, String> beuiFileUploadMessages = {
+  'title': 'Drop files here',
+  'description': 'Add files to the upload queue',
+  'browse': 'Browse',
+  'input': 'Upload files',
+  'limitTitle': 'Upload limit reached',
+  'limitDescription': '{count} of {max} files added',
+  'queued': 'Queued',
+  'uploading': 'Uploading',
+  'success': 'Uploaded',
+  'error': 'Failed',
+  'retry': 'Retry {name}',
+  'remove': 'Remove {name}',
+  'progress': '{name} upload progress',
+};
 
 /// Rejection-notice copy for files [BeuiFileUpload.maxFileSize] filtered out
 /// of the queue.
@@ -235,7 +277,8 @@ class BeuiFileUpload extends StatefulWidget {
     this.variant = BeuiFileUploadVariant.standard,
     this.title,
     this.description,
-    this.browseLabel = 'Browse files',
+    this.browseLabel,
+    this.labels,
     this.dragAndDrop = false,
     super.key,
   });
@@ -306,20 +349,23 @@ class BeuiFileUpload extends StatefulWidget {
   /// Dropzone layout.
   final BeuiFileUploadVariant variant;
 
-  /// Dropzone headline. Defaults to 'Add files', or 'Drop files here' when
-  /// [dragAndDrop] is true and this is left unset.
+  /// Dropzone headline. Defaults to 'Drop files here'.
   final String? title;
 
-  /// Dropzone byline. Defaults to 'Choose files to upload', or 'Or browse
-  /// to add them to the queue' when [dragAndDrop] is true and this is left
-  /// unset.
+  /// Dropzone byline. Defaults to 'Add files to the upload queue'.
   final String? description;
 
-  /// Trailing browse chip label.
-  final String browseLabel;
+  /// Trailing browse chip label. Defaults to 'Browse'.
+  final String? browseLabel;
 
-  /// Retains the legacy drag-and-drop copy choice for default labels.
-  /// [enableDrop] controls the built-in desktop/web target.
+  /// Overrides any built-in string. `{name}` fills the per-file labels;
+  /// `{count}` and `{max}` fill `limitDescription`. Wins over
+  /// `BeuiLocaleProvider`.
+  final Map<String, String>? labels;
+
+  /// Keeps the earlier drag-and-drop copy ('Drop files here' and 'Or browse to
+  /// add them to the queue') for the defaults. [enableDrop] controls the
+  /// built-in desktop/web target.
   final bool dragAndDrop;
 
   @override
@@ -389,6 +435,12 @@ class _BeuiFileUploadState extends State<BeuiFileUpload> {
     super.didUpdateWidget(oldWidget);
     if (widget.disabled || widget.onBrowse != null) {
       _cancelPicker();
+    }
+    // A controlled `value` going back to null hands the list back to the
+    // uncontrolled state, which starts again from `defaultValue`. Rows the
+    // controlled list had are no longer in it, so they animate out.
+    if (oldWidget.value != null && widget.value == null) {
+      _internal = List.of(widget.defaultValue);
     }
     _syncDerived();
   }
@@ -618,14 +670,19 @@ class _BeuiFileUploadState extends State<BeuiFileUpload> {
         widget.maxFiles != null && _acceptedItems.length >= widget.maxFiles!;
     final canAcquire = !widget.disabled && !maxReached;
     final browse = widget.onBrowse ?? _browse;
+    final t = BeuiTranslator.of(
+      context,
+      'fileUpload',
+      beuiFileUploadMessages,
+      widget.labels,
+    );
 
-    final resolvedTitle =
-        widget.title ?? (widget.dragAndDrop ? 'Drop files here' : 'Add files');
+    final resolvedTitle = widget.title ?? t('title');
     final resolvedDescription =
         widget.description ??
         (widget.dragAndDrop
             ? 'Or browse to add them to the queue'
-            : 'Choose files to upload');
+            : t('description'));
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -642,11 +699,15 @@ class _BeuiFileUploadState extends State<BeuiFileUpload> {
           onAcquisitionError: _reportDropError,
           child: _Dropzone(
             variant: widget.variant,
-            title: maxReached ? 'Upload limit reached' : resolvedTitle,
+            title: maxReached ? t('limitTitle') : resolvedTitle,
             description: maxReached
-                ? '${_acceptedItems.length} of ${widget.maxFiles} files added'
+                ? t('limitDescription', {
+                    'count': _acceptedItems.length,
+                    'max': widget.maxFiles ?? 0,
+                  })
                 : resolvedDescription,
-            browseLabel: widget.browseLabel,
+            browseLabel: widget.browseLabel ?? t('browse'),
+            inputLabel: t('input'),
             enabled: canAcquire,
             dimmed: widget.disabled || maxReached,
             reduce: reduce,
@@ -683,6 +744,7 @@ class _BeuiFileUploadState extends State<BeuiFileUpload> {
                   exiting: entry.exiting,
                   reduce: reduce,
                   colors: colors,
+                  t: t,
                   onRemove: () => _remove(entry.item),
                   onCancel: widget.onCancel == null
                       ? null
@@ -705,6 +767,7 @@ class _Dropzone extends StatefulWidget {
     required this.title,
     required this.description,
     required this.browseLabel,
+    required this.inputLabel,
     required this.enabled,
     required this.dimmed,
     required this.reduce,
@@ -717,6 +780,9 @@ class _Dropzone extends StatefulWidget {
   final String title;
   final String description;
   final String browseLabel;
+
+  /// The control's accessible name (source `aria-label` on the file input).
+  final String inputLabel;
   final bool enabled;
   final bool dimmed;
   final bool reduce;
@@ -738,9 +804,10 @@ class _DropzoneState extends State<_Dropzone> {
     final colors = widget.colors;
     final centered = widget.variant == BeuiFileUploadVariant.centered;
 
-    // The cloud icon lifts 2px while hovered/dragged-over (source dragging).
+    // The cloud icon lifts 2px while a drag hovers the zone (source
+    // `translateY(-2px)` on `dragging`, FAST_TRANSITION).
     final iconBox = SingleMotionBuilder(
-      value: (_hovered || widget.dragging) && !widget.reduce ? -2.0 : 0.0,
+      value: widget.dragging && !widget.reduce ? -2.0 : 0.0,
       motion: const CurvedMotion(Duration(milliseconds: 160), beuiEaseOut),
       builder: (context, dy, child) =>
           Transform.translate(offset: Offset(0, dy), child: child),
@@ -750,8 +817,8 @@ class _DropzoneState extends State<_Dropzone> {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: colors.muted,
+          shape: BoxShape.circle, // rounded-full
           border: centered ? Border.all(color: colors.border) : null,
-          borderRadius: BorderRadius.circular(centered ? 21.6 : 20),
         ),
         child: Icon(
           LucideIcons.cloud_upload,
@@ -772,34 +839,36 @@ class _DropzoneState extends State<_Dropzone> {
           textAlign: centered ? TextAlign.center : TextAlign.start,
           style: TextStyle(
             fontSize: centered ? 16 : 14,
-            fontWeight: FontWeight.w600,
-            // Source: `tracking-[-0.01em]` — one of the few beUI labels that
-            // asks for tracking at all, so it is pinned rather than left to
-            // the theme's (now zero) default.
-            letterSpacing: (centered ? 16 : 14) * -0.01,
+            fontWeight: FontWeight.w500, // font-medium
             color: colors.foreground,
           ),
         ),
         Padding(
-          padding: EdgeInsets.only(top: centered ? 4 : 2),
+          padding: EdgeInsets.only(top: centered ? 4 : 2), // mt-1 / mt-0.5
           child: Text(
             widget.description,
             textAlign: centered ? TextAlign.center : TextAlign.start,
-            style: TextStyle(fontSize: 12, color: colors.mutedForeground),
+            style: TextStyle(
+              fontSize: 12,
+              // leading-5 in the centered layout only.
+              height: centered ? 20 / 12 : null,
+              color: colors.mutedForeground,
+            ),
           ),
         ),
       ],
     );
 
-    final browseChip = Container(
+    // hover:bg-muted on the whole zone (group-hover), transition-colors 150ms.
+    final browseChip = AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      curve: beuiEaseOut,
       padding: EdgeInsets.symmetric(
         horizontal: centered ? 16 : 14,
         vertical: 8,
       ),
       decoration: BoxDecoration(
-        color: (_hovered || widget.dragging)
-            ? colors.muted
-            : Colors.transparent,
+        color: _hovered ? colors.muted : Colors.transparent,
         border: Border.all(color: colors.border),
         borderRadius: BorderRadius.circular(999),
       ),
@@ -813,40 +882,60 @@ class _DropzoneState extends State<_Dropzone> {
       ),
     );
 
-    Widget zone = Container(
-      width: double.infinity,
-      constraints: centered ? const BoxConstraints(minHeight: 224) : null,
-      padding: EdgeInsets.all(centered ? 28 : 20),
-      decoration: BoxDecoration(
-        color: colors.background,
-        borderRadius: BorderRadius.circular(24), // rounded-3xl
-        border: Border.all(
-          color: (_hovered || widget.dragging)
-              ? colors.foreground.withValues(alpha: 0.4)
-              : colors.border,
+    // border-dashed border-border; hover:border-foreground/40; while a drag
+    // hovers, data-[dragging=true]:border-foreground (solid, full strength).
+    final borderColor = widget.dragging
+        ? colors.foreground
+        : _hovered
+        ? colors.foreground.withValues(alpha: 0.4)
+        : colors.border;
+
+    final content = centered
+        ? Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 12, // gap-3
+            children: [
+              iconBox,
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320), // max-w-xs
+                child: headline,
+              ),
+              browseChip,
+            ],
+          )
+        : Row(
+            spacing: 16, // gap-4
+            children: [
+              iconBox,
+              Expanded(child: headline),
+              browseChip,
+            ],
+          );
+
+    // The dashes are painted over the zone's whole box, so the painter wraps
+    // the container rather than its padded content.
+    Widget zone = CustomPaint(
+      foregroundPainter: BeuiDashedFramePainter(color: borderColor, radius: 16),
+      child: Container(
+        width: double.infinity,
+        constraints: centered ? const BoxConstraints(minHeight: 224) : null,
+        padding: EdgeInsets.all(centered ? 28 : 20), // p-7 / p-5
+        decoration: BoxDecoration(
+          color: colors.background,
+          borderRadius: BorderRadius.circular(16), // rounded-2xl
         ),
+        child: content,
       ),
-      child: centered
-          ? Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 12,
-              children: [iconBox, headline, browseChip],
-            )
-          : Row(
-              spacing: 16, // gap-4
-              children: [
-                iconBox,
-                Expanded(child: headline),
-                browseChip,
-              ],
-            ),
     );
 
-    // Dashed borders aren't native; the solid border above carries the state
-    // color and the press dips to 0.99 like the source.
+    // active:scale-[0.99] on a CSS transition of 200ms with Tailwind's default
+    // ease. Under reduced motion the squish is dropped.
     zone = SingleMotionBuilder(
       value: _pressed && widget.enabled && !widget.reduce ? 0.99 : 1.0,
-      motion: beuiSpringPress,
+      motion: const CurvedMotion(
+        Duration(milliseconds: 200),
+        Cubic(0.4, 0, 0.2, 1),
+      ),
       builder: (context, scale, child) =>
           Transform.scale(scale: scale, child: child),
       child: zone,
@@ -854,16 +943,16 @@ class _DropzoneState extends State<_Dropzone> {
     if (widget.dimmed) zone = Opacity(opacity: 0.55, child: zone);
     zone = BeuiFocusRing(
       focused: _focusVisible,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(16),
       child: zone,
     );
 
     return Semantics(
       button: true,
       enabled: widget.enabled,
-      label: 'Upload files',
-      onTap: widget.enabled ? widget.onBrowse : null,
-      child: FocusableActionDetector(
+      label: widget.inputLabel,
+      hint: '${widget.title}. ${widget.description}',
+      child: BeuiFocusableDetector(
         enabled: widget.enabled,
         mouseCursor: widget.enabled
             ? SystemMouseCursors.click
@@ -881,16 +970,21 @@ class _DropzoneState extends State<_Dropzone> {
           ),
         },
         onShowFocusHighlight: (value) => setState(() => _focusVisible = value),
-        onShowHoverHighlight: (value) => setState(() => _hovered = value),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: widget.enabled
-              ? (_) => setState(() => _pressed = true)
-              : null,
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTap: widget.enabled ? widget.onBrowse : null,
-          child: zone,
+        // Not onShowHoverHighlight: it goes quiet after a touch, on devices
+        // that have both.
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: widget.enabled
+                ? (_) => setState(() => _pressed = true)
+                : null,
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            onTap: widget.enabled ? widget.onBrowse : null,
+            child: ExcludeSemantics(child: zone),
+          ),
         ),
       ),
     );
@@ -903,6 +997,7 @@ class _Row extends StatelessWidget {
     required this.exiting,
     required this.reduce,
     required this.colors,
+    required this.t,
     required this.onRemove,
     required this.onRetry,
     required this.onExited,
@@ -914,6 +1009,9 @@ class _Row extends StatelessWidget {
   final bool exiting;
   final bool reduce;
   final BeuiColors colors;
+
+  /// The component's translator; see [beuiFileUploadMessages].
+  final BeuiTranslator t;
   final VoidCallback onRemove;
   final VoidCallback onRetry;
   final VoidCallback onExited;
@@ -934,7 +1032,10 @@ class _Row extends StatelessWidget {
         status == BeuiFileUploadStatus.success;
     final canCancel =
         status == BeuiFileUploadStatus.uploading && onCancel != null;
-    final metaBase = '${_fileKind(item)} · ${beuiFormatBytes(item.size)}';
+    final formatNumber = BeuiLocaleProvider.maybeOf(context)?.formatNumber;
+    final metaBase =
+        '${_fileKind(item)} · ${beuiFormatBytes(item.size, formatNumber: formatNumber)}';
+    // Source: the error note is appended to the same muted line, not styled.
     final metaError = status == BeuiFileUploadStatus.error ? item.error : null;
 
     final card = Container(
@@ -954,7 +1055,7 @@ class _Row extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: colors.muted,
-              borderRadius: BorderRadius.circular(12),
+              shape: BoxShape.circle, // rounded-full
             ),
             child: Icon(
               _fileIcon(item),
@@ -995,13 +1096,7 @@ class _Row extends StatelessWidget {
                                 children: [
                                   TextSpan(text: metaBase),
                                   if (metaError != null)
-                                    TextSpan(
-                                      text: ' · $metaError',
-                                      style: TextStyle(
-                                        color: colors.destructive,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
+                                    TextSpan(text: ' · $metaError'),
                                 ],
                               ),
                               maxLines: 1,
@@ -1011,22 +1106,32 @@ class _Row extends StatelessWidget {
                         ],
                       ),
                     ),
-                    _StatusIcon(status: status, reduce: reduce, colors: colors),
+                    _StatusIcon(
+                      status: status,
+                      reduce: reduce,
+                      colors: colors,
+                      t: t,
+                    ),
                     Row(
                       spacing: 4,
                       children: [
                         if (status == BeuiFileUploadStatus.error)
                           _RowAction(
                             icon: LucideIcons.rotate_ccw,
-                            label: 'Retry ${item.name}',
+                            label: t('retry', {'name': item.name}),
+                            tooltip: t('retry', {'name': item.name}),
                             colors: colors,
                             onTap: onRetry,
                           ),
+                        // Cancel stays English: the source has no cancel control.
                         _RowAction(
                           icon: LucideIcons.x,
                           label: canCancel
                               ? 'Cancel upload of ${item.name}'
-                              : 'Remove ${item.name}',
+                              : t('remove', {'name': item.name}),
+                          tooltip: canCancel
+                              ? 'Cancel upload'
+                              : t('remove', {'name': item.name}),
                           colors: colors,
                           onTap: canCancel ? onCancel! : onRemove,
                         ),
@@ -1038,7 +1143,7 @@ class _Row extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 12), // mt-3
                     child: Semantics(
-                      label: '${item.name} upload progress',
+                      label: t('progress', {'name': item.name}),
                       value: '${progress.round()}%',
                       liveRegion: status == BeuiFileUploadStatus.success,
                       child: ClipRRect(
@@ -1046,7 +1151,7 @@ class _Row extends StatelessWidget {
                         child: Container(
                           height: 6, // h-1.5
                           color: colors.muted,
-                          alignment: Alignment.centerLeft,
+                          alignment: AlignmentDirectional.centerStart,
                           // Fill eases to the new ratio (280ms EASE_OUT);
                           // reduced motion snaps.
                           child: SingleMotionBuilder(
@@ -1064,8 +1169,9 @@ class _Row extends StatelessWidget {
                                     decoration: BoxDecoration(
                                       color:
                                           status == BeuiFileUploadStatus.success
-                                          ? colors.success
-                                          : colors.foreground,
+                                          ? colors
+                                                .success // bg-success
+                                          : colors.primary, // bg-primary
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                   ),
@@ -1089,7 +1195,15 @@ class _Row extends StatelessWidget {
       reduce: reduce,
       onExited: onExited,
       translateY: (enter: 8.0, exit: -6.0),
-      child: card,
+      // Its buttons are still on screen while it folds away. A second press
+      // would report a second removal.
+      child: IgnorePointer(
+        ignoring: exiting,
+        child: ExcludeFocus(
+          excluding: exiting,
+          child: ExcludeSemantics(excluding: exiting, child: card),
+        ),
+      ),
     );
   }
 }
@@ -1200,15 +1314,20 @@ class _RejectionNotice extends StatelessWidget {
       ),
     );
 
+    // The live region carries the message as its own label: a region with no
+    // label of its own has nothing for a screen reader to say when it changes.
     return Semantics(
       liveRegion: true,
       container: true,
-      child: _HeightReveal(
-        exiting: exiting,
-        reduce: reduce,
-        onExited: onExited,
-        exitDuration: const Duration(milliseconds: 160),
-        child: card,
+      label: text,
+      child: ExcludeSemantics(
+        child: _HeightReveal(
+          exiting: exiting,
+          reduce: reduce,
+          onExited: onExited,
+          exitDuration: const Duration(milliseconds: 160),
+          child: card,
+        ),
       ),
     );
   }
@@ -1220,11 +1339,13 @@ class _StatusIcon extends StatelessWidget {
     required this.status,
     required this.reduce,
     required this.colors,
+    required this.t,
   });
 
   final BeuiFileUploadStatus status;
   final bool reduce;
   final BeuiColors colors;
+  final BeuiTranslator t;
 
   @override
   Widget build(BuildContext context) {
@@ -1249,12 +1370,7 @@ class _StatusIcon extends StatelessWidget {
         : Icon(icon, size: 16, color: color);
 
     return Semantics(
-      label: switch (status) {
-        BeuiFileUploadStatus.queued => 'Queued',
-        BeuiFileUploadStatus.uploading => 'Uploading',
-        BeuiFileUploadStatus.success => 'Uploaded',
-        BeuiFileUploadStatus.error => 'Failed',
-      },
+      label: t(status.name),
       child: SizedBox(
         width: 24,
         height: 24,
@@ -1301,12 +1417,16 @@ class _RowAction extends StatefulWidget {
   const _RowAction({
     required this.icon,
     required this.label,
+    required this.tooltip,
     required this.colors,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
+
+  /// The hover and focus hint (source `Tooltip` content).
+  final String tooltip;
   final BeuiColors colors;
   final VoidCallback onTap;
 
@@ -1316,6 +1436,7 @@ class _RowAction extends StatefulWidget {
 
 class _RowActionState extends State<_RowAction> {
   bool _hovered = false;
+  bool _pressed = false;
   bool _focusVisible = false;
 
   @override
@@ -1337,34 +1458,56 @@ class _RowActionState extends State<_RowAction> {
       ),
     );
 
-    return BeuiMinHitTarget(
-      child: Semantics(
-        button: true,
-        label: widget.label,
-        onTap: widget.onTap,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onTap();
-                return null;
-              },
-            ),
-          },
-          onShowFocusHighlight: (value) =>
-              setState(() => _focusVisible = value),
-          onShowHoverHighlight: (value) => setState(() => _hovered = value),
-          child: GestureDetector(
-            onTap: widget.onTap,
-            child: BeuiFocusRing(
-              focused: _focusVisible,
-              borderRadius: BorderRadius.circular(14),
-              child: circle,
+    // active:scale-95 is an instant CSS state with no transform transition.
+    final pressed = Transform.scale(
+      scale: _pressed ? 0.95 : 1,
+      child: BeuiFocusRing(
+        focused: _focusVisible,
+        borderRadius: BorderRadius.circular(14),
+        child: circle,
+      ),
+    );
+
+    return MergeSemantics(
+      child: BeuiTooltip(
+        content: Text(widget.tooltip),
+        child: BeuiMinHitTarget(
+          child: MergeSemantics(
+            child: Semantics(
+              button: true,
+              label: widget.label,
+              onTap: widget.onTap,
+              child: BeuiFocusableDetector(
+                mouseCursor: SystemMouseCursors.click,
+                shortcuts: const <ShortcutActivator, Intent>{
+                  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+                },
+                actions: <Type, Action<Intent>>{
+                  ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (_) {
+                      widget.onTap();
+                      return null;
+                    },
+                  ),
+                },
+                onShowFocusHighlight: (value) =>
+                    setState(() => _focusVisible = value),
+                // Not onShowHoverHighlight: it goes quiet after a touch, on devices
+                // that have both.
+                child: MouseRegion(
+                  onEnter: (_) => setState(() => _hovered = true),
+                  onExit: (_) => setState(() => _hovered = false),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (_) => setState(() => _pressed = true),
+                    onTapUp: (_) => setState(() => _pressed = false),
+                    onTapCancel: () => setState(() => _pressed = false),
+                    onTap: widget.onTap,
+                    child: pressed,
+                  ),
+                ),
+              ),
             ),
           ),
         ),

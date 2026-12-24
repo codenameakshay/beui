@@ -42,8 +42,8 @@ class _TableHandle<T> extends StatelessWidget {
       onOpenChanged: (open) =>
           state._setMenuOpen(row: isRow, id: rowId ?? column!.key, open: open),
       label: isRow
-          ? 'Row ${index + 1} options'
-          : '${column!.key} column options',
+          ? state.translator('rowOptions', {'row': index + 1})
+          : state.translator('columnOptions', {'column': column!.key}),
       colors: colors,
       width: isRow ? 8 : 24,
       height: isRow ? 24 : 8,
@@ -53,7 +53,7 @@ class _TableHandle<T> extends StatelessWidget {
             ? state.widget.onInsertRow != null
             : state.widget.onInsertColumn != null) ...[
           _TableMenuEntry(
-            label: 'Insert before',
+            label: state.translator('insertBefore'),
             icon: isRow
                 ? LucideIcons.arrow_up_to_line
                 : LucideIcons.arrow_left_to_line,
@@ -68,7 +68,7 @@ class _TableHandle<T> extends StatelessWidget {
                   ),
           ),
           _TableMenuEntry(
-            label: 'Insert after',
+            label: state.translator('insertAfter'),
             icon: isRow
                 ? LucideIcons.arrow_down_to_line
                 : LucideIcons.arrow_right_to_line,
@@ -87,7 +87,9 @@ class _TableHandle<T> extends StatelessWidget {
             ? state.widget.onDeleteRow != null
             : state.widget.onDeleteColumn != null)
           _TableMenuEntry(
-            label: isRow ? 'Delete row' : 'Delete column',
+            label: isRow
+                ? state.translator('deleteRow')
+                : state.translator('deleteColumn'),
             icon: LucideIcons.trash,
             destructive: true,
             onSelect: () => isRow

@@ -5,10 +5,12 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 import 'knockout_bracket.dart';
 
 // ── Geometry (verbatim from the source module constants) ─────────────────────
@@ -16,6 +18,19 @@ import 'knockout_bracket.dart';
 // scale it. The port keeps the same unit system: every mark is laid out in
 // viewBox units inside a 760×760 stage that is then scaled to the rendered
 // width, so all the constants below transfer with no re-derivation.
+
+/// English defaults for [BeuiKnockoutWheel]. Pass its `labels` to override one,
+/// or a [BeuiLocaleProvider] to translate the whole app.
+const Map<String, String> beuiKnockoutWheelMessages = {
+  'label': 'Tournament wheel',
+  'labelWithChampion': 'Tournament wheel, won by {team}',
+  'tbd': 'TBD',
+  'versus': '{home} v {away}',
+  'result': '{teams} · {home}–{away}',
+  'resultPenalties':
+      '{teams} · {home}–{away} ({homePenalties}–{awayPenalties} pens)',
+  'caption': '{round} · {match}',
+};
 
 const double _size = 760;
 const double _center = _size / 2;
@@ -99,7 +114,8 @@ Offset _polar(double radius, double deg) {
 /// they are both drawn and read out, so the label a screen reader gets matches.
 String _keepTogether(String text) => text.replaceAll(' ', ' ');
 
-String _teamName(BeuiMatchSide side) => _keepTogether(side.team?.name ?? 'TBD');
+String _teamName(BeuiMatchSide side, BeuiTranslator t) =>
+    _keepTogether(side.team?.name ?? t('tbd'));
 
 BeuiMatchSide? _winnerSide(BeuiMatch match) => switch (match.winner) {
   BeuiMatchWinner.home => match.home,
@@ -109,15 +125,26 @@ BeuiMatchSide? _winnerSide(BeuiMatch match) => switch (match.winner) {
 
 /// Teams · score, in the order they were played. The round is prepended by the
 /// caller that has it (source `matchLabel`).
-String _wheelMatchLabel(BeuiMatch match) {
-  final teams = '${_teamName(match.home)} v ${_teamName(match.away)}';
+String _wheelMatchLabel(BeuiMatch match, BeuiTranslator t) {
+  final teams = t('versus', {
+    'home': _teamName(match.home, t),
+    'away': _teamName(match.away, t),
+  });
   final home = match.home.score;
   final away = match.away.score;
   if (home == null || away == null) return teams;
-  final pens = match.home.penalties != null && match.away.penalties != null
-      ? ' (${match.home.penalties}–${match.away.penalties} pens)'
-      : '';
-  return '$teams · $home–$away$pens';
+  final homePens = match.home.penalties;
+  final awayPens = match.away.penalties;
+  if (homePens != null && awayPens != null) {
+    return t('resultPenalties', {
+      'teams': teams,
+      'home': home,
+      'away': away,
+      'homePenalties': homePens,
+      'awayPenalties': awayPens,
+    });
+  }
+  return t('result', {'teams': teams, 'home': home, 'away': away});
 }
 
 // ── Wheel model ──────────────────────────────────────────────────────────────
@@ -175,7 +202,7 @@ class _Wheel {
 /// Walks the match tree from the final outward, laying every node on a ring and
 /// splitting each parent's wedge between its two feeders — the port of the
 /// source `buildWheel`.
-_Wheel _buildWheel(List<BeuiBracketRound> rounds) {
+_Wheel _buildWheel(List<BeuiBracketRound> rounds, BeuiTranslator t) {
   final layers = rounds.length;
   // An empty or malformed catalog renders nothing rather than throwing on the
   // way to the hub.
@@ -200,7 +227,7 @@ _Wheel _buildWheel(List<BeuiBracketRound> rounds) {
       center: const Offset(_center, _center),
       r: _hubR,
       team: champion,
-      label: _wheelMatchLabel(finalMatch),
+      label: _wheelMatchLabel(finalMatch, t),
       round: rounds[layers - 1].name,
     ),
   );
@@ -242,7 +269,7 @@ _Wheel _buildWheel(List<BeuiBracketRound> rounds) {
               center: _polar(radius, childAngle),
               r: r,
               team: _winnerSide(feeder)?.team,
-              label: _wheelMatchLabel(feeder),
+              label: _wheelMatchLabel(feeder, t),
               round: feederRound!.name,
             )
           : _WheelNode(
@@ -253,7 +280,8 @@ _Wheel _buildWheel(List<BeuiBracketRound> rounds) {
               center: _polar(radius, childAngle),
               r: r,
               team: (side == 0 ? match.home : match.away).team,
-              label: (side == 0 ? match.home : match.away).team?.name ?? 'TBD',
+              label:
+                  (side == 0 ? match.home : match.away).team?.name ?? t('tbd'),
               round: null,
             );
       nodes.add(node);
@@ -392,6 +420,7 @@ class BeuiKnockoutWheel extends StatefulWidget {
     required this.rounds,
     this.initialRound = 0,
     this.flagBuilder,
+    this.labels,
     super.key,
   });
 
@@ -407,6 +436,11 @@ class BeuiKnockoutWheel extends StatefulWidget {
   /// the Round of 16. Defaults to 0 (the whole tree); clamped to the valid
   /// range.
   final int initialRound;
+
+  /// Overrides for the built-in strings, over [BeuiLocaleProvider] and the
+  /// English defaults in [beuiKnockoutWheelMessages]. Captions and the
+  /// screen-reader labels of the marks are built from these.
+  final Map<String, String>? labels;
 
   /// Builds a team's crest, drawn on the node's disc and clipped to a circle.
   /// The slot is the full disc (`2 · r` on a side), so pass
@@ -444,22 +478,22 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
   String? _pointed;
   String? _focused;
 
+  // A finger never leaves the mark it lit, so while one holds a pin the next tap
+  // that is not on a mark ends it.
+  bool _pinned = false;
+
   String? get _active => _pointed ?? _focused;
 
-  @override
-  void initState() {
-    super.initState();
-    _rebuild();
-  }
+  /// The strings in force for this build. Null until the first build, because
+  /// the translator needs a context.
+  BeuiTranslator? _translator;
+  BeuiTranslator get _t => _translator!;
 
-  @override
-  void didUpdateWidget(BeuiKnockoutWheel old) {
-    super.didUpdateWidget(old);
-    if (!identical(old.rounds, widget.rounds) ||
-        old.initialRound != widget.initialRound) {
-      _rebuild();
-    }
-  }
+  // What the model was last built from. Captions and labels are strings, so a
+  // new translator (or a new `labels` map) rebuilds the model as a new draw does.
+  String? _builtFor;
+  List<BeuiBracketRound>? _builtRounds;
+  int? _builtInitial;
 
   @override
   void dispose() {
@@ -467,6 +501,25 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
       node.dispose();
     }
     super.dispose();
+  }
+
+  /// The resolved strings, joined: a change to any of them is a change to the
+  /// labels the model holds.
+  String _signature(BeuiTranslator t) =>
+      [for (final key in beuiKnockoutWheelMessages.keys) t(key)].join('\u0000');
+
+  /// Rebuilds the model when the draw, the round or the strings change.
+  void _sync() {
+    final signature = _signature(_t);
+    if (signature == _builtFor &&
+        identical(widget.rounds, _builtRounds) &&
+        widget.initialRound == _builtInitial) {
+      return;
+    }
+    _builtFor = signature;
+    _builtRounds = widget.rounds;
+    _builtInitial = widget.initialRound;
+    _rebuild();
   }
 
   /// Everything downstream reads the trimmed catalog, so the kept round's own
@@ -482,7 +535,7 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
 
   void _rebuild() {
     final rounds = _visibleRounds;
-    _wheel = _buildWheel(rounds);
+    _wheel = _buildWheel(rounds, _t);
     _winners = _championPath(rounds);
 
     _byId
@@ -508,7 +561,10 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
     for (final node in _wheel.nodes) {
       _focusNodes.putIfAbsent(node.id, () => FocusNode(debugLabel: node.id));
     }
-    if (_pointed != null && !_byId.containsKey(_pointed)) _pointed = null;
+    if (_pointed != null && !_byId.containsKey(_pointed)) {
+      _pointed = null;
+      _pinned = false;
+    }
     if (_focused != null && !_byId.containsKey(_focused)) _focused = null;
   }
 
@@ -543,9 +599,17 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
   // that just took the slot.
   void _setPointed(String id, {required bool pointed}) {
     if (pointed) {
-      if (_pointed != id) setState(() => _pointed = id);
+      if (_pointed != id) {
+        setState(() {
+          _pointed = id;
+          _pinned = false;
+        });
+      }
     } else if (_pointed == id) {
-      setState(() => _pointed = null);
+      setState(() {
+        _pointed = null;
+        _pinned = false;
+      });
     }
   }
 
@@ -558,8 +622,16 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
   }
 
   void _toggle(String id) {
-    setState(() => _pointed = _pointed == id ? null : id);
+    setState(() {
+      _pointed = _pointed == id ? null : id;
+      _pinned = _pointed != null;
+    });
     if (_pointed == null) _focusNodes[id]?.unfocus();
+  }
+
+  void _unpin() {
+    if (!_pinned) return;
+    _toggle(_pointed!);
   }
 
   /// Round · teams · score for a decided match; a rim node is just a team. A
@@ -567,15 +639,22 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
   /// place (source `captions`).
   String _caption(_WheelNode node) {
     final team = node.team;
-    if (team == null) return 'TBD';
+    if (team == null) return _t('tbd');
     final round = node.round;
     return round == null
         ? team.name
-        : '${_keepTogether(round)} · ${node.label}';
+        : _t('caption', {'round': _keepTogether(round), 'match': node.label});
   }
 
   @override
   Widget build(BuildContext context) {
+    _translator = BeuiTranslator.of(
+      context,
+      'knockoutWheel',
+      beuiKnockoutWheelMessages,
+      widget.labels,
+    );
+    _sync();
     final colors = BeuiColors.resolve(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
@@ -612,8 +691,9 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
             Positioned.fill(
               child: Semantics(
                 image: true,
-                label:
-                    'Tournament wheel${champion != null ? ', won by ${champion.name}' : ''}',
+                label: champion != null
+                    ? _t('labelWithChampion', {'team': champion.name})
+                    : _t('label'),
                 child: ExcludeSemantics(
                   child: Transform.scale(
                     scale: k,
@@ -669,6 +749,14 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
                 ),
               ),
             ),
+            if (_pinned)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: _unpin,
+                ),
+              ),
             // An invisible hit area per mark, laid over the painted wheel in
             // screen units so it tracks the stage as it scales.
             for (final node in nodes)
@@ -713,7 +801,11 @@ class _BeuiKnockoutWheelState extends State<BeuiKnockoutWheel> {
               minWidth: available.isFinite ? available : 0,
             ),
             child: Center(
-              child: SizedBox(width: side, height: side, child: stage),
+              child: TapRegion(
+                consumeOutsideTaps: _pinned,
+                onTapOutside: _pinned ? (_) => _unpin() : null,
+                child: SizedBox(width: side, height: side, child: stage),
+              ),
             ),
           ),
         );
@@ -981,7 +1073,7 @@ class _WheelMark extends StatelessWidget {
         textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: math.max(node.r * 0.8, _initialsMin),
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w500, // font-medium
           height: 1,
           color: colors.mutedForeground,
         ),
@@ -1097,14 +1189,30 @@ class _WheelAnchor extends StatefulWidget {
 }
 
 class _WheelAnchorState extends State<_WheelAnchor> {
-  bool _focusVisible = false;
+  bool _focused = false;
   PointerDeviceKind? _lastKind;
 
   @override
   void initState() {
     super.initState();
     _syncTabStop();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
   }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (mounted) setState(() {});
+  }
+
+  /// Keyboard focus only: a click that lands on a mark shows no ring.
+  bool get _focusVisible => _focused && BeuiInputModality.keyboard.value;
 
   @override
   void didUpdateWidget(_WheelAnchor old) {
@@ -1135,11 +1243,10 @@ class _WheelAnchorState extends State<_WheelAnchor> {
       child: FocusableActionDetector(
         focusNode: widget.focusNode,
         mouseCursor: SystemMouseCursors.click,
-        onShowFocusHighlight: (focused) {
-          if (_focusVisible != focused) setState(() => _focusVisible = focused);
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+          widget.onFocusNode(widget.node.id, focused: focused);
         },
-        onFocusChange: (focused) =>
-            widget.onFocusNode(widget.node.id, focused: focused),
         shortcuts: const {
           SingleActivator(LogicalKeyboardKey.arrowUp): _ArrowIntent(_Arrow.up),
           SingleActivator(LogicalKeyboardKey.arrowDown): _ArrowIntent(
@@ -1240,17 +1347,28 @@ class _Caption extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors.background,
           border: Border.all(color: colors.border),
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: [
+          borderRadius: BorderRadius.circular(16), // rounded-2xl
+          // Tailwind `shadow-lg`, black in both themes.
+          boxShadow: const [
             BoxShadow(
-              color: colors.foreground.withValues(alpha: 0.12),
-              blurRadius: 15,
-              offset: const Offset(0, 10),
+              color: Color(0x1A000000),
+              blurRadius: 12.12,
+              spreadRadius: -3,
+              offset: Offset(0, 10),
+            ),
+            BoxShadow(
+              color: Color(0x1A000000),
+              blurRadius: 4.33,
+              spreadRadius: -4,
+              offset: Offset(0, 4),
             ),
           ],
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 4,
+          ), // px-3 py-1
           child: Text(
             text,
             textAlign: TextAlign.center,

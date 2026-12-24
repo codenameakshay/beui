@@ -6,6 +6,7 @@ import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_input_modality.dart';
 
 /// One row of a [BeuiBouncyAccordion].
 ///
@@ -75,10 +76,11 @@ const _contentOpenSpring = SpringMotion(
   SpringDescription(mass: 1, stiffness: 300.1, damping: 23.56),
 );
 
-/// Panel height **closing** (source `CONTENT_CLOSE_TRANSITION`, 0.46 / 0.26) —
-/// quicker and tighter than the open, so exits beat entrances.
+/// Panel height **closing**, and the rows below it (source `CLOSE_TRANSITION`,
+/// 0.55 / 0.38). It is the row curve, so on close the card, its panel and the
+/// rows under it bounce together and never overlap.
 const _contentCloseSpring = SpringMotion(
-  SpringDescription(mass: 1, stiffness: 423.3, damping: 30.45),
+  SpringDescription(mass: 1, stiffness: 382.9, damping: 24.26),
 );
 
 /// Chevron rotation (source `CHEVRON_TRANSITION`, 0.42 / 0.28).
@@ -153,6 +155,14 @@ class _BeuiBouncyAccordionState extends State<BeuiBouncyAccordion> {
   void initState() {
     super.initState();
     _internalValue = widget.defaultValue;
+  }
+
+  @override
+  void didUpdateWidget(BeuiBouncyAccordion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A controlled value that goes back to null drops the control and clears
+    // the open row, rather than reopening one from before control began.
+    if (oldWidget.value != null && widget.value == null) _internalValue = null;
   }
 
   void _toggle(String id) {
@@ -230,14 +240,28 @@ class _AccordionRowState extends State<_AccordionRow> {
   final GlobalKey _contentKey = GlobalKey();
   double _contentHeight = 0;
 
-  /// Keyboard focus-visible state (source `focus-visible:bg-muted/25`). Hover is
-  /// intentionally NOT tracked — the source button has no hover background.
+  /// Whether the trigger has focus. Keyboard focus draws an outline, shown only
+  /// when the last input was the keyboard. Hover is intentionally NOT tracked:
+  /// the source button has no hover style.
   bool _focused = false;
 
   @override
   void initState() {
     super.initState();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
+    super.dispose();
+  }
+
+  void _onModality() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -277,20 +301,28 @@ class _AccordionRowState extends State<_AccordionRow> {
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), // px-5 pb-5
       child: DefaultTextStyle.merge(
         style: TextStyle(
-          fontSize: 15,
-          height: 24 / 15, // leading-6
+          fontSize: 14, // text-sm
+          height: 24 / 14, // leading-6
           color: colors.mutedForeground,
         ),
         child: item.description ?? const SizedBox.shrink(),
       ),
     );
 
+    // A closed panel is inert, as in the source (`inert` and aria-hidden): its
+    // controls cannot take focus and its text is not read out.
     final panel = ClipRect(
       child: _morph(
         targetHeight,
         heightMotion,
         reduce,
-        _fadingContent(content),
+        ExcludeFocus(
+          excluding: !widget.open,
+          child: ExcludeSemantics(
+            excluding: !widget.open,
+            child: _fadingContent(content),
+          ),
+        ),
       ),
     );
 
@@ -431,7 +463,7 @@ class _AccordionRowState extends State<_AccordionRow> {
             Expanded(
               child: DefaultTextStyle.merge(
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: 16, // text-base
                   fontWeight: FontWeight.w500,
                   color: colors.foreground,
                 ),
@@ -468,16 +500,19 @@ class _AccordionRowState extends State<_AccordionRow> {
       ),
     );
 
-    // Focus-visible background only (source `focus-visible:bg-muted/25`); no
-    // hover splash — the source button has none, and an InkWell paints its ink
-    // on the ancestor Material (outside this row's rounded clip), so its hover
-    // ignored the corners. This bg is inside the clipped surface, so it rounds
-    // correctly. transition-colors → a short colour tween.
-    final body = AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
-      color: _focused && !item.disabled
-          ? colors.muted.withValues(alpha: 0.25)
-          : Colors.transparent,
+    // Keyboard focus draws a 2px outline inset into the trigger, at 14px so it
+    // stays concentric with the card's 16px corners (source
+    // `focus-visible:outline-2 -outline-offset-2`). A fill would vanish against
+    // the card colour, so this is a border. No hover style: the source has none.
+    final focusVisible =
+        _focused && BeuiInputModality.keyboard.value && !item.disabled;
+    final body = Container(
+      foregroundDecoration: focusVisible
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.mutedForeground, width: 2),
+            )
+          : null,
       child: row,
     );
 
@@ -490,7 +525,7 @@ class _AccordionRowState extends State<_AccordionRow> {
         mouseCursor: item.disabled
             ? MouseCursor.defer
             : SystemMouseCursors.click,
-        onShowFocusHighlight: (focused) {
+        onFocusChange: (focused) {
           if (mounted) setState(() => _focused = focused);
         },
         actions: <Type, Action<Intent>>{

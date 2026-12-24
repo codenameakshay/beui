@@ -66,8 +66,10 @@ void main() {
         beuiTestApp(BeuiCommandPalette(items: _items([]))),
       );
       await _openWithShortcut(tester);
-      expect(find.text('ACTIONS'), findsOneWidget);
-      expect(find.text('LINKS'), findsOneWidget);
+      // Upstream draws the group label as written (`{entry.group}`, text-xs),
+      // not uppercased.
+      expect(find.text('Actions'), findsOneWidget);
+      expect(find.text('Links'), findsOneWidget);
     });
 
     testWidgets('Esc closes the palette', (tester) async {
@@ -81,16 +83,16 @@ void main() {
       expect(find.text('New file'), findsNothing);
     });
 
-    testWidgets('fuzzy filter matches subsequences and keywords', (
-      tester,
-    ) async {
+    testWidgets('filter matches word starts and keywords', (tester) async {
       await tester.pumpWidget(
         beuiTestApp(BeuiCommandPalette(items: _items([]))),
       );
       await _openWithShortcut(tester);
-      await tester.enterText(find.byType(EditableText), 'gh');
+      // Upstream command-search.ts replaced the subsequence match, so "gh" no
+      // longer finds GitHub.
+      await tester.enterText(find.byType(EditableText), 'git');
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('GitHub'), findsOneWidget); // g…h subsequence
+      expect(find.text('GitHub'), findsOneWidget);
       expect(find.text('New file'), findsNothing);
 
       await tester.enterText(find.byType(EditableText), 'repo');
@@ -212,6 +214,41 @@ void main() {
         closeTo(first.top, 1),
         reason: 'and back up again',
       );
+    });
+
+    testWidgets('a key chip is 20px tall, not the height of its row', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(BeuiCommandPalette(items: _items([]))),
+      );
+      await _openWithShortcut(tester);
+
+      // The chip is the nearest DecoratedBox around the hint '⌘N'.
+      final chip = find.ancestor(
+        of: find.text('⌘N'),
+        matching: find.byType(DecoratedBox),
+      );
+      expect(tester.getSize(chip.first).height, closeTo(20, 0.5));
+    });
+
+    testWidgets('row labels keep the theme font, not the default one', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(BeuiCommandPalette(items: _items([]))),
+      );
+      await _openWithShortcut(tester);
+
+      // AnimatedDefaultTextStyle replaces the style rather than merging into it,
+      // which dropped the app's font family from every row.
+      final rowFamily = DefaultTextStyle.of(
+        tester.element(find.text('New file')),
+      ).style.fontFamily;
+      final inputFamily = DefaultTextStyle.of(
+        tester.element(find.byType(EditableText)),
+      ).style.fontFamily;
+      expect(rowFamily, inputFamily);
     });
   });
 }

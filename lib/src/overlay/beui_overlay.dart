@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,54 @@ typedef BeuiOverlayBuilder =
       Animation<double> animation,
       LayerLink link,
     );
+
+/// The tap regions of the surfaces this subtree sits in, outermost first. A
+/// [BeuiOverlay] opened from here joins them all, so a press in a menu inside a
+/// popover is not a press outside the popover (source `inLayerAbove`).
+class BeuiTapGroups extends InheritedWidget {
+  /// Adds [groups] to everything below.
+  const BeuiTapGroups({required this.groups, required super.child, super.key});
+
+  /// The [TapRegion.groupId]s.
+  final List<Object> groups;
+
+  /// The groups around [context], or none.
+  static List<Object> of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BeuiTapGroups>()?.groups ??
+      const [];
+
+  @override
+  bool updateShouldNotify(BeuiTapGroups old) => !listEquals(groups, old.groups);
+}
+
+/// The text style around [child] without its line limit. A panel opened from a
+/// one-line row, such as a table cell, is not part of that line.
+class BeuiPanelText extends StatelessWidget {
+  /// Lets the text in [child] wrap again.
+  const BeuiPanelText({required this.child, super.key});
+
+  /// The panel.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final around = DefaultTextStyle.of(context);
+    return DefaultTextStyle(
+      style: around.style,
+      textAlign: around.textAlign,
+      textWidthBasis: around.textWidthBasis,
+      textHeightBehavior: around.textHeightBehavior,
+      child: child,
+    );
+  }
+}
+
+/// The screen in [box]'s own coordinates, so a panel drawn in them can be kept
+/// on the screen inside a scaled ancestor too.
+Rect beuiScreenIn(RenderBox box, Size screen) => Rect.fromPoints(
+  box.globalToLocal(Offset.zero),
+  box.globalToLocal(screen.bottomRight(Offset.zero)),
+);
 
 /// The shared overlay foundation for beUI — the single seam every floating
 /// surface (tooltip, drawer, bottom-sheet, modal, command-palette, create-menu)
@@ -36,12 +85,13 @@ class BeuiOverlay extends StatefulWidget {
   const BeuiOverlay({
     required this.open,
     required this.overlayBuilder,
-    required this.child,
+    this.child,
     this.onDismiss,
     this.barrier = true,
     this.barrierColor,
     this.barrierBlur = 0,
     this.barrierDismissible = true,
+    this.barrierLabel,
     this.barrierEnterDuration,
     this.barrierExitDuration,
     this.barrierCurve = Curves.linear,
@@ -58,8 +108,9 @@ class BeuiOverlay extends StatefulWidget {
   /// Builds the floating content.
   final BeuiOverlayBuilder overlayBuilder;
 
-  /// The trigger / anchor subtree, always in the tree.
-  final Widget child;
+  /// The trigger / anchor subtree, always in the tree. Null for a surface with
+  /// no anchor, such as a modal: the overlay then takes no room where it sits.
+  final Widget? child;
 
   /// Called on barrier tap or Esc. The consumer should set [open] to false.
   final VoidCallback? onDismiss;
@@ -75,6 +126,10 @@ class BeuiOverlay extends StatefulWidget {
 
   /// Whether tapping the barrier dismisses.
   final bool barrierDismissible;
+
+  /// What a screen reader calls the barrier, such as "Close". It is then a
+  /// button that dismisses. Null leaves the barrier silent.
+  final String? barrierLabel;
 
   /// How long the barrier fades in. Defaults to [enterDuration] (the barrier
   /// rides the panel's clock).
@@ -92,7 +147,8 @@ class BeuiOverlay extends StatefulWidget {
   /// 1 → [barrierSaturation] along the barrier fade. `1` (default) disables it.
   final double barrierSaturation;
 
-  /// Trap focus within the overlay while open.
+  /// Trap focus within the overlay while open. Focus moves in when it opens and
+  /// goes back to whatever had it when it starts to close.
   final bool trapFocus;
 
   /// Enter animation duration.
@@ -110,12 +166,22 @@ class _BeuiOverlayState extends State<BeuiOverlay>
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
 
+  /// Keeps an open portal alive when [BeuiOverlay.child] comes or goes, which
+  /// moves it to another depth in the tree.
+  final GlobalKey _portalKey = GlobalKey();
+
   /// The node wrapping the overlay content, so we can ask whether focus is
   /// currently *inside* this overlay. See [_handleGlobalEscape].
   final FocusNode _overlayFocus = FocusNode(
     debugLabel: 'BeuiOverlay',
     skipTraversal: true,
   );
+
+  /// The trap itself. See [_moveFocusIn].
+  final FocusScopeNode _trap = FocusScopeNode(debugLabel: 'BeuiOverlay trap');
+
+  /// What had focus when a focus-trapping overlay opened.
+  FocusNode? _opener;
   // Raw AnimationControllers, not `motor`: `overlayBuilder` hands callers a
   // plain `Animation<double>` to drive their own entrance, which is the
   // framework type these controllers already produce for free.
@@ -130,6 +196,10 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     _controller =
         AnimationController(
           vsync: this,
+          // With the system's "remove animations" on, Flutter would run this at
+          // a twentieth of its time. Panels drop their movement themselves, and
+          // keep their fades.
+          animationBehavior: AnimationBehavior.preserve,
           duration: widget.enterDuration,
           reverseDuration: widget.exitDuration,
         )..addStatusListener((status) {
@@ -139,6 +209,7 @@ class _BeuiOverlayState extends State<BeuiOverlay>
         });
     _barrier = AnimationController(
       vsync: this,
+      animationBehavior: AnimationBehavior.preserve,
       duration: widget.barrierEnterDuration ?? widget.enterDuration,
       reverseDuration: widget.barrierExitDuration ?? widget.exitDuration,
     );
@@ -165,15 +236,45 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     }
   }
 
+  /// Moves focus into a trapping overlay once its content is built. `autofocus`
+  /// alone does not do it: that gives way when something already has focus,
+  /// which is the usual case, since a focused button opened the overlay.
+  void _moveFocusIn() {
+    if (!widget.trapFocus) return;
+    final primary = FocusManager.instance.primaryFocus;
+    _opener = primary is FocusScopeNode ? null : primary;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.open || _overlayFocus.hasFocus) return;
+      _trap.requestFocus();
+    });
+  }
+
+  /// Hands focus back to what opened the overlay, unless it has already moved
+  /// somewhere else. Without an opener that can take it, focus still leaves: a
+  /// second Enter must not press a button in a dialog that is fading out.
+  void _returnFocus() {
+    final opener = _opener;
+    _opener = null;
+    if (!widget.trapFocus || !_overlayFocus.hasFocus) return;
+    if (opener?.context != null && opener!.canRequestFocus) {
+      opener.requestFocus();
+    } else {
+      _trap.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+    }
+  }
+
   void _scheduleShow({bool jumpToEnd = false}) {
     if (_portal.isShowing) {
+      // Reopened while it was closing.
       _controller.forward();
       _barrier.forward();
+      _moveFocusIn();
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.open) return;
       _portal.show();
+      _moveFocusIn();
       if (jumpToEnd) {
         _controller.value = 1;
         _barrier.value = 1;
@@ -197,6 +298,7 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     } else if (!widget.open && old.open) {
       _controller.reverse();
       _barrier.reverse();
+      _returnFocus();
     }
     // Deregisters as soon as `open` flips false, so Esc never re-dismisses an
     // overlay that is already playing its exit.
@@ -208,12 +310,21 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     _escapeStack.remove(this);
     _uninstallEscapeHandlerIfEmpty();
     _overlayFocus.dispose();
+    _trap.dispose();
     _controller.dispose();
     _barrier.dispose();
     super.dispose();
   }
 
   void _dismiss() => widget.onDismiss?.call();
+
+  /// Esc arriving through the focus tree. An overlay opened on top of this one
+  /// owns the key, even though focus may still sit in here.
+  void _dismissFromFocus() {
+    if (!widget.open) return;
+    if (_escapeStack.isNotEmpty && _escapeStack.last != this) return;
+    _dismiss();
+  }
 
   // ---------------------------------------------------------------------
   // Esc without a focus trap
@@ -232,11 +343,12 @@ class _BeuiOverlayState extends State<BeuiOverlay>
   // focus-trapping overlays (a modal's descendants must still be able to
   // handle Esc first). Two rules keep the two paths from fighting:
   //
-  //  1. Only overlays that cannot use the focus path register here
-  //     (`trapFocus: false`), and only when there is something to dismiss.
-  //  2. If focus *has* landed inside this overlay anyway — the roving-focus
-  //     menus do exactly this — the focus path will fire, so the global
-  //     handler stands down rather than dismissing twice.
+  //  1. Every open overlay with something to dismiss registers here, trapping
+  //     or not, and only the topmost answers. `HardwareKeyboard` runs its
+  //     handlers *and* the focus tree for one event, so without the shared
+  //     stack a menu inside a modal would close both (source `lib/layers.ts`).
+  //  2. If focus sits inside the topmost overlay, the focus path will fire, so
+  //     the global handler stands down rather than dismissing twice.
   //
   // The registry is a stack, so with several dismissible surfaces open only
   // the topmost (most recently opened) closes — the behaviour a user expects
@@ -256,11 +368,8 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     return true;
   }
 
-  /// True when this overlay cannot rely on the focus tree for Esc.
-  bool get _needsGlobalEscape => !widget.trapFocus && widget.onDismiss != null;
-
   void _syncEscapeRegistration() {
-    if (widget.open && _needsGlobalEscape) {
+    if (widget.open && widget.onDismiss != null) {
       if (_escapeStack.contains(this)) return;
       _escapeStack.add(this);
       if (!_escapeHandlerInstalled) {
@@ -326,10 +435,28 @@ class _BeuiOverlayState extends State<BeuiOverlay>
                   }
                   scrim = BackdropFilter(filter: filter, child: scrim);
                 }
-                return GestureDetector(
+                final onTap = widget.barrierDismissible ? _dismiss : null;
+                // Without a name of its own, Flutter's word for a barrier.
+                final label =
+                    widget.barrierLabel ??
+                    Localizations.of<MaterialLocalizations>(
+                      context,
+                      MaterialLocalizations,
+                    )?.modalBarrierDismissLabel;
+                final barrier = GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: widget.barrierDismissible ? _dismiss : null,
+                  // Without a tap it has nothing to say either.
+                  excludeFromSemantics: label != null || onTap == null,
+                  onTap: onTap,
                   child: scrim,
+                );
+                if (label == null || onTap == null) return barrier;
+                return Semantics(
+                  container: true,
+                  button: true,
+                  label: label,
+                  onTap: onTap,
+                  child: barrier,
                 );
               },
             ),
@@ -339,17 +466,34 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     );
 
     if (widget.trapFocus) {
-      content = FocusScope(autofocus: true, child: content);
+      content = FocusScope(
+        node: _trap,
+        autofocus: true,
+        includeSemantics: false,
+        child: content,
+      );
     }
 
+    for (final group in BeuiTapGroups.of(this.context)) {
+      content = TapRegion(groupId: group, child: content);
+    }
+
+    content = BeuiPanelText(child: content);
+
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _dismiss},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _dismissFromFocus,
+      },
       child: Focus(
         focusNode: _overlayFocus,
         canRequestFocus: widget.trapFocus,
-        includeSemantics: widget.trapFocus,
+        // It holds focus until something inside takes it, and has no name: a
+        // reader would stop on the whole screen and say nothing.
+        includeSemantics: false,
         autofocus: widget.trapFocus,
-        child: content,
+        // A closing overlay lets go at once: the page beneath takes the next tap
+        // while the exit still plays (source `PresenceGate`).
+        child: IgnorePointer(ignoring: !widget.open, child: content),
       ),
     );
   }
@@ -369,16 +513,39 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     ]);
   }
 
+  /// Whether there is no anchor to speak of. Callers used to pass an empty box.
+  bool get _detached => switch (widget.child) {
+    null => true,
+    SizedBox(width: 0, height: 0, child: null) => true,
+    _ => false,
+  };
+
   @override
   Widget build(BuildContext context) {
-    return CompositedTransformTarget(
-      link: _link,
-      child: OverlayPortal(
-        controller: _portal,
-        overlayLocation: OverlayChildLocation.rootOverlay,
-        overlayChildBuilder: _buildOverlay,
-        child: widget.child,
-      ),
+    final detached = _detached;
+    Widget portal = OverlayPortal(
+      key: _portalKey,
+      controller: _portal,
+      overlayLocation: OverlayChildLocation.rootOverlay,
+      overlayChildBuilder: _buildOverlay,
+      child: detached ? const SizedBox.square(dimension: 1) : widget.child,
     );
+    if (detached) {
+      // Flutter files the overlay's semantics under this spot in the tree, and
+      // drops everything under a node with an empty rectangle. On an empty box
+      // the whole surface would be missing for a screen reader, so the portal
+      // keeps one invisible pixel that takes no room.
+      portal = SizedBox.shrink(
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: 1,
+          maxWidth: 1,
+          minHeight: 1,
+          maxHeight: 1,
+          child: portal,
+        ),
+      );
+    }
+    return CompositedTransformTarget(link: _link, child: portal);
   }
 }

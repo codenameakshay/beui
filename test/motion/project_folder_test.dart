@@ -91,14 +91,14 @@ void main() {
         final button = find.bySemanticsLabel('Brand direction');
         await tester.tap(button);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 560));
+        await tester.pumpAndSettle();
         expect(find.text('5 files'), findsNWidgets(2));
-        expect(find.byTooltip('Close Brand direction'), findsOneWidget);
+        expect(find.bySemanticsLabel('Close Brand direction'), findsOneWidget);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 560));
-        expect(find.byTooltip('Close Brand direction'), findsNothing);
+        expect(find.bySemanticsLabel('Close Brand direction'), findsNothing);
         expect(
           tester.binding.focusManager.primaryFocus?.debugLabel,
           'BeuiProjectFolder',
@@ -123,7 +123,7 @@ void main() {
         await tester.pump();
         expect(openChanges, [true]);
         expect(expandedChanges, [true]);
-        expect(find.byTooltip('Close Brand direction'), findsNothing);
+        expect(find.bySemanticsLabel('Close Brand direction'), findsNothing);
       },
     );
 
@@ -133,7 +133,7 @@ void main() {
       await tester.tap(find.byType(BeuiProjectFolder));
       await tester.pump();
       expect(clicks, 0);
-      expect(find.byTooltip('Close Brand direction'), findsNothing);
+      expect(find.bySemanticsLabel('Close Brand direction'), findsNothing);
     });
 
     testWidgets('reduced motion opens the overlay without card movement', (
@@ -143,7 +143,7 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Brand direction'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
-      expect(find.byTooltip('Close Brand direction'), findsOneWidget);
+      expect(find.bySemanticsLabel('Close Brand direction'), findsOneWidget);
       final overlayPreview = tester.getRect(find.text('A').last);
       expect(overlayPreview.left, greaterThanOrEqualTo(0));
     });

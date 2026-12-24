@@ -417,12 +417,19 @@ Widget _popLayout(Widget? current, List<Widget> previous) => Stack(
   children: [
     for (final p in previous)
       Positioned(
+        key: p.key,
         left: 0,
         top: 0,
         bottom: 0,
-        child: Center(child: p), // vertically centred, natural width
+        child: Center(widthFactor: 1, child: p), // centred, natural width
       ),
-    ?current,
+    // The same wrappers as above, so a spinner on its way out does not start
+    // over.
+    if (current != null)
+      Positioned(
+        key: current.key,
+        child: Center(widthFactor: 1, heightFactor: 1, child: current),
+      ),
   ],
 );
 
@@ -531,7 +538,7 @@ class _RollTransition extends StatefulWidget {
 }
 
 class _RollTransitionState extends State<_RollTransition> {
-  static const double _blurSigma = 3; // source blur(6px) → sigma 3
+  static final double _blurSigma = beuiBlurSigma(3); // source ROLL_BLUR
   static const double _enterMs = 420; // opacity/blur window (= switch duration)
   static const double _rotateMs = 280; // rotate-in window
   static const double _maxRotate = 8 * math.pi / 180; // 8°
@@ -667,7 +674,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
           // Triangle wave 0→1→0 over the loop, eased.
           final raw = _controller.value;
           final tri = raw < 0.5 ? raw * 2 : (1 - raw) * 2;
-          final e = Curves.easeInOut.transform(tri);
+          final e = beuiEaseInOut.transform(tri);
           final scale = 0.94 + 0.14 * e; // 0.94 → 1.08
           final opacity = 0.08 + 0.08 * e; // 0.08 → 0.16
           return Transform.scale(

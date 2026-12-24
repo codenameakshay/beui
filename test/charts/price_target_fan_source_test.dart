@@ -762,7 +762,7 @@ void main() {
       );
       expect(panel, findsOneWidget);
       final initial = tester.getRect(panel);
-      expect(initial.width, closeTo(148, .01));
+      expect(initial.width, closeTo(152, .01));
       expect(initial.height, greaterThan(20));
       expect(initial.left, greaterThanOrEqualTo(0));
       expect(initial.right, lessThanOrEqualTo(360));

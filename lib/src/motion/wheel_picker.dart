@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/beui_colors.dart';
+import '_input_modality.dart';
+import '_press_target.dart';
 
 // Source `wheel-picker.tsx` builds an iOS-style drum by hand out of DOM
 // transforms and a bespoke physics loop — it deliberately does NOT reuse the
@@ -199,7 +201,10 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
   late final FixedExtentScrollController _controller;
   late int _selected;
   late final FocusNode _focusNode = FocusNode();
-  bool _focusVisible = false;
+  bool _focused = false;
+
+  /// Focus ring only for keyboard focus, read through [BeuiInputModality].
+  bool get _focusVisible => _focused && BeuiInputModality.keyboard.value;
 
   int get _last => widget.options.length - 1;
 
@@ -209,16 +214,72 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
     return i < 0 ? 0 : i;
   }
 
+  /// The plain list used under reduced motion (no drum, no rotation).
+  ScrollController? _listController;
+
+  /// [BeuiWheelPicker.itemHeight], and more where large text needs it.
+  double _itemHeight = 0;
+
+  void _sizeRow() {
+    final style = widget.style?.textStyle;
+    final line = (style?.fontSize ?? 16) * (style?.height ?? 1.45);
+    final height = math.max(
+      widget.itemHeight,
+      MediaQuery.textScalerOf(context).scale(line),
+    );
+    if (height == _itemHeight) return;
+    _itemHeight = height;
+    // The offset of the plain list is counted in rows.
+    if (_listController?.hasClients ?? false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _jumpList(_selected);
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sizeRow();
+    _listController ??= ScrollController(
+      initialScrollOffset: _selected * _itemHeight,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     _selected = _indexOf(widget.value ?? widget.defaultValue);
     _controller = FixedExtentScrollController(initialItem: _selected);
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
+  }
+
+  void _onModality() {
+    if (_focused && mounted) setState(() {});
   }
 
   @override
   void didUpdateWidget(BeuiWheelPicker old) {
     super.didUpdateWidget(old);
+    _sizeRow();
+    if (widget.options != old.options) {
+      // Options may move or go: the choice follows its value, or takes the
+      // nearest place that is left.
+      final held =
+          widget.value ?? old.options.elementAtOrNull(_selected)?.value;
+      final index = widget.options.indexWhere((o) => o.value == held);
+      final next = index >= 0 ? index : math.max(0, math.min(_selected, _last));
+      if (next != _selected) {
+        _selected = next;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_controller.hasClients) _controller.jumpToItem(_selected);
+          _jumpList(_selected);
+        });
+        return;
+      }
+    }
     // Follow a controlled value change from outside. Mirrors the source effect
     // that glides the drum back onto `value` when the prop moves out from under
     // it; a no-op when the drum already sits on the requested row (e.g. the
@@ -227,27 +288,39 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
       final target = _indexOf(widget.value);
       if (target != _selected) {
         _selected = target;
-        _reduce
-            ? _controller.jumpToItem(target)
-            : _controller.animateToItem(
-                target,
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-              );
+        if (_reduce) {
+          _jumpList(target);
+        } else {
+          _controller.animateToItem(
+            target,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+          );
+        }
       }
     }
   }
 
   @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _controller.dispose();
+    _listController?.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  /// Moves the reduced-motion list so row [index] sits in the window.
+  void _jumpList(int index) {
+    final list = _listController;
+    if (list != null && list.hasClients) list.jumpTo(index * _itemHeight);
   }
 
   bool get _reduce => MediaQuery.disableAnimationsOf(context);
 
   void _emit(int index) {
+    if (widget.options.isEmpty) return;
     final clamped = index.clamp(0, _last);
     if (clamped == _selected) return;
     _selected = clamped;
@@ -257,12 +330,12 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
   }
 
   void _step(int by) {
-    if (!widget.enabled) return;
+    if (!widget.enabled || widget.options.isEmpty) return;
     final target = (_selected + by).clamp(0, _last);
     if (target == _selected) return;
     if (_reduce) {
-      _controller.jumpToItem(target);
       _emit(target);
+      _jumpList(target);
     } else {
       _controller.animateToItem(
         target,
@@ -280,7 +353,7 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
     final reduce = _reduce;
     final enabled = widget.enabled;
 
-    final itemHeight = widget.itemHeight;
+    final itemHeight = _itemHeight;
     final width = style?.width ?? 160.0;
     final radiusCorner = style?.borderRadius ?? 16.0;
     final bg = style?.backgroundColor ?? colors.card;
@@ -358,31 +431,65 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
       );
     }
 
-    final wheel = ListWheelScrollView.useDelegate(
-      key: beuiWheelPickerListKey,
-      controller: _controller,
-      itemExtent: itemHeight,
-      diameterRatio: diameterRatio,
-      squeeze: squeeze,
-      // CSS `perspective: 1000px` → 1/1000. Flutter's own default is 0.003,
-      // which would over-foreshorten the outer rows against the source.
-      perspective: 0.001,
-      // The source dims off-centre rows *only* by colour — every drum row is
-      // `text-muted-foreground` and the crisp centre copy is `text-foreground`,
-      // which `row()` already reproduces. There is no per-row opacity ramp; the
-      // sole alpha falloff is the shared `maskFade` gradient below. Dimming here
-      // as well would multiply the two, and did: it put the off-centre rows at
-      // less than half the source's luminance.
-      overAndUnderCenterOpacity: 1,
-      physics: enabled
-          ? const FixedExtentScrollPhysics()
-          : const NeverScrollableScrollPhysics(),
-      onSelectedItemChanged: enabled ? _emit : null,
-      childDelegate: ListWheelChildBuilderDelegate(
-        childCount: widget.options.length,
-        builder: (context, i) => row(i),
-      ),
-    );
+    // Reduced motion: a plain list of buttons, the chosen one pressed (source
+    // `aria-pressed`). Each row is a button of its own, so a tap picks it.
+    final Widget wheel = reduce
+        ? ListView.builder(
+            controller: _listController,
+            itemExtent: itemHeight,
+            padding: EdgeInsets.symmetric(
+              vertical: (viewportHeight - itemHeight) / 2,
+            ),
+            physics: enabled
+                ? const ClampingScrollPhysics()
+                : const NeverScrollableScrollPhysics(),
+            itemCount: widget.options.length,
+            itemBuilder: (context, i) => BeuiPressTarget(
+              label: widget.options[i].displayLabel,
+              toggled: i == _selected,
+              enabled: enabled,
+              onActivate: (_) {
+                _emit(i);
+                _jumpList(i);
+              },
+              builder: (context, state) => Center(
+                child: Text(
+                  widget.options[i].displayLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: baseTextStyle.copyWith(
+                    color: i == _selected ? selectedColor : unselectedColor,
+                  ),
+                ),
+              ),
+            ),
+          )
+        : ListWheelScrollView.useDelegate(
+            key: beuiWheelPickerListKey,
+            controller: _controller,
+            itemExtent: itemHeight,
+            diameterRatio: diameterRatio,
+            squeeze: squeeze,
+            // CSS `perspective: 1000px` → 1/1000. Flutter's own default is 0.003,
+            // which would over-foreshorten the outer rows against the source.
+            perspective: 0.001,
+            // The source dims off-centre rows *only* by colour - every drum row
+            // is `text-muted-foreground` and the crisp centre copy is
+            // `text-foreground`, which `row()` already reproduces. There is no
+            // per-row opacity ramp; the sole alpha falloff is the shared
+            // `maskFade` gradient below. Dimming here as well would multiply the
+            // two, and did: it put the off-centre rows at less than half the
+            // source's luminance.
+            overAndUnderCenterOpacity: 1,
+            physics: enabled
+                ? const FixedExtentScrollPhysics()
+                : const NeverScrollableScrollPhysics(),
+            onSelectedItemChanged: enabled ? _emit : null,
+            childDelegate: ListWheelChildBuilderDelegate(
+              childCount: widget.options.length,
+              builder: (context, i) => row(i),
+            ),
+          );
 
     // Top/bottom mask fade (source `mask-image: linear-gradient(to bottom,
     // transparent, #000 22%, #000 78%, transparent)`).
@@ -430,18 +537,30 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
         border: Border.all(color: borderColor),
         borderRadius: BorderRadius.circular(radiusCorner),
         boxShadow: _focusVisible
-            ? [BoxShadow(color: colors.ring, spreadRadius: 2)]
+            ? [BoxShadow(color: colors.focusRing, spreadRadius: 2)]
             : null,
       ),
       child: stack,
     );
 
+    // A spin button in source terms: the chosen row is the value, and the
+    // assistive tech steps it up or down. Flutter has no spinbutton role, so
+    // this is the closest it offers: an adjustable value.
+    final hasOptions = widget.options.isNotEmpty;
     return Semantics(
       label: widget.semanticLabel,
       enabled: enabled,
-      value: widget.options.isEmpty
-          ? null
-          : widget.options[_selected.clamp(0, _last)].displayLabel,
+      value: hasOptions
+          ? widget.options[_selected.clamp(0, _last)].displayLabel
+          : null,
+      increasedValue: hasOptions && _selected < _last
+          ? widget.options[_selected + 1].displayLabel
+          : null,
+      decreasedValue: hasOptions && _selected > 0
+          ? widget.options[_selected - 1].displayLabel
+          : null,
+      onIncrease: enabled && _selected < _last ? () => _step(1) : null,
+      onDecrease: enabled && _selected > 0 ? () => _step(-1) : null,
       child: FocusableActionDetector(
         enabled: enabled,
         focusNode: _focusNode,
@@ -472,7 +591,7 @@ class _BeuiWheelPickerState extends State<BeuiWheelPicker> {
             },
           ),
         },
-        onShowFocusHighlight: (v) => setState(() => _focusVisible = v),
+        onFocusChange: (v) => setState(() => _focused = v),
         child: Opacity(opacity: enabled ? 1.0 : 0.5, child: container),
       ),
     );

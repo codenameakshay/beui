@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '_scramble.dart';
+import '_random.dart';
 
 /// Default glyph set sampled while unresolved positions scramble.
 ///
@@ -51,7 +52,7 @@ class BeuiTextScramble extends StatefulWidget {
 }
 
 class _BeuiTextScrambleState extends State<BeuiTextScramble>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _tick = Duration(milliseconds: 40);
 
   late String _display = widget.text;
@@ -59,7 +60,7 @@ class _BeuiTextScrambleState extends State<BeuiTextScramble>
   Ticker? _ticker;
   Duration _lastUpdate = Duration.zero;
   Duration _window = Duration.zero;
-  final _random = math.Random();
+  final _random = beuiRandom();
 
   Duration get _animationDuration =>
       widget.duration ??
@@ -140,6 +141,9 @@ class _BeuiTextScrambleState extends State<BeuiTextScramble>
         textAlign: widget.textAlign,
         maxLines: 1,
         softWrap: false,
+        // The source's `whitespace-pre`: a phrase wider than its room runs on
+        // past it instead of being cut through a letter.
+        overflow: TextOverflow.visible,
       ),
     );
   }

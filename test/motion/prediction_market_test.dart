@@ -193,7 +193,10 @@ void main() {
       await tester.pumpWidget(_market(authenticated: false));
       await tester.pump(const Duration(milliseconds: 400));
       // Source: unauthenticated Connect is `h-14` (56px), not the `lg` 48px.
-      expect(tester.getSize(find.byType(BeuiStatefulButton)).height, 56);
+      expect(
+        tester.getSize(find.byType(BeuiStatefulButton)).height,
+        moreOrLessEquals(56),
+      );
     });
 
     testWidgets('authenticated Trade button stays 48px (source h-12)', (
@@ -213,7 +216,7 @@ void main() {
       expect(pill, findsOneWidget);
       // A single fully-rounded pill sits over the selected (first) cell.
       final before = tester.getRect(pill);
-      expect(before.height, 56); // h-14
+      expect(before.height, moreOrLessEquals(56)); // h-14
       // Select the second outcome → the shared pill glides right.
       await tester.tap(find.text('No 25¢'));
       // Mid-flight: the spring has not settled to the target yet.

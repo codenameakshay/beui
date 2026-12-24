@@ -1,15 +1,34 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../locale/beui_locale.dart';
 import '../overlay/beui_overlay.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/icons.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_focus_ring.dart';
+import '_input_modality.dart';
+import '_press_target.dart';
+
+/// English strings for [BeuiProjectFolder]. Override per instance with
+/// `labels`, or app-wide with `BeuiLocaleProvider`.
+///
+/// Namespace `projectFolder`, the same keys as the source's
+/// `projectFolderMessages`. `{count}` fills `countOne` and `countOther`, and
+/// `{title}` fills `close`.
+const Map<String, String> beuiProjectFolderMessages = {
+  'description': 'Updated recently',
+  'countOne': '{count} file',
+  'countOther': '{count} files',
+  'closeOverlay': 'Close file overlay',
+  'close': 'Close {title}',
+};
 
 /// One preview shown in a [BeuiProjectFolder].
 @immutable
@@ -29,10 +48,10 @@ class BeuiProjectFolder extends StatefulWidget {
   /// Creates a project folder.
   const BeuiProjectFolder({
     required this.title,
-    this.description = 'Updated recently',
+    this.description,
     this.previews = const [],
     this.count,
-    this.itemLabel = 'file',
+    this.itemLabel,
     this.open,
     this.defaultOpen = false,
     this.onOpenChange,
@@ -42,14 +61,16 @@ class BeuiProjectFolder extends StatefulWidget {
     this.onClick,
     this.disabled = false,
     this.semanticLabel,
+    this.labels,
     super.key,
   });
 
   /// Folder title.
   final String title;
 
-  /// Supporting footer text.
-  final String description;
+  /// Supporting footer text. Defaults to the `description` string
+  /// (`Updated recently`).
+  final String? description;
 
   /// Preview cards; only the first five are displayed.
   final List<BeuiProjectFolderPreview> previews;
@@ -57,8 +78,10 @@ class BeuiProjectFolder extends StatefulWidget {
   /// Footer item count. Defaults to [previews].length.
   final int? count;
 
-  /// Singular label used in the footer.
-  final String itemLabel;
+  /// Singular noun for the count, such as `file`, pluralized the English way by
+  /// adding an `s`. Pass it for English copy only. Null uses the translatable
+  /// `countOne` and `countOther` strings.
+  final String? itemLabel;
 
   /// Controls the fanned state when non-null.
   final bool? open;
@@ -87,12 +110,27 @@ class BeuiProjectFolder extends StatefulWidget {
   /// Accessible button label. Defaults to [title].
   final String? semanticLabel;
 
+  /// Overrides any built-in string (see [beuiProjectFolderMessages]). A
+  /// [description] or [itemLabel] passed directly wins over these.
+  final BeuiMessages? labels;
+
   @override
   State<BeuiProjectFolder> createState() => _BeuiProjectFolderState();
 }
 
 const int _maxPreviews = 5;
+
+/// How long the cards get to fly home before the folder takes them back.
 const Duration _overlayMotionDuration = Duration(milliseconds: 520);
+
+/// The backdrop's and the header's fade (source `duration: 0.18`).
+const Duration _overlayFade = Duration(milliseconds: 180);
+
+/// The overlay's insets (source `inset-x-6 inset-y-8`) and grid gaps.
+const double _insetX = 24;
+const double _insetY = 32;
+const double _gridGap = 12;
+const double _headerGap = 24;
 
 class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
   final GlobalKey _buttonKey = GlobalKey();
@@ -104,7 +142,15 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
   bool _focused = false;
   bool _pressed = false;
   bool _restoreFocus = false;
-  bool _morphToGrid = false;
+
+  /// Whether the overlay holds the cards, so the folder must not draw them too.
+  /// Trails the overlay by a frame when it opens, and lasts until the cards are
+  /// home when it closes.
+  bool _cardsAway = false;
+
+  /// Whether the overlay was open from the first frame: nothing flies then.
+  bool _startedExpanded = false;
+  bool _lastExpanded = false;
   Timer? _restoreTimer;
 
   List<BeuiProjectFolderPreview> get _previews =>
@@ -115,35 +161,55 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
 
   int get _count => widget.count ?? widget.previews.length;
 
-  String get _countText =>
-      '$_count ${widget.itemLabel}${_count == 1 ? '' : 's'}';
+  BeuiTranslator get _t => BeuiTranslator.of(
+    context,
+    'projectFolder',
+    beuiProjectFolderMessages,
+    widget.labels,
+  );
+
+  String get _countText {
+    final noun = widget.itemLabel;
+    return noun != null
+        ? '$_count $noun${_count == 1 ? '' : 's'}'
+        : _t(_count == 1 ? 'countOne' : 'countOther', {'count': _count});
+  }
 
   @override
   void initState() {
     super.initState();
     _internalOpen = widget.defaultOpen;
     _internalExpanded = widget.defaultExpanded;
-    _morphToGrid = _internalExpanded;
-    if (_internalExpanded) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _isExpanded) _closeFocus.requestFocus();
-      });
-    }
+    _lastExpanded = _startedExpanded = _cardsAway = _isExpanded;
+    if (_isExpanded) _focusClose();
+    BeuiInputModality.attach();
+    BeuiInputModality.keyboard.addListener(_onModality);
   }
 
   @override
   void didUpdateWidget(covariant BeuiProjectFolder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_isExpanded && !_morphToGrid) _scheduleGridMorph();
-    if (!_isExpanded && _morphToGrid) _morphToGrid = false;
+    _syncExpanded();
   }
 
   @override
   void dispose() {
+    BeuiInputModality.keyboard.removeListener(_onModality);
+    BeuiInputModality.detach();
     _restoreTimer?.cancel();
     _buttonFocus.dispose();
     _closeFocus.dispose();
     super.dispose();
+  }
+
+  void _onModality() {
+    if (mounted && _buttonFocus.hasFocus) setState(() {});
+  }
+
+  void _focusClose() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isExpanded) _closeFocus.requestFocus();
+    });
   }
 
   void _setOpen(bool value) {
@@ -154,42 +220,45 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
 
   void _setExpanded(bool value) {
     if (widget.disabled || (value && _previews.isEmpty)) return;
-    _restoreTimer?.cancel();
     if (widget.expanded == null) {
-      setState(() {
-        _internalExpanded = value;
-        if (!value) _morphToGrid = false;
-      });
+      setState(() => _internalExpanded = value);
+      _syncExpanded();
     }
     widget.onExpandedChange?.call(value);
-    if (value) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _isExpanded) _closeFocus.requestFocus();
-      });
-      _scheduleGridMorph();
-    } else {
-      _restoreFocus = true;
-      _restoreTimer = Timer(_overlayMotionDuration, () {
-        if (mounted && _restoreFocus && !_isExpanded) {
-          _restoreFocus = false;
-          _buttonFocus.requestFocus();
-        }
-      });
-    }
   }
 
-  void _scheduleGridMorph() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _isExpanded && !_morphToGrid) {
-        setState(() => _morphToGrid = true);
-      }
-    });
+  /// Follows the overlay's state, whoever changed it.
+  void _syncExpanded() {
+    final expanded = _isExpanded;
+    if (expanded == _lastExpanded) return;
+    _lastExpanded = expanded;
+    _restoreTimer?.cancel();
+    if (expanded) {
+      _restoreFocus = false;
+      _focusClose();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isExpanded) setState(() => _cardsAway = true);
+      });
+      return;
+    }
+    _startedExpanded = false;
+    _restoreFocus = true;
+    _restoreTimer = Timer(
+      MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : _overlayMotionDuration,
+      () {
+        if (!mounted || _isExpanded) return;
+        setState(() => _cardsAway = false);
+        if (_restoreFocus && !_buttonFocus.hasFocus) {
+          _buttonFocus.requestFocus();
+        }
+      },
+    );
   }
 
   void _activate() {
     if (widget.disabled) return;
-    _restoreTimer?.cancel();
-    _restoreFocus = false;
     _setExpanded(true);
     _setOpen(true);
     widget.onClick?.call();
@@ -233,6 +302,7 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
     );
   }
 
+  /// Where a card sits in the folder, before its rotation.
   Rect _sourceRect(int index, int count, {required bool open}) {
     final origin = _buttonRect();
     final t = _previewTransform(index, count, open: open);
@@ -246,29 +316,50 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
     );
   }
 
-  Rect _gridRect(BoxConstraints constraints, int index, int count) {
-    final width = constraints.maxWidth;
-    final height = constraints.maxHeight;
-    final columns = width < 640
+  /// The overlay's layout on a [viewport]: the source's `max-w-[61rem]` panel,
+  /// from the top on a phone and centred from 640px up, with cards of at most
+  /// 160px centred in 2, 3 or 5 equal columns.
+  ({double height, Rect header, List<Rect> cards}) _layout(
+    Size viewport,
+    int count,
+    TextScaler scaler,
+  ) {
+    final columns = viewport.width < 640
         ? 2
-        : width < 1024
+        : viewport.width < 1024
         ? 3
         : 5;
-    final gridWidth = math.min(976.0, width - 48);
-    final cardWidth = math.min(
-      160.0,
-      (gridWidth - (columns - 1) * 12) / columns,
-    );
+    final width = math.max(0.0, math.min(976.0, viewport.width - 2 * _insetX));
+    final cell = math.max(0.0, (width - (columns - 1) * _gridGap) / columns);
+    final cardWidth = math.min(160.0, cell);
     final cardHeight = cardWidth * 4 / 3;
     final rows = (count / columns).ceil();
-    final contentHeight = 72.0 + 24 + rows * cardHeight + (rows - 1) * 12;
-    final left = (width - (columns * cardWidth + (columns - 1) * 12)) / 2;
-    final top = math.max(24.0, (height - contentHeight) / 2) + 96;
-    return Rect.fromLTWH(
-      left + (index % columns) * (cardWidth + 12),
-      top + (index ~/ columns) * (cardHeight + 12),
-      cardWidth,
-      cardHeight,
+    final headerHeight = math.max(
+      40.0,
+      scaler.scale(20) * 1.4 + 4 + scaler.scale(14) * 20 / 14,
+    );
+    final content =
+        headerHeight +
+        _headerGap +
+        rows * cardHeight +
+        math.max(0, rows - 1) * _gridGap;
+    final left = (viewport.width - width) / 2;
+    final top = viewport.width < 640
+        ? _insetY
+        : math.max(_insetY, (viewport.height - content) / 2);
+    final gridTop = top + headerHeight + _headerGap;
+    return (
+      height: math.max(viewport.height, top + content + _insetY),
+      header: Rect.fromLTWH(left, top, width, headerHeight),
+      cards: [
+        for (var i = 0; i < count; i++)
+          Rect.fromLTWH(
+            left + (i % columns) * (cell + _gridGap) + (cell - cardWidth) / 2,
+            gridTop + (i ~/ columns) * (cardHeight + _gridGap),
+            cardWidth,
+            cardHeight,
+          ),
+      ],
     );
   }
 
@@ -281,8 +372,64 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final viewport = MediaQuery.sizeOf(context);
     final previews = _previews;
-    final open = _morphToGrid;
-    final viewportConstraints = BoxConstraints.tight(viewport);
+    final open = _isExpanded;
+    final from = _startedExpanded ? 1.0 : 0.0;
+    final layout = _layout(
+      viewport,
+      previews.length,
+      MediaQuery.textScalerOf(context),
+    );
+    final order = List<int>.generate(previews.length, (i) => i)
+      ..sort(
+        (a, b) => _previewTransform(
+          a,
+          previews.length,
+          open: true,
+        ).z.compareTo(_previewTransform(b, previews.length, open: true).z),
+      );
+
+    final page = SizedBox(
+      width: viewport.width,
+      height: layout.height,
+      child: Stack(
+        children: [
+          Positioned.fromRect(
+            rect: layout.header,
+            child: SingleMotionBuilder(
+              value: open ? 1 : 0,
+              from: from,
+              active: !reduce,
+              motion: const CurvedMotion(_overlayFade, Curves.ease),
+              builder: (context, value, child) {
+                final p = reduce ? 1.0 : value.clamp(0.0, 1.0);
+                // In from 8px below, out to 8px above.
+                return Opacity(
+                  opacity: p,
+                  child: Transform.translate(
+                    offset: Offset(0, (open ? 8 : -8) * (1 - p)),
+                    child: child,
+                  ),
+                );
+              },
+              child: _header(colors),
+            ),
+          ),
+          for (final i in order)
+            _FlyingCard(
+              key: ValueKey(previews[i].id),
+              source: _sourceRect(i, previews.length, open: _isOpen),
+              pose: _previewTransform(i, previews.length, open: _isOpen),
+              target: layout.cards[i],
+              open: open,
+              from: from,
+              reduce: reduce,
+              colors: colors,
+              child: previews[i].content,
+            ),
+        ],
+      ),
+    );
+
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -290,119 +437,81 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
       label: widget.title,
       scopesRoute: true,
       namesRoute: true,
-      child: SizedBox(
-        width: viewport.width,
-        height: viewport.height,
-        child: Stack(
-          children: [
-            Positioned(
-              top: _gridHeaderTop(viewportConstraints, previews.length),
-              left: 0,
-              right: 0,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 976),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.title,
-                                style: TextStyle(
-                                  color: colors.foreground,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _countText,
-                                style: TextStyle(
-                                  color: colors.mutedForeground,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          focusNode: _closeFocus,
-                          tooltip: 'Close ${widget.title}',
-                          onPressed: _close,
-                          icon: Icon(
-                            LucideIcons.x,
-                            size: 16,
-                            color: colors.mutedForeground,
-                          ),
-                          style: IconButton.styleFrom(
-                            fixedSize: const Size(40, 40),
-                            side: BorderSide(
-                              color: colors.border.withValues(alpha: 0.7),
-                            ),
-                            backgroundColor: colors.background.withValues(
-                              alpha: 0.5,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+      // It scrolls only where the cards do not fit. A scroll view takes the
+      // presses meant for the backdrop, so there the page closes itself.
+      child: layout.height <= viewport.height
+          ? page
+          : SingleChildScrollView(
+              physics: open
+                  ? const ClampingScrollPhysics()
+                  : const NeverScrollableScrollPhysics(),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: _close,
+                child: page,
               ),
             ),
-            Positioned.fill(
-              child: _FolderOverlayGrid(
-                previews: previews,
-                colors: colors,
-                targetRects: [
-                  for (var i = 0; i < previews.length; i++)
-                    _gridRect(viewportConstraints, i, previews.length),
-                ],
-                sourceRects: [
-                  for (var i = 0; i < previews.length; i++)
-                    _sourceRect(i, previews.length, open: true),
-                ],
-                open: open,
-                reduce: reduce,
-              ),
-            ),
-            if (animation.value < 1)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: ColoredBox(
-                    color: colors.background.withValues(
-                      alpha: (1 - animation.value) * 0.08,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 
-  double _gridHeaderTop(BoxConstraints constraints, int count) {
-    final width = constraints.maxWidth;
-    final columns = width < 640
-        ? 2
-        : width < 1024
-        ? 3
-        : 5;
-    final gridWidth = math.min(976.0, width - 48);
-    final cardWidth = math.min(
-      160.0,
-      (gridWidth - (columns - 1) * 12) / columns,
-    );
-    final cardHeight = cardWidth * 4 / 3;
-    final rows = (count / columns).ceil();
-    final contentHeight = 72.0 + 24 + rows * cardHeight + (rows - 1) * 12;
-    return math.max(24.0, (constraints.maxHeight - contentHeight) / 2);
-  }
+  Widget _header(BeuiColors colors) => Row(
+    children: [
+      Expanded(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.foreground,
+                fontSize: 20,
+                height: 1.4, // text-xl
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _countText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.mutedForeground,
+                fontSize: 14,
+                height: 20 / 14, // text-sm
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(width: 16),
+      BeuiPressTarget(
+        label: _t('close', {'title': widget.title}),
+        focusNode: _closeFocus,
+        ringRadius: 20,
+        onActivate: (_) => _close(),
+        builder: (context, state) => AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: colors.background.withValues(alpha: 0.5),
+            border: Border.all(color: colors.foreground.withValues(alpha: 0.1)),
+          ),
+          child: Icon(
+            LucideIcons.x,
+            size: 16,
+            color: state.hovered ? colors.foreground : colors.mutedForeground,
+          ),
+        ),
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -411,6 +520,8 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
     final previews = _previews;
     final isExpanded = _isExpanded;
     final isOpen = _isOpen;
+    final focusVisible =
+        _buttonFocus.hasFocus && BeuiInputModality.keyboard.value;
     final layoutMotion = motionFor(context, beuiSpringLayout, isMovement: true);
     final pressMotion = motionFor(context, beuiSpringPress, isMovement: true);
     final openTargets = [
@@ -429,21 +540,26 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
       onDismiss: _close,
       barrierColor: colors.background.withValues(alpha: 0.8),
       barrierBlur: beuiBlurSigma(24),
-      enterDuration: _overlayMotionDuration,
-      exitDuration: _overlayMotionDuration,
+      barrierLabel: _t('closeOverlay'),
+      barrierEnterDuration: reduce ? Duration.zero : _overlayFade,
+      barrierExitDuration: reduce ? Duration.zero : _overlayFade,
+      enterDuration: reduce ? Duration.zero : _overlayMotionDuration,
+      exitDuration: reduce ? Duration.zero : _overlayMotionDuration,
       overlayBuilder: _buildOverlay,
       child: SizedBox(
         width: 288,
         height: 224,
         child: Focus(
           focusNode: _buttonFocus,
+          canRequestFocus: !widget.disabled,
+          skipTraversal: isExpanded,
           onFocusChange: (focused) {
             if (_restoreFocus && focused) {
               _restoreFocus = false;
-              _focused = false;
+              setState(() => _focused = false);
               return;
             }
-            _focused = focused;
+            setState(() => _focused = focused);
             if (!isExpanded && !_restoreFocus) _setOpen(focused || _hovered);
           },
           onKeyEvent: (node, event) {
@@ -490,73 +606,90 @@ class _BeuiProjectFolderState extends State<BeuiProjectFolder> {
                   motion: pressMotion,
                   builder: (context, scale, child) =>
                       Transform.scale(scale: scale, child: child),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: SingleMotionBuilder(
-                          value: isOpen && !reduce ? 15.0 : 0.0,
-                          motion: layoutMotion,
-                          builder: (context, angle, child) => Transform(
-                            alignment: Alignment.bottomCenter,
-                            transform: Matrix4.identity()
-                              ..setEntry(3, 2, 0.001)
-                              ..rotateX((reduce ? 0 : angle) * math.pi / 180),
-                            child: child,
-                          ),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: colors.background.withValues(alpha: 0.25),
-                              border: Border.all(
-                                color: colors.border.withValues(alpha: 0.7),
+                  child: Opacity(
+                    opacity: widget.disabled ? 0.5 : 1,
+                    child: BeuiFocusRing(
+                      focused: focusVisible,
+                      borderRadius: BorderRadius.circular(16),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned.fill(
+                            child: SingleMotionBuilder(
+                              value: isOpen && !reduce ? 15.0 : 0.0,
+                              motion: layoutMotion,
+                              builder: (context, angle, child) => Transform(
+                                alignment: Alignment.bottomCenter,
+                                transform: Matrix4.identity()
+                                  ..setEntry(3, 2, 1 / 1200)
+                                  ..rotateX(
+                                    (reduce ? 0 : angle) * math.pi / 180,
+                                  ),
+                                child: child,
                               ),
-                              borderRadius: BorderRadius.circular(16),
+                              // Source `bg-background/25 backdrop-blur-xl`.
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                    sigmaX: beuiBlurSigma(24),
+                                    sigmaY: beuiBlurSigma(24),
+                                  ),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: colors.background.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                      border: Border.all(
+                                        color: colors.border.withValues(
+                                          alpha: colors.border.a * 0.7,
+                                        ),
+                                      ),
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                      if (!isExpanded)
-                        for (final i in fanOrder)
-                          _FanPreview(
-                            preview: previews[i],
-                            colors: colors,
-                            rest: restTargets[i],
-                            open: openTargets[i],
-                            isOpen: isOpen && !reduce,
-                            motion: layoutMotion,
-                          ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: SingleMotionBuilder(
-                          value: isOpen && !reduce ? -25.0 : 0.0,
-                          motion: layoutMotion,
-                          builder: (context, angle, child) => Transform(
-                            alignment: Alignment.bottomCenter,
-                            transform: Matrix4.identity()
-                              ..setEntry(3, 2, 0.001)
-                              ..rotateX((reduce ? 0 : angle) * math.pi / 180),
-                            child: child,
-                          ),
-                          child: _FolderFront(
-                            title: widget.title,
-                            countText: _countText,
-                            description: widget.description,
-                            colors: colors,
-                          ),
-                        ),
-                      ),
-                      if (widget.disabled)
-                        Positioned.fill(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: colors.background.withValues(alpha: 0.5),
-                              borderRadius: BorderRadius.circular(16),
+                          if (!_cardsAway)
+                            for (final i in fanOrder)
+                              _FanPreview(
+                                preview: previews[i],
+                                colors: colors,
+                                rest: restTargets[i],
+                                open: openTargets[i],
+                                isOpen: isOpen && !reduce,
+                                motion: layoutMotion,
+                              ),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: SingleMotionBuilder(
+                              value: isOpen && !reduce ? -25.0 : 0.0,
+                              motion: layoutMotion,
+                              builder: (context, angle, child) => Transform(
+                                alignment: Alignment.bottomCenter,
+                                transform: Matrix4.identity()
+                                  ..setEntry(3, 2, 1 / 1200)
+                                  ..rotateX(
+                                    (reduce ? 0 : angle) * math.pi / 180,
+                                  ),
+                                child: child,
+                              ),
+                              child: _FolderFront(
+                                title: widget.title,
+                                countText: _countText,
+                                description:
+                                    widget.description ?? _t('description'),
+                                colors: colors,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -643,7 +776,9 @@ class _FanPreview extends StatelessWidget {
     },
     child: DecoratedBox(
       decoration: BoxDecoration(
-        border: Border.all(color: colors.border.withValues(alpha: 0.8)),
+        border: Border.all(
+          color: colors.border.withValues(alpha: colors.border.a * 0.8),
+        ),
         borderRadius: BorderRadius.circular(8),
         color: colors.background.withValues(alpha: 0.45),
       ),
@@ -669,122 +804,159 @@ class _FolderFront extends StatelessWidget {
   final BeuiColors colors;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: colors.background.withValues(alpha: 0.9),
-      border: Border.all(color: colors.border.withValues(alpha: 0.8)),
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: 64,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(16),
+    // Source `bg-background/60 backdrop-blur-2xl`: the cards show through, soft.
+    child: BackdropFilter(
+      filter: ImageFilter.blur(
+        sigmaX: beuiBlurSigma(40),
+        sigmaY: beuiBlurSigma(40),
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.background.withValues(alpha: 0.6),
+          border: Border.all(
+            color: colors.border.withValues(alpha: colors.border.a * 0.8),
+          ),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                heightFactor: 1,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.foreground,
+                      fontSize: 20,
+                      height: 1.25, // leading-tight
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Container(
+              constraints: const BoxConstraints(minHeight: 48),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.foreground,
-                  fontSize: 20,
-                  height: 1.1,
-                  fontWeight: FontWeight.w500,
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: colors.border.withValues(
+                      alpha: colors.border.a * 0.65,
+                    ),
+                  ),
                 ),
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    countText,
+                    style: TextStyle(
+                      color: colors.foreground.withValues(alpha: 0.7),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        color: colors.mutedForeground,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
+          ],
         ),
-        Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: colors.border.withValues(alpha: 0.65)),
-            ),
-          ),
-          child: Row(
-            children: [
-              Text(
-                countText,
-                style: TextStyle(
-                  color: colors.foreground.withValues(alpha: 0.7),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  description,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(color: colors.mutedForeground, fontSize: 14),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+      ),
     ),
   );
 }
 
-class _FolderOverlayGrid extends StatelessWidget {
-  const _FolderOverlayGrid({
-    required this.previews,
-    required this.colors,
-    required this.targetRects,
-    required this.sourceRects,
+/// One card on its way between the folder and the grid. It leaves the folder's
+/// tilt, fade and corners behind as it goes, and takes them back on the way
+/// home, so the hand-over to the folder's own card is not seen.
+class _FlyingCard extends StatelessWidget {
+  const _FlyingCard({
+    required this.source,
+    required this.pose,
+    required this.target,
     required this.open,
+    required this.from,
     required this.reduce,
+    required this.colors,
+    required this.child,
+    super.key,
   });
 
-  final List<BeuiProjectFolderPreview> previews;
-  final BeuiColors colors;
-  final List<Rect> targetRects;
-  final List<Rect> sourceRects;
+  final Rect source;
+  final ({
+    double x,
+    double y,
+    double rotate,
+    double scale,
+    double opacity,
+    int z,
+  })
+  pose;
+  final Rect target;
   final bool open;
+  final double from;
   final bool reduce;
+  final BeuiColors colors;
+  final Widget child;
+
+  Widget _at(double p, Widget content) {
+    final shown = p.clamp(0.0, 1.0);
+    final radius = 8 + 4 * shown;
+    return Positioned.fromRect(
+      rect: Rect.lerp(source, target, p)!,
+      child: Transform.rotate(
+        angle: pose.rotate * (1 - p) * math.pi / 180,
+        child: Opacity(
+          opacity: pose.opacity + (1 - pose.opacity) * shown,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.background.withValues(alpha: 0.5),
+              border: Border.all(
+                color: colors.border.withValues(alpha: colors.border.a * 0.8),
+              ),
+              borderRadius: BorderRadius.circular(radius),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius - 1),
+              child: content,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => SizedBox.expand(
-    child: Stack(
-      clipBehavior: Clip.none,
-      children: [
-        for (var i = 0; i < previews.length; i++)
-          MotionBuilder<Rect>(
-            value: open ? targetRects[i] : sourceRects[i],
-            motion: motionFor(context, beuiSpringLayout, isMovement: true),
-            converter: const RectMotionConverter(),
-            builder: (context, rect, child) {
-              final shown = reduce
-                  ? (open ? targetRects[i] : sourceRects[i])
-                  : rect;
-              return Positioned.fromRect(
-                rect: shown,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.background.withValues(alpha: 0.5),
-                    border: Border.all(
-                      color: colors.border.withValues(alpha: 0.8),
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(11),
-                    child: child,
-                  ),
-                ),
-              );
-            },
-            child: previews[i].content,
-          ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) => reduce
+      ? _at(open ? 1 : 0, child)
+      : SingleMotionBuilder(
+          value: open ? 1 : 0,
+          from: from,
+          motion: beuiSpringLayout,
+          builder: (context, p, child) => _at(p, child!),
+          child: child,
+        );
 }

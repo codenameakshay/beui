@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_engine.dart';
+import '_key_button.dart';
 
 /// One entry in a [BeuiDock] — an action, or a [BeuiDockItem.separator].
 ///
@@ -253,6 +254,13 @@ class _BeuiDockState extends State<BeuiDock> {
       centers.add(cursor + w / 2);
       cursor += w + widget.gap;
     }
+    if (Directionality.of(context) == TextDirection.rtl) {
+      // The row runs from the right, so the first item is the farthest along.
+      final width = cursor - widget.gap + _barPaddingH;
+      for (var i = 0; i < centers.length; i++) {
+        centers[i] = width - centers[i];
+      }
+    }
 
     final row = Row(
       mainAxisSize: MainAxisSize.min,
@@ -291,7 +299,9 @@ class _BeuiDockState extends State<BeuiDock> {
             child: IgnorePointer(
               child: _DockPill(
                 rect: _pillRect!,
-                color: colors.primary.withValues(alpha: 0.05), // bg-primary/5
+                // Source `bg-muted/60`. Here card and muted are one colour, so that
+                // pill would not show on the bar.
+                color: colors.primary.withValues(alpha: 0.05),
                 reduce: reduce,
               ),
             ),
@@ -308,7 +318,7 @@ class _BeuiDockState extends State<BeuiDock> {
     final bar = RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16), // rounded-2xl
+          borderRadius: BorderRadius.circular(999), // rounded-full
           // `shadow-2xl` = `0 25px 50px -12px rgb(0 0 0 / 0.25)`. Tailwind's
           // shadow colour is black in both themes — tinting it with
           // `foreground` lit a white halo under the bar in dark mode, which
@@ -316,14 +326,14 @@ class _BeuiDockState extends State<BeuiDock> {
           boxShadow: const [
             BoxShadow(
               color: Color(0x40000000),
-              blurRadius: 50,
+              blurRadius: 42.43, // sigma 25
               spreadRadius: -12,
               offset: Offset(0, 25),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(16), // rounded-2xl = 16px radius
+          borderRadius: BorderRadius.circular(999), // rounded-full
           child: BackdropFilter(
             filter: ImageFilter.blur(
               sigmaX: beuiBlurSigma(24), // backdrop-blur-xl
@@ -336,7 +346,7 @@ class _BeuiDockState extends State<BeuiDock> {
               ),
               decoration: BoxDecoration(
                 color: colors.card.withValues(alpha: 0.8), // bg-card/80
-                borderRadius: BorderRadius.circular(16), // rounded-2xl
+                borderRadius: BorderRadius.circular(999), // rounded-full
                 border: Border.all(color: colors.border),
               ),
               child: stack,
@@ -412,19 +422,23 @@ class _DockItemView extends StatelessWidget {
       child: Center(child: glyph),
     );
 
-    if (item.tooltip != null) {
-      content = Semantics(
+    final onTap = item.onTap;
+    if (onTap != null) {
+      content = BeuiKeyButton(
         label: item.tooltip,
-        button: item.onTap != null,
-        child: content,
+        // `aria-pressed`, said only of the active one.
+        toggled: item.active ? true : null,
+        onPressed: onTap,
+        borderRadius: BorderRadius.circular(12),
+        ringOffset: 2,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: MouseRegion(cursor: SystemMouseCursors.click, child: content),
+        ),
       );
-    }
-    if (item.onTap != null) {
-      content = GestureDetector(
-        onTap: item.onTap,
-        behavior: HitTestBehavior.opaque,
-        child: MouseRegion(cursor: SystemMouseCursors.click, child: content),
-      );
+    } else if (item.tooltip != null) {
+      content = Semantics(label: item.tooltip, child: content);
     }
 
     // Faithful (no magnification) → fixed-size item, no scaling at all.
@@ -498,7 +512,7 @@ class _DockPill extends StatelessWidget {
     final box = DecoratedBox(
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(12), // rounded-xl
+        borderRadius: BorderRadius.circular(999), // rounded-full
       ),
     );
     if (reduce) return _place(rect, box);

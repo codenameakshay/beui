@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beui/beui.dart';
+import 'package:beui/src/motion/morphing_search_chips.dart'
+    show BeuiSearchChipPill;
 import '../support.dart';
 
 void main() {
@@ -24,7 +26,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'near top');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(Chip, 'near top'), findsOneWidget);
+    expect(find.widgetWithText(BeuiSearchChipPill, 'near top'), findsOneWidget);
     expect(find.byType(TextField).hitTestable(), findsOneWidget);
   });
 
@@ -201,8 +203,10 @@ void main() {
   ) async {
     const key = 'v31-morph-search-max';
     var maxRecents = 3;
-    Finder recent(String term) =>
-        find.descendant(of: find.byType(ListTile), matching: find.text(term));
+    Finder recent(String term) => find.descendant(
+      of: find.byKey(ValueKey('beui-search-row-$term')),
+      matching: find.text(term),
+    );
     await tester.pumpWidget(
       beuiTestApp(
         StatefulBuilder(
@@ -271,14 +275,14 @@ void main() {
       expect(changes, [
         ['remove me'],
       ]);
-      expect(find.byType(Chip), findsOneWidget);
+      expect(find.byType(BeuiSearchChipPill), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Delete'));
+      await tester.tap(find.bySemanticsLabel('Remove filter remove me'));
       await tester.pumpAndSettle();
       expect(changes, [
         ['remove me'],
       ]);
-      expect(find.byType(Chip), findsNothing);
+      expect(find.byType(BeuiSearchChipPill), findsNothing);
       expect(find.text('remove me'), findsOneWidget);
     },
   );
