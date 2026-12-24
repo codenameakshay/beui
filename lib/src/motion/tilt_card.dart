@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -53,6 +54,10 @@ class _BeuiTiltCardState extends State<BeuiTiltCard> {
   double _gx = 0.5; // glare x (0..1)
   double _gy = 0.5; // glare y (0..1)
 
+  /// Whether a pointer that can hover has been here. A phone shows no glare
+  /// until then, as in the source's `useHoverCapable()` gate.
+  bool _hovered = false;
+
   void _onHover(PointerHoverEvent e) {
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
@@ -62,6 +67,7 @@ class _BeuiTiltCardState extends State<BeuiTiltCard> {
     final py = (e.localPosition.dy / size.height).clamp(0.0, 1.0);
     final maxRad = widget.max * math.pi / 180;
     setState(() {
+      _hovered = true;
       _rx = (0.5 - py) * maxRad;
       _ry = (px - 0.5) * maxRad;
       _gx = px;
@@ -97,13 +103,17 @@ class _BeuiTiltCardState extends State<BeuiTiltCard> {
       return 0.5 * math.sqrt(fx * fx + fy * fy) / shortest;
     }
 
+    final touch =
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android;
+
     final content = ClipRRect(
       key: _key,
       borderRadius: widget.borderRadius,
       child: Stack(
         children: [
           widget.child,
-          if (widget.glare && !reduce)
+          if (widget.glare && !reduce && (_hovered || !touch))
             Positioned.fill(
               child: IgnorePointer(
                 // Source: a plain `opacity-15` class — the glare is always

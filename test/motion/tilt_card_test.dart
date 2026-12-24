@@ -123,7 +123,7 @@ void main() {
           closeTo(expectedAt(size, 0.5, 0.5), 0.01),
         );
         expect(transparentAt(g, size), closeTo(70.71, 0.01));
-      });
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
       testWidgets(
         'follows the cursor and re-sizes to the new farthest corner',
@@ -149,6 +149,28 @@ void main() {
         },
       );
     },
+  );
+
+  testWidgets(
+    'a phone shows no glare until a pointer hovers',
+    (tester) async {
+      Finder glare() => find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).gradient is RadialGradient,
+      );
+      await tester.pumpWidget(_app());
+      expect(glare(), findsNothing);
+      final g = await _mouse(tester);
+      await g.moveTo(tester.getCenter(find.byType(BeuiTiltCard)));
+      await tester.pumpAndSettle();
+      expect(glare(), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
   );
 
   testWidgets('reduced motion drops the tilt and glare', (tester) async {
