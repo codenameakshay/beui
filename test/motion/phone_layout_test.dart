@@ -445,6 +445,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(find.text('Leo Marsh').first).height, lessThan(24));
   });
+
+  testWidgets("a code block's header fits a very narrow card", (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiCodeBlock(code: 'const a = 1;', filename: 'checkout.ts'),
+        width: 190,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 /// The arguments of the call whose bracket opens at [open], without those of
