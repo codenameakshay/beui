@@ -750,8 +750,9 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
                                     ),
                                   ],
                                 );
-                                // The badge is the live region, and it is live for every non-pending state,
-                                // "Denied" and "Failed" included.
+                                // The badge is the live region, and it is
+                                // live for every non-pending state, "Denied"
+                                // and "Failed" included.
                                 final badgePill = Semantics(
                                   container: true,
                                   liveRegion: !_pending,
@@ -767,8 +768,10 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
                                   ),
                                 );
                                 final gap = agent.layout.rowGap + 4;
-                                // Beside the tool, as in the source, unless that leaves the tool under
-                                // 80px. The first status counts too, so the badge stays put as it changes.
+                                // Beside the tool, as in the source, unless
+                                // that leaves the tool under 80px. The first
+                                // status counts too, so the badge stays put as
+                                // it changes.
                                 final beside =
                                     line.maxWidth -
                                         gap -
@@ -781,26 +784,32 @@ class _BeuiToolApprovalState extends State<BeuiToolApproval>
                                           _badgeWidth(
                                             context,
                                             agent,
-                                            t('pending'),
+                                            _resolved(
+                                              t,
+                                              'pending',
+                                              strings.statusApprovalRequired,
+                                            ),
                                           ),
                                         ) >=
                                     80;
-                                if (!beside) {
-                                  return Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      identity,
-                                      const SizedBox(height: 6),
-                                      badgePill,
-                                    ],
-                                  );
-                                }
-                                return Row(
+                                // One Flex for both, so the badge's roll and
+                                // the state of a custom tool widget survive
+                                // the move.
+                                return Flex(
+                                  direction: beside
+                                      ? Axis.horizontal
+                                      : Axis.vertical,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Expanded(child: identity),
-                                    SizedBox(width: gap),
+                                    Flexible(
+                                      flex: beside ? 1 : 0,
+                                      fit: FlexFit.tight,
+                                      child: identity,
+                                    ),
+                                    SizedBox(
+                                      width: beside ? gap : 0,
+                                      height: beside ? 0 : 6,
+                                    ),
                                     badgePill,
                                   ],
                                 );

@@ -264,4 +264,69 @@ void main() {
     expect(await height('one\ngypsy'), 48 + 6);
     expect(await height('a\n' * 20), 8 * 24 + 6, reason: 'capped at maxRows');
   });
+
+  double fieldScroll(WidgetTester tester) => tester
+      .state<ScrollableState>(
+        find.descendant(
+          of: find.byType(EditableText),
+          matching: find.byType(Scrollable),
+        ),
+      )
+      .position
+      .maxScrollExtent;
+
+  testWidgets('a prompt under maxRows does not scroll at any text size', (
+    tester,
+  ) async {
+    // Tall enough for eight lines at 3x.
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // At 1.15 the engine rounds each 27.6px line up to 28.
+    for (final scale in [1.0, 1.15, 1.2, 2.0, 3.0]) {
+      for (final lines in [2, 5, 8]) {
+        await tester.pumpWidget(
+          _app(
+            BeuiPromptInput(
+              key: UniqueKey(),
+              defaultValue: List.filled(lines, 'gypsy').join('\n'),
+            ),
+            textScale: scale,
+          ),
+        );
+        expect(fieldScroll(tester), 0, reason: '$lines lines at $scale');
+      }
+    }
+  });
+
+  testWidgets('a scrolled prompt stays inside its box', (tester) async {
+    await tester.pumpWidget(
+      _app(BeuiPromptInput(defaultValue: List.filled(12, 'g').join('\n'))),
+    );
+    final field = tester.getRect(find.byType(TextField));
+    final text = tester.getRect(find.byType(EditableText));
+    expect(text.top, field.top + 6);
+    expect(text.bottom, field.bottom);
+  }, variant: TargetPlatformVariant.all());
+
+  testWidgets('a wrapping placeholder does not lift the first line', (
+    tester,
+  ) async {
+    for (final text in ['one', 'one\ntwo', 'one\ntwo\nthree']) {
+      await tester.pumpWidget(
+        _app(
+          BeuiPromptInput(
+            key: ValueKey(text),
+            placeholder: 'a long placeholder ' * 4,
+            defaultValue: text,
+          ),
+        ),
+      );
+      expect(
+        tester.getRect(find.byType(EditableText)).top,
+        tester.getRect(find.byType(TextField)).top + 6,
+        reason: text,
+      );
+    }
+  });
 }

@@ -852,6 +852,40 @@ void main() {
       expect(find.text('Refuser'), findsOneWidget);
     });
 
+    testWidgets('a long themed first status keeps the badge in place', (
+      tester,
+    ) async {
+      Future<bool> under(BeuiToolApprovalStatus status, String label) async {
+        await tester.pumpWidget(
+          beuiTestApp(
+            BeuiToolApproval(
+              tool: 'terminal.run',
+              status: status,
+              onApprove: () {},
+              onDeny: () {},
+            ),
+            width: 440,
+            extensions: [
+              BeuiAgentTheme(
+                strings: const BeuiAgentStrings(
+                  statusApprovalRequired: 'Genehmigung erforderlich',
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        return tester.getRect(find.text(label)).top >
+            tester.getRect(find.text('terminal.run')).bottom;
+      }
+
+      expect(
+        await under(BeuiToolApprovalStatus.pending, 'Genehmigung erforderlich'),
+        isTrue,
+      );
+      expect(await under(BeuiToolApprovalStatus.approved, 'Approved'), isTrue);
+    });
+
     testWidgets('a per-instance label beats the theme string', (tester) async {
       await tester.pumpWidget(
         beuiTestApp(

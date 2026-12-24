@@ -518,6 +518,34 @@ void main() {
     final next = await at(340, BeuiToolApprovalStatus.approved);
     expect(next.badge.top, greaterThan(next.tool.bottom));
   });
+
+  testWidgets('moving the approval badge keeps the tool widget and the roll', (
+    tester,
+  ) async {
+    Widget at(double width, BeuiToolApprovalStatus status) => beuiTestApp(
+      BeuiToolApproval(
+        toolWidget: const TextField(),
+        status: status,
+        onApprove: () {},
+        onDeny: () {},
+      ),
+      width: width,
+    );
+    await tester.pumpWidget(at(560, BeuiToolApprovalStatus.pending));
+    await tester.enterText(find.byType(TextField), 'kept');
+    // The card narrows in the same frame as the status changes.
+    await tester.pumpWidget(at(340, BeuiToolApprovalStatus.approved));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('kept'), findsOneWidget);
+    expect(find.text('Approval required'), findsOneWidget, reason: 'leaving');
+    expect(find.text('Approved'), findsOneWidget);
+    expect(
+      tester.getRect(find.text('Approved')).top,
+      greaterThan(tester.getRect(find.byType(TextField)).bottom),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Approval required'), findsNothing);
+  });
 }
 
 /// The arguments of the call whose bracket opens at [open], without those of

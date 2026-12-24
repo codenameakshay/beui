@@ -515,7 +515,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   TextStyle? _measuredStyle;
   TextScaler? _measuredScaler;
   int? _measuredMaxRows;
-  int _measuredRows = 0;
+  double _measuredHeight = 0;
 
   String get _text => widget.value ?? _controller.text;
 
@@ -829,7 +829,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   }
 
   /// The source's `resizeTextarea`: measure the wrapped text in a mirror of the
-  /// field's content box, then clamp the row count to [minRows]…[maxRows].
+  /// field's content box, then clamp its height to [minRows]…[maxRows].
   ///
   /// This runs in `build`, so laying out the *entire* prompt on every keystroke
   /// would jank on every character after pasting a long document. Two guards
@@ -838,7 +838,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
   ///  * The result is memoised on everything it depends on (text, available
   ///    width, drawn style and text scale), so a rebuild that changes
   ///    none of them — a focus change, a hover, an animation tick — reuses it.
-  ///  * The painter is capped at [maxRows] lines. Past that the row count is
+  ///  * The painter is capped at [maxRows] lines. Past that the height is
   ///    clamped anyway, so laying out the remaining thousands of lines only to
   ///    throw the number away is pure waste; `maxLines` makes it stop.
   double _composerHeight(BuildContext context, double maxWidth) {
@@ -863,7 +863,7 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
         _measuredMaxRows == widget.maxRows;
 
     if (!cacheHit) {
-      var rows = 1;
+      var height = lineHeight;
       if (textWidth.isFinite && textWidth > 0) {
         final painter = TextPainter(
           // The source appends a zero-width space so a trailing newline counts.
@@ -873,7 +873,9 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
           textDirection: Directionality.of(context),
           maxLines: widget.maxRows,
         )..layout(maxWidth: textWidth);
-        rows = painter.computeLineMetrics().length;
+        // Not rows times [lineHeight]: the engine rounds each line, so at some
+        // text scales that falls short and a prompt that fits would scroll.
+        height = painter.height;
         painter.dispose();
       }
       _measuredText = text;
@@ -881,14 +883,14 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
       _measuredStyle = style;
       _measuredScaler = scaler;
       _measuredMaxRows = widget.maxRows;
-      _measuredRows = rows;
+      _measuredHeight = height;
     }
 
     // The source's height holds only the lines, so its `pt-1.5` pushes the last
     // one 6px out of the box and cuts the tails off its letters. Room for it is
     // added once the lines fill the box; a shorter prompt is the source's size.
     return math.max(
-      math.min(_measuredRows, widget.maxRows) * lineHeight + _fieldTopPad,
+      _measuredHeight + _fieldTopPad,
       widget.minRows * lineHeight,
     );
   }
@@ -1097,7 +1099,13 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                         cursorColor: colors.foreground,
                         decoration: InputDecoration(
                           isDense: true,
+                          // Desktop's compact density would move the text up
+                          // and let its last line out of the box.
+                          visualDensity: VisualDensity.standard,
                           border: InputBorder.none,
+                          // A placeholder that wraps must not push up the text
+                          // that replaced it.
+                          maintainHintSize: false,
                           // source `px-2 pt-1.5`
                           contentPadding: const EdgeInsets.fromLTRB(
                             8,
