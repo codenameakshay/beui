@@ -892,9 +892,6 @@ class _CascadePhraseState extends State<_CascadePhrase>
     // trims it, rather than the row reporting an overflow.
     return UnconstrainedBox(
       alignment: AlignmentDirectional.centerStart,
-      // Without its own clip the box still reports an overflow when a line is
-      // taller than the slot.
-      clipBehavior: Clip.hardEdge,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
