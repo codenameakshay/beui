@@ -469,4 +469,29 @@ void main() {
       handle.dispose();
     });
   }
+
+  testWidgets('keeps its fade when the system removes animations', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    Widget at(bool open) => MaterialApp(
+      home: BeuiOverlay(
+        open: open,
+        onDismiss: () {},
+        overlayBuilder: (context, animation, link) =>
+            FadeTransition(opacity: animation, child: const Text('panel')),
+        child: const SizedBox(),
+      ),
+    );
+    await tester.pumpWidget(at(true));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(at(false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('panel'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('panel'), findsNothing);
+  });
 }

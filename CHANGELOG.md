@@ -53,6 +53,13 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 
 * AI Sidebar rows, treemap tiles, Sankey nodes and Returns Calendar cells no longer show the keyboard focus outline when you click or hover them.
 * An off-canvas Animated Sidebar slides out at full width, as in the source, instead of squeezing its content.
+* Buttons and fields inside an open `BeuiPopover` or `BeuiMorphPopover` take taps, and widgets placed after a popover no longer cover its panel.
+* Gooey shapes have smooth edges on iOS and Android, where they were blocky or broken into dashes.
+* Table and the Mines mini map no longer leave a gap the size of the phone's status bar, and table cells and headers stay on one line.
+* On a phone, Overflow Actions keeps its close button in reach, Bloom Menu opens at full width, and Breadcrumb's menu stays on the screen.
+* On a phone, Heat Calendar, Approval Card, Streaming Response sources, Code Block and Treemap fit narrow layouts, and Tilt Card shows no stray glare.
+* VoiceOver no longer reads live toggles as dimmed, or a tooltip that repeats its control's name twice.
+* Overlays keep their fades when the system's "remove animations" setting is on.
 * Pagination keeps page numbers of any length on one line, on a phone too.
 * The letter-by-letter loading text no longer reports a layout overflow when its line is taller than the letters.
 * The adaptive stepper, gooey popover and liquid action menu draw clean round shapes instead of hard-edged crosses.

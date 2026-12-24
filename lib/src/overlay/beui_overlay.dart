@@ -196,6 +196,10 @@ class _BeuiOverlayState extends State<BeuiOverlay>
     _controller =
         AnimationController(
           vsync: this,
+          // With the system's "remove animations" on, Flutter would run this at
+          // a twentieth of its time. Panels drop their movement themselves, and
+          // keep their fades.
+          animationBehavior: AnimationBehavior.preserve,
           duration: widget.enterDuration,
           reverseDuration: widget.exitDuration,
         )..addStatusListener((status) {
@@ -205,6 +209,7 @@ class _BeuiOverlayState extends State<BeuiOverlay>
         });
     _barrier = AnimationController(
       vsync: this,
+      animationBehavior: AnimationBehavior.preserve,
       duration: widget.barrierEnterDuration ?? widget.enterDuration,
       reverseDuration: widget.barrierExitDuration ?? widget.exitDuration,
     );
