@@ -1616,38 +1616,38 @@ class _ParameterRow extends StatelessWidget {
       color: colors.foreground,
     );
 
+    final label = DefaultTextStyle.merge(
+      style: labelStyle,
+      child: _asWidget(parameter.label, style: labelStyle),
+    );
+    final value = DefaultTextStyle.merge(
+      style: valueStyle,
+      child: _asWidget(parameter.value, style: valueStyle),
+    );
     return LayoutBuilder(
-      builder: (context, constraints) => Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          SizedBox(
-            // The source's 7rem, but never more than a third of a narrow card:
-            // the value is what the user approves, and it needs the room, all of
-            // it. But not so little that a word like "Command" breaks.
-            width: math.min(
-              112,
-              math.max(
-                constraints.maxWidth / 3,
-                math.min(
-                  MediaQuery.textScalerOf(context).scale(64),
-                  constraints.maxWidth / 2,
-                ),
-              ),
-            ),
-            child: DefaultTextStyle.merge(
-              style: labelStyle,
-              child: _asWidget(parameter.label, style: labelStyle),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: DefaultTextStyle.merge(
-              style: valueStyle,
-              child: _asWidget(parameter.value, style: valueStyle),
-            ),
-          ),
-        ],
-      ),
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        // The value is what the user approves. In a very narrow card it takes
+        // the whole line, under its label, so its words stay whole.
+        if (width < MediaQuery.textScalerOf(context).scale(200)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              label,
+              const SizedBox(height: 2),
+              SizedBox(width: double.infinity, child: value),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            // The source's 7rem, but never more than a third of the card.
+            SizedBox(width: math.min(112, width / 3), child: label),
+            const SizedBox(width: 12),
+            Expanded(child: value),
+          ],
+        );
+      },
     );
   }
 }
