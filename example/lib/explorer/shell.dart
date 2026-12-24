@@ -134,40 +134,49 @@ class _ExplorerShellState extends State<ExplorerShell> {
                   width: ExplorerMetrics.sidebar,
                   child: SafeArea(child: ExplorerSidebar(route: _route)),
                 ),
-          body: Column(
-            children: [
-              ExplorerTopBar(
-                route: _route,
-                showMenuButton: !showSidebar,
-                onMenu: () => _scaffoldKey.currentState?.openDrawer(),
-              ),
-              Divider(height: 1, thickness: 1, color: colors.border),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (showSidebar) ...[
-                      SizedBox(
-                        width: ExplorerMetrics.sidebar,
-                        child: ExplorerSidebar(route: _route),
-                      ),
-                      VerticalDivider(
-                        width: 1,
-                        thickness: 1,
-                        color: colors.border,
-                      ),
-                    ],
-                    Expanded(
-                      child: _Content(
-                        route: _route,
-                        scroll: _contentScroll,
-                        previewWidth: widget.previewWidth,
-                      ),
+          // Clear of the status bar and the notch, whose icons follow the theme.
+          body: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: Theme.of(context).brightness == Brightness.dark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  ExplorerTopBar(
+                    route: _route,
+                    showMenuButton: !showSidebar,
+                    onMenu: () => _scaffoldKey.currentState?.openDrawer(),
+                  ),
+                  Divider(height: 1, thickness: 1, color: colors.border),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (showSidebar) ...[
+                          SizedBox(
+                            width: ExplorerMetrics.sidebar,
+                            child: ExplorerSidebar(route: _route),
+                          ),
+                          VerticalDivider(
+                            width: 1,
+                            thickness: 1,
+                            color: colors.border,
+                          ),
+                        ],
+                        Expanded(
+                          child: _Content(
+                            route: _route,
+                            scroll: _contentScroll,
+                            previewWidth: widget.previewWidth,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

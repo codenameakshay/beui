@@ -66,6 +66,7 @@ class _ArcPickerDemoState extends State<_ArcPickerDemo> {
                   children: [
                     for (final side in BeuiArcPickerSide.values)
                       Semantics(
+                        enabled: true,
                         toggled: _side == side,
                         child: BeuiButton(
                           size: BeuiButtonSize.sm,

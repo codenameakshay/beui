@@ -95,6 +95,7 @@ class _TooltipToolbarState extends State<_TooltipToolbar> {
                       semanticLabel: action.label,
                       trigger: BeuiTooltipTrigger(
                         child: Semantics(
+                          enabled: true,
                           toggled: _active.contains(action.label),
                           child: IconButton(
                             onPressed: () => setState(() {

@@ -268,6 +268,8 @@ class _DemoPressableState extends State<DemoPressable> {
         label: widget.semanticLabel,
         selected: widget.selected,
         toggled: widget.toggled,
+        // iOS reads a toggle that does not say so as dimmed.
+        enabled: true,
         onTap: widget.onPressed,
         child: FocusableActionDetector(
           mouseCursor: SystemMouseCursors.click,

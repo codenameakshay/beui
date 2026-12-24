@@ -52,8 +52,8 @@ class _DrawerDemoState extends State<_DrawerDemo> {
           // The source panel is `className="gap-4 p-6"` holding just a
           // `text-sm font-semibold` heading and a `text-sm text-muted-
           // foreground` paragraph — not a nav list.
-          child: Padding(
-            padding: const EdgeInsets.all(24), // p-6
+          child: SafeArea(
+            minimum: const EdgeInsets.all(24), // p-6
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
