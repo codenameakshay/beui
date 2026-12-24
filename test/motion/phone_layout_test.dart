@@ -343,6 +343,71 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
     expect(close, closeTo(label, 5));
   });
+
+  testWidgets('response sources take their own line on a narrow card', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiStreamingResponse(
+          status: BeuiStreamingResponseStatus.complete,
+          copyText: 'Done',
+          sources: const [
+            BeuiCitationItem(id: 'a', title: Text('One')),
+            BeuiCitationItem(id: 'b', title: Text('Two')),
+            BeuiCitationItem(id: 'c', title: Text('Three')),
+          ],
+          child: const Text('Done'),
+        ),
+        width: 230,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.text('3 sources')).height, lessThan(24));
+  });
+
+  testWidgets('the last approval step submits inside a narrow card', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiApprovalCard(
+          title: 'Ship it?',
+          questions: [
+            BeuiApprovalCardQuestion(
+              id: 'q',
+              title: 'How should this ship?',
+              options: [BeuiApprovalCardOption(value: 'a', label: 'Now')],
+            ),
+          ],
+        ),
+        width: 190,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a short treemap tile reports no overflow', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const SizedBox(
+          width: 90,
+          height: 200,
+          child: BeuiTreemap(
+            data: [
+              BeuiTreemapNode.leaf(id: 'a', label: 'Big', value: 80),
+              BeuiTreemapNode.leaf(id: 'b', label: 'Small', value: 20),
+            ],
+            child: BeuiTreemapPlot(height: 165),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }
 
 /// The arguments of the call whose bracket opens at [open], without those of
