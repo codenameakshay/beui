@@ -80,6 +80,7 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 * AI Sidebar rows select at once on a tap, and a failed move or rename no longer undoes other edits.
 * A press on an approval question that is leaving no longer answers the next one, and a held Enter cannot approve a tool twice.
 * Prompt Input shows the whole last line of a longer prompt, where the source cuts the bottoms off its letters.
+* On a phone, the on-screen keyboard no longer covers Prompt Input's send button and model picker.
 * The Tool Approval badge moves under the tool's name in a very narrow card, instead of wrapping.
 * Prompt Input grows with large text, and follows a parent that changes or refuses an edit.
 * Bottom Sheet and the modals stay above the on-screen keyboard inside a `Scaffold`.

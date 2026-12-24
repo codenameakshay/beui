@@ -223,6 +223,10 @@ const double _lineHeight = 24;
 /// Space above the field's first line (source `pt-1.5`).
 const double _fieldTopPad = 6;
 
+/// From the bottom of a one-line prompt's text to the bottom of the box: the
+/// empty part of its second row, the gap, the buttons, the padding, the border.
+const double _belowCursor = 18 + 4 + 32 + 8 + 1;
+
 /// Source `text-sm` for the composer.
 const double _fontSize = 14;
 
@@ -1097,6 +1101,14 @@ class _BeuiPromptInputState extends State<BeuiPromptInput> {
                         style: _composerStyle(colors, agent),
                         strutStyle: _composerStrut(agent),
                         cursorColor: colors.foreground,
+                        // Flutter keeps the text cursor clear of the keyboard.
+                        // The buttons under it have to be, too.
+                        scrollPadding: const EdgeInsets.fromLTRB(
+                          20,
+                          20,
+                          20,
+                          _belowCursor + 20,
+                        ),
                         decoration: InputDecoration(
                           isDense: true,
                           // Desktop's compact density would move the text up

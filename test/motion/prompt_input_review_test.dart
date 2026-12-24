@@ -329,4 +329,30 @@ void main() {
       );
     }
   });
+
+  testWidgets('the keyboard does not cover the send button', (tester) async {
+    tester.view.physicalSize = const Size(402, 874);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      beuiTestApp(
+        SingleChildScrollView(
+          child: Column(
+            children: [
+              const SizedBox(height: 700),
+              BeuiPromptInput(onSubmit: (_, _) {}),
+              const SizedBox(height: 400),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.showKeyboard(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.byType(BeuiPromptInput)).bottom,
+      lessThanOrEqualTo(874 - 336),
+    );
+  });
 }

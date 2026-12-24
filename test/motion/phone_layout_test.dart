@@ -203,6 +203,7 @@ void main() {
     final label = tester.getRect(find.text('Command'));
     final value = tester.getRect(find.byKey(const ValueKey('value')));
     expect(value.left - label.left, lessThan(80));
+    expect(label.width, greaterThanOrEqualTo(60), reason: 'room for a word');
   });
 
   testWidgets('the heat calendar shrinks its cells to fit', (tester) async {
