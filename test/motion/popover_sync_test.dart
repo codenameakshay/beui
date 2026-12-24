@@ -193,6 +193,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(_trigger));
     await tester.pump();
+    await tester.pump(); // the overlay mounts the panel a frame later
     // The first frame is not yet opaque: a fade, not a snap.
     expect(_panelOpacity(tester), lessThan(1));
     await _frames(tester, 75);
