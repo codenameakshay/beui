@@ -39,10 +39,9 @@ Future<void> casinoRunFrames(WidgetTester tester, int ms) async {
   }
 }
 
-/// Waits real time. The press guard reads the wall clock, which fake pumps do
-/// not advance, so a second press needs this.
-Future<void> casinoRealDelay(WidgetTester tester, [int ms = 450]) =>
-    tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+/// Waits out the guard that ignores a second press right after the first.
+Future<void> casinoPassGuard(WidgetTester tester) =>
+    casinoRunFrames(tester, 450);
 
 /// Presses Tab until [isFocused] holds, the way a keyboard user reaches a
 /// control. Fails the test if it never gets there.

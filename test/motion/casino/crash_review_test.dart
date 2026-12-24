@@ -120,7 +120,7 @@ void main() {
     expect(_spoken(), 'Round started.');
     await casinoRunFrames(tester, 2000);
     expect(_spoken(), 'Crashed at 1.20×. The round is lost.');
-    await casinoRealDelay(tester);
+    await casinoPassGuard(tester);
     await tester.tap(_main);
     await casinoRunFrames(tester, 200);
     expect(_spoken(), 'Round started.');
@@ -215,7 +215,7 @@ void main() {
     expect(opacityOf(heading), 1);
     expect(opacityOf(row), 1);
 
-    await casinoRealDelay(tester);
+    await casinoPassGuard(tester);
     await tester.tap(_main);
     await casinoRunFrames(tester, 48);
     // The next round has begun; the old ticket leaves as it was.

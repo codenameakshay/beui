@@ -201,7 +201,7 @@ void main() {
       expect(start.hasPrimaryFocus, isTrue);
 
       // A held Enter repeats presses; the repeat must not start a round.
-      await casinoRealDelay(tester);
+      await casinoPassGuard(tester);
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
       await casinoRunFrames(tester, 100);
       expect(draws, 1);
@@ -287,7 +287,7 @@ void main() {
     expect(reported, hasLength(1));
     expect(find.text('WON · BEAT 2×'), findsOneWidget);
 
-    await casinoRealDelay(tester);
+    await casinoPassGuard(tester);
     await tester.tap(find.byKey(const ValueKey('slideStart')));
     await casinoRunFrames(tester, 200);
     expect(draws, 2);

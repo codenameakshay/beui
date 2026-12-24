@@ -174,7 +174,7 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('crash-main')));
       await casinoRunFrames(tester, 300);
-      await casinoRealDelay(tester);
+      await casinoPassGuard(tester);
       await tester.tap(find.byKey(const ValueKey('crash-main')));
       await casinoRunFrames(tester, 16);
       for (var i = 0; i < 400 && !crashed; i++) {
@@ -206,7 +206,7 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('crash-main')));
       await casinoRunFrames(tester, 300);
-      await casinoRealDelay(tester);
+      await casinoPassGuard(tester);
       await tester.tap(find.byKey(const ValueKey('crash-main')));
       for (var i = 0; i < 400 && !crashed; i++) {
         await tester.pump(const Duration(milliseconds: 16));
@@ -234,7 +234,7 @@ void main() {
       );
       expect(statusFinder, findsOneWidget);
       final before = tester.widget<Text>(statusFinder).data;
-      await casinoRealDelay(tester);
+      await casinoPassGuard(tester);
       await tester.tap(find.byKey(const ValueKey('crash-main')));
       // The swap shows on the frame the controller takes the cash out, so
       // allow a frame or two for it.
@@ -300,7 +300,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
       await casinoRunFrames(tester, 16);
       // A fresh press still acts, once the press guard's wall clock has run.
-      await casinoRealDelay(tester);
+      await casinoPassGuard(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await casinoRunFrames(tester, 16);
       expect(cashes, hasLength(1));

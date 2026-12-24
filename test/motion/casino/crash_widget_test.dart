@@ -55,10 +55,8 @@ void main() {
       await _run(tester, 300);
       expect(find.text('IN FLIGHT'), findsOneWidget);
 
-      // The press guard reads real time, so wait it out for real.
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 450)),
-      );
+      // Past the press guard.
+      await _run(tester, 450);
       await tester.tap(find.byKey(const ValueKey('crash-main')));
       await _run(tester, 100);
       expect(cashes, hasLength(1));
@@ -106,14 +104,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('crash-main')));
       await _run(tester, 100);
       expect(find.text('IN FLIGHT'), findsOneWidget);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 450)),
-      );
+      await _run(tester, 450);
       // Cash out, then skip: reduced motion jumps straight to the crash.
       await tester.tap(find.byKey(const ValueKey('crash-main')));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 450)),
-      );
+      await _run(tester, 450);
       await tester.tap(find.byKey(const ValueKey('crash-main')));
       await _run(tester, 100);
       expect(crashes, [3.0]);

@@ -87,14 +87,14 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await casinoRunFrames(tester, 300);
           // The press guard reads the wall clock.
-          await casinoRealDelay(tester);
+          await casinoPassGuard(tester);
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await casinoRunFrames(tester, 100);
           expect(cashes, hasLength(1));
           expect(find.textContaining('Cashed out'), findsWidgets);
 
           // Enter now skips: the rest of the flight runs out in under a second.
-          await casinoRealDelay(tester);
+          await casinoPassGuard(tester);
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await casinoRunFrames(tester, 1200);
           expect(crashes, [3.0]);
@@ -117,9 +117,9 @@ void main() {
         expect(find.text('IN FLIGHT'), findsOneWidget);
         // Cash out, wait out the guard, then skip: reduced motion jumps to the
         // crash in a frame or two.
-        await casinoRealDelay(tester);
+        await casinoPassGuard(tester);
         await tester.tap(find.byKey(const ValueKey('crash-main')));
-        await casinoRealDelay(tester);
+        await casinoPassGuard(tester);
         await tester.tap(find.byKey(const ValueKey('crash-main')));
         await casinoRunFrames(tester, 100);
         expect(crashes, [4.0]);
