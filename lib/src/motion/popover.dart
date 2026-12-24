@@ -680,22 +680,28 @@ class _GooBody extends StatelessWidget {
     // of the source SVG `feGaussianBlur` + `feColorMatrix (…22 -10)`. Flutter's
     // matrix works in 0..255, so the SVG's `alpha*22 - 10` (0..1) becomes
     // `alpha*22 - 10*255`.
-    final goo = ImageFilter.compose(
-      outer: const ColorFilter.matrix(<double>[
+    //
+    // The threshold is a layer of its own, not composed with the blur: Impeller
+    // blurs at a low resolution, and a composed threshold would turn those
+    // large pixels into a blocky edge.
+    return ColorFiltered(
+      colorFilter: const ColorFilter.matrix(<double>[
         1, 0, 0, 0, 0, //
         0, 1, 0, 0, 0, //
         0, 0, 1, 0, 0, //
         0, 0, 0, 22, -2550, //
       ]),
-      // Without a tile mode a chained blur smears its edge pixels outward, and
-      // the threshold turns the smear into hard corners.
-      inner: ImageFilter.blur(
-        sigmaX: gooStrength,
-        sigmaY: gooStrength,
-        tileMode: TileMode.decal,
+      child: ImageFiltered(
+        // Without a tile mode the blur smears its edge pixels outward, and the
+        // threshold turns the smear into hard corners.
+        imageFilter: ImageFilter.blur(
+          sigmaX: gooStrength,
+          sigmaY: gooStrength,
+          tileMode: TileMode.decal,
+        ),
+        child: shapes,
       ),
     );
-    return ImageFiltered(imageFilter: goo, child: shapes);
   }
 }
 

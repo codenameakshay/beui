@@ -408,6 +408,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  test('no goo threshold is composed with its blur', () {
+    // Impeller blurs at a low resolution. A threshold composed with the blur
+    // runs on those large pixels, and draws a blocky edge that the test
+    // renderer does not show. It has to be a layer of its own.
+    final composed = RegExp(
+      r'compose\(\s*outer:\s*(const )?(ColorFilter|_alpha)',
+    );
+    final found = [
+      for (final file in Directory('lib/src').listSync(recursive: true))
+        if (file is File &&
+            file.path.endsWith('.dart') &&
+            composed.hasMatch(file.readAsStringSync()))
+          file.path,
+    ];
+    expect(found, isEmpty);
+  });
 }
 
 /// The arguments of the call whose bracket opens at [open], without those of
