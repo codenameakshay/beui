@@ -213,64 +213,76 @@ class _BeuiOverflowActionsState extends State<BeuiOverflowActions> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final item in widget.primaryActions)
-            Padding(
-              padding: EdgeInsets.only(right: m.gap),
-              child: _ActionButton(
-                item: item,
-                metrics: m,
-                colors: colors,
-                reduce: reduce,
-                onAction: () => _handleAction(item),
-              ),
-            ),
-          // The overflow group unfolds between the primaries and the toggle
-          // on the soft shell spring; items fade through a 4px blur.
-          SingleMotionBuilder(
-            value: _expanded ? 1.0 : 0.0,
-            motion: _shellSpring,
-            active: !reduce,
-            builder: (context, raw, child) {
-              final t = raw.clamp(0.0, 1.0);
-              if (raw <= 0.001) return const SizedBox.shrink();
-              Widget body = Opacity(opacity: t, child: child);
-              if (!reduce) {
-                final sigma = beuiBlurSigma(4) * (1 - t);
-                // Always here, only switched off: taking the filter away would
-                // start the actions over, and drop the focus from one.
-                body = ImageFiltered(
-                  enabled: sigma > 0.05,
-                  imageFilter: ImageFilter.blur(
-                    sigmaX: sigma,
-                    sigmaY: sigma,
-                    tileMode: TileMode.decal,
-                  ),
-                  child: body,
-                );
-              }
-              return ClipRect(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  widthFactor: raw.clamp(0.0, double.infinity),
-                  child: body,
-                ),
-              );
-            },
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final item in widget.overflowActions)
-                  Padding(
-                    padding: EdgeInsets.only(right: m.gap),
-                    child: _ActionButton(
-                      item: item,
-                      metrics: m,
-                      colors: colors,
-                      reduce: reduce,
-                      onAction: () => _handleAction(item),
+          // Actions wider than their room scroll, so the toggle that closes
+          // them stays in reach.
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final item in widget.primaryActions)
+                    Padding(
+                      padding: EdgeInsets.only(right: m.gap),
+                      child: _ActionButton(
+                        item: item,
+                        metrics: m,
+                        colors: colors,
+                        reduce: reduce,
+                        onAction: () => _handleAction(item),
+                      ),
+                    ),
+                  // The overflow group unfolds between the primaries and the toggle
+                  // on the soft shell spring; items fade through a 4px blur.
+                  SingleMotionBuilder(
+                    value: _expanded ? 1.0 : 0.0,
+                    motion: _shellSpring,
+                    active: !reduce,
+                    builder: (context, raw, child) {
+                      final t = raw.clamp(0.0, 1.0);
+                      if (raw <= 0.001) return const SizedBox.shrink();
+                      Widget body = Opacity(opacity: t, child: child);
+                      if (!reduce) {
+                        final sigma = beuiBlurSigma(4) * (1 - t);
+                        // Always here, only switched off: taking the filter away would
+                        // start the actions over, and drop the focus from one.
+                        body = ImageFiltered(
+                          enabled: sigma > 0.05,
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: sigma,
+                            sigmaY: sigma,
+                            tileMode: TileMode.decal,
+                          ),
+                          child: body,
+                        );
+                      }
+                      return ClipRect(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          widthFactor: raw.clamp(0.0, double.infinity),
+                          child: body,
+                        ),
+                      );
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final item in widget.overflowActions)
+                          Padding(
+                            padding: EdgeInsets.only(right: m.gap),
+                            child: _ActionButton(
+                              item: item,
+                              metrics: m,
+                              colors: colors,
+                              reduce: reduce,
+                              onAction: () => _handleAction(item),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
           _Toggle(
