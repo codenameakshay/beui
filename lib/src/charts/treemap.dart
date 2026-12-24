@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../locale/beui_locale.dart';
 import '../motion/_focus_ring.dart';
+import '../motion/_input_modality.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '_shared.dart';
@@ -190,7 +191,7 @@ class BeuiTreemap extends StatefulWidget {
 }
 
 class _BeuiTreemapState extends State<BeuiTreemap>
-    with BeuiChartActiveState<BeuiTreemap> {
+    with BeuiChartActiveState<BeuiTreemap>, BeuiInputModalityAware {
   final _focus = <String, FocusNode>{};
   String? _focusedTile;
   @override
@@ -797,9 +798,15 @@ class _Tile extends StatelessWidget {
           ],
         ),
       ),
-      child: BeuiFocusRing(
-        focused: active,
-        borderRadius: BorderRadius.circular(6),
+      // Source `focus-visible`: a tile under the mouse lights up, below, but
+      // only the keyboard outlines one.
+      child: ListenableBuilder(
+        listenable: Listenable.merge([focusNode, BeuiInputModality.keyboard]),
+        builder: (context, child) => BeuiFocusRing(
+          focused: focusNode.hasFocus && BeuiInputModality.keyboard.value,
+          borderRadius: BorderRadius.circular(6),
+          child: child!,
+        ),
         child: Semantics(
           button: true,
           label: name,

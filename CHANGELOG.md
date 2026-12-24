@@ -50,6 +50,10 @@ This release brings beUI level with the source at commit `2a02046`: more than 40
 
 ### Fixes
 
+* AI Sidebar rows, treemap tiles, Sankey nodes and Returns Calendar cells no longer show the keyboard focus outline when you click or hover them.
+* An off-canvas Animated Sidebar slides out at full width, as in the source, instead of squeezing its content.
+* Pagination keeps two-digit page numbers on one line on a phone.
+* The letter-by-letter loading text no longer reports a layout overflow when its line is taller than the letters.
 * The adaptive stepper, gooey popover and liquid action menu draw clean round shapes instead of hard-edged crosses.
 * The availability scheduler's menus open upward near the bottom of the screen.
 * The arc picker's labels pivot at the bracket, and both brackets stay in view.

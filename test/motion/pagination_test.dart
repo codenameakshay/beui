@@ -546,4 +546,18 @@ void main() {
       closeTo(tester.getCenter(find.text('2')).dx, 0.01),
     );
   });
+
+  testWidgets('two digits stay on one line on a phone', (tester) async {
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      beuiTestApp(const BeuiPagination(totalPages: 20, defaultPage: 6)),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.text('20')).height,
+      tester.getSize(find.text('1')).height,
+    );
+  });
 }

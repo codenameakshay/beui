@@ -1,5 +1,6 @@
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 
 /// Gallery route for [BeuiAnimatedSidebar] — matches the source preview:
 /// a Solace-style workspace shell with quick links, nested Workspaces group,
@@ -164,54 +165,82 @@ class _Header extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 44),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       alignment: Alignment.centerLeft,
-      child: Row(
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            // Source preview: `rounded-full bg-muted text-foreground`.
-            decoration: BoxDecoration(
-              color: colors.muted,
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Icon(
-              LucideIcons.command,
-              size: 16,
-              color: colors.foreground,
-            ),
-          ),
-          if (expanded) ...[
-            const SizedBox(width: 12),
-            Expanded(
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      'Acme Inc',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: colors.foreground,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    LucideIcons.chevrons_up_down,
-                    size: 14,
-                    color: colors.mutedForeground,
-                  ),
-                ],
+      child: _Clipped(
+        minWidth: 68,
+        child: Row(
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              // Source preview: `rounded-full bg-muted text-foreground`.
+              decoration: BoxDecoration(
+                color: colors.muted,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                LucideIcons.command,
+                size: 16,
+                color: colors.foreground,
               ),
             ),
+            if (expanded) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Acme Inc',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colors.foreground,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      LucideIcons.chevrons_up_down,
+                      size: 14,
+                      color: colors.mutedForeground,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
+}
+
+/// The source's `overflow-hidden`: while the rail opens and closes, the row
+/// keeps [minWidth] and is cut off, instead of reporting an overflow.
+class _Clipped extends StatelessWidget {
+  const _Clipped({required this.minWidth, required this.child});
+
+  final double minWidth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      return ClipRect(
+        child: OverflowBox(
+          fit: OverflowBoxFit.deferToChild,
+          alignment: Alignment.centerLeft,
+          minWidth: width < minWidth ? minWidth : width,
+          maxWidth: width < minWidth ? minWidth : width,
+          child: child,
+        ),
+      );
+    },
+  );
 }
 
 class _Footer extends StatelessWidget {
@@ -235,61 +264,64 @@ class _Footer extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.all(4),
           alignment: Alignment.centerLeft,
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFD5FF66),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'AS',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFF172000),
+          child: _Clipped(
+            minWidth: 68,
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFD5FF66),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'AS',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF172000),
+                    ),
                   ),
                 ),
-              ),
-              if (expanded) ...[
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Ava Stone',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: colors.foreground,
+                if (expanded) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Ava Stone',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: colors.foreground,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'ava@solace.app',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.mutedForeground,
+                        Text(
+                          'ava@solace.app',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.mutedForeground,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Icon(
-                  LucideIcons.chevron_right,
-                  size: 16,
-                  color: colors.mutedForeground,
-                ),
+                  Icon(
+                    LucideIcons.chevron_right,
+                    size: 16,
+                    color: colors.mutedForeground,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

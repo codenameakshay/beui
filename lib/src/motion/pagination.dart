@@ -548,7 +548,9 @@ class _PaginationControlState extends State<_PaginationControl> {
                         shape: BoxShape.circle,
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        // The source's 8px would leave 16px on a phone, where
+                        // its cell grows and ours is fixed: two digits wrapped.
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
                         child: AnimatedDefaultTextStyle(
                           duration: const Duration(milliseconds: 150),
                           curve: Curves.easeOut,

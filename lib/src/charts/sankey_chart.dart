@@ -11,6 +11,7 @@ import '../motion/_engine.dart';
 import '../motion/_scroll_geometry.dart';
 import '../motion/tooltip.dart';
 import '../motion/_focus_ring.dart';
+import '../motion/_input_modality.dart';
 import '../theme/beui_colors.dart';
 import '../tokens/motion.dart';
 import '../locale/beui_locale.dart';
@@ -802,8 +803,14 @@ class _NodeTarget extends StatefulWidget {
   State<_NodeTarget> createState() => _NodeTargetState();
 }
 
-class _NodeTargetState extends State<_NodeTarget> {
+class _NodeTargetState extends State<_NodeTarget> with BeuiInputModalityAware {
   bool ring = false;
+
+  @override
+  void onModalityChanged() {
+    if (ring) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.state, n = widget.node;
@@ -862,7 +869,7 @@ class _NodeTargetState extends State<_NodeTarget> {
               : null,
           // An outline: the node's own bar is painted underneath.
           child: BeuiFocusRing(
-            focused: ring,
+            focused: ring && BeuiInputModality.keyboard.value,
             offset: 2,
             borderRadius: BorderRadius.circular(2),
             child: const SizedBox.expand(),

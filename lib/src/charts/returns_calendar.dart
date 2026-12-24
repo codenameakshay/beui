@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import '../locale/beui_locale.dart';
 import '../motion/_engine.dart';
 import '../motion/_focus_ring.dart';
+import '../motion/_input_modality.dart';
 import '../motion/tooltip.dart';
 import '../theme/beui_colors.dart';
 import '../theme/beui_text_theme.dart';
@@ -161,7 +162,10 @@ class BeuiReturnsCalendar extends StatefulWidget {
 }
 
 class _BeuiReturnsCalendarState extends State<BeuiReturnsCalendar>
-    with BeuiChartActiveState<BeuiReturnsCalendar>, BeuiChartInspectorKeys {
+    with
+        BeuiChartActiveState<BeuiReturnsCalendar>,
+        BeuiChartInspectorKeys,
+        BeuiInputModalityAware {
   final _gridFocus = FocusNode(skipTraversal: true);
   final _cellFocus = <((int, int), int), FocusNode>{};
   final _tooltipAnchors = <((int, int), int), _ReturnsTooltipAnchor>{};
@@ -226,9 +230,7 @@ class _BeuiReturnsCalendarState extends State<BeuiReturnsCalendar>
     _hover = cell;
   });
   void _setFocus(BeuiReturnsCalendarCell cell, bool focused) => setState(() {
-    _keyboardFocusVisible =
-        focused &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    _keyboardFocusVisible = focused && focusFromKeyboard;
     if (focused) {
       if (_hover != cell) _dismissed = null;
       _hover = cell;

@@ -1465,10 +1465,21 @@ class _ResourceRow extends StatefulWidget {
   State<_ResourceRow> createState() => _ResourceRowState();
 }
 
-class _ResourceRowState extends State<_ResourceRow> {
+class _ResourceRowState extends State<_ResourceRow>
+    with BeuiInputModalityAware {
   bool _hovered = false;
   bool _pressed = false;
   bool _focusHere = false;
+
+  /// Source `focus-visible`: a click focuses the row too, but shows nothing.
+  bool get _focusVisible =>
+      _focusHere && !widget.renaming && BeuiInputModality.keyboard.value;
+
+  @override
+  void onModalityChanged() {
+    if (_focusHere) setState(() {});
+  }
+
   bool _triggerHovered = false;
   late final TextEditingController _renameCtrl;
   final FocusNode _renameFocus = FocusNode(debugLabel: 'ai-sidebar-rename');
@@ -1801,7 +1812,7 @@ class _ResourceRowState extends State<_ResourceRow> {
     Color? bg;
     if (selected || lit) {
       bg = colors.muted;
-    } else if (_focusHere && !widget.renaming) {
+    } else if (_focusVisible) {
       bg = colors.muted.withValues(alpha: colors.muted.a * 0.7);
     }
     if (bg != null && item.disabled) {
@@ -1962,7 +1973,7 @@ class _ResourceRowState extends State<_ResourceRow> {
           child: BeuiFocusRing(
             // The row's own focus, not the roving index: at rest the index
             // falls back to the selected row, which must not show a ring.
-            focused: _focusHere && !widget.renaming,
+            focused: _focusVisible,
             borderRadius: BorderRadius.circular(12),
             child: rowBody,
           ),

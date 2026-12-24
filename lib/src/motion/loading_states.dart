@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/scheduler.dart';
 
 import '../locale/beui_locale.dart';
@@ -15,6 +16,7 @@ import '_scramble.dart';
 import '_transcript.dart';
 import 'loader.dart';
 import 'text_shimmer.dart';
+import '_random.dart';
 
 /// English strings for the loading states. Override per instance with
 /// `labels`, or app-wide with [BeuiLocaleProvider].
@@ -888,10 +890,15 @@ class _CascadePhraseState extends State<_CascadePhrase>
     double roll, {
     required bool exiting,
   }) {
-    // Unconstrained, so a long phrase lays out in full and the clip above
-    // trims it, rather than the row reporting an overflow.
-    return UnconstrainedBox(
+    // Unconstrained, so a long phrase or a tall line lays out in full and the
+    // clip above trims it. (UnconstrainedBox reports that as an overflow.)
+    return OverflowBox(
+      fit: OverflowBoxFit.deferToChild,
       alignment: AlignmentDirectional.centerStart,
+      minWidth: 0,
+      maxWidth: double.infinity,
+      minHeight: 0,
+      maxHeight: double.infinity,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1081,7 +1088,7 @@ class _ScramblePhraseState extends State<_ScramblePhrase>
   // (a single-ticker mixin throws on the second change).
   late String _display = widget.phrase;
   Ticker? _ticker;
-  final _rng = math.Random();
+  final _rng = beuiRandom();
 
   @override
   void didUpdateWidget(_ScramblePhrase old) {

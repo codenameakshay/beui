@@ -41,8 +41,10 @@ class AgentReplayButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(pill ? 999 : 6),
           ),
         ),
-        textStyle: const WidgetStatePropertyAll(
+        textStyle: WidgetStatePropertyAll(
           TextStyle(
+            // A button's text style replaces the theme's, family included.
+            fontFamily: Theme.of(context).textTheme.labelLarge?.fontFamily,
             fontSize: 12,
             height: 16 / 12,
             fontWeight: FontWeight.w500,

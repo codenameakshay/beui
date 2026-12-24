@@ -1314,16 +1314,19 @@ class _DesktopRail extends StatelessWidget {
       builder: (context, w, _) {
         // NoMotion holds its value; reduced motion snaps directly to the target.
         final width = reduce ? targetWidth : w.clamp(0.0, double.infinity);
-        final offcanvasHidden =
-            collapsible == BeuiAnimatedSidebarCollapsible.offcanvas &&
-            !expanded;
+        // Off canvas, the panel keeps its width and slides away behind the
+        // edge (source `w-[var(--sidebar-width)]` with x -100%). Only the icon
+        // rail narrows its content.
+        final offcanvas =
+            collapsible == BeuiAnimatedSidebarCollapsible.offcanvas;
+        final offcanvasHidden = offcanvas && !expanded;
         // The rail reserves `width` in the Row; a detached panel gives back
         // `m-2` on each side, so the card itself is 16 narrower (and, via the
         // same Padding, 16 shorter — the source's `h-[calc(100svh-1rem)]`).
         final margin = _detached
             ? const EdgeInsets.all(_detachedMargin)
             : EdgeInsets.zero;
-        final outer = width < 1 ? configuredWidth : width;
+        final outer = offcanvas || width < 1 ? configuredWidth : width;
         final inner = (outer - margin.horizontal).clamp(0.0, double.infinity);
         final radius = _detached
             ? BorderRadius.circular(_detachedRadius)
@@ -1333,52 +1336,64 @@ class _DesktopRail extends StatelessWidget {
           width: width,
           child: ClipRect(
             child: OverflowBox(
-              alignment: side == BeuiAnimatedSidebarSide.left
+              alignment: offcanvas || side == BeuiAnimatedSidebarSide.left
                   ? Alignment.centerLeft
                   : Alignment.centerRight,
               minWidth: 0,
-              maxWidth: targetWidth == 0
-                  ? configuredWidth
-                  : (width < 1 ? configuredWidth : null),
-              child: AnimatedOpacity(
+              maxWidth: offcanvas || width < 1 ? configuredWidth : null,
+              child: AnimatedSlide(
                 duration: reduce
-                    ? const Duration(milliseconds: 160)
+                    ? Duration.zero
                     : const Duration(milliseconds: 360),
                 curve: beuiEaseDrawer,
-                opacity: offcanvasHidden ? 0 : 1,
-                child: Padding(
-                  padding: margin,
-                  child: DecoratedBox(
-                    key: beuiAnimatedSidebarChromeKey,
-                    decoration: _decoration,
-                    child: ClipRRect(
-                      borderRadius: radius,
-                      child: SizedBox(
-                        width: inner,
-                        child: Stack(
-                          clipBehavior: Clip.hardEdge,
-                          children: [
-                            Positioned.fill(child: child),
-                            // Edge rail hit-target (source AnimatedSidebarRail).
-                            Positioned(
-                              top: 0,
-                              bottom: 0,
-                              right: side == BeuiAnimatedSidebarSide.left
-                                  ? 0
-                                  : null,
-                              left: side == BeuiAnimatedSidebarSide.right
-                                  ? 0
-                                  : null,
-                              width: 12,
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.resizeColumn,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  onTap: onRailTap,
+                offset: Offset(
+                  !offcanvasHidden
+                      ? 0
+                      : side == BeuiAnimatedSidebarSide.left
+                      ? -1
+                      : 1,
+                  0,
+                ),
+                child: AnimatedOpacity(
+                  duration: reduce
+                      ? const Duration(milliseconds: 160)
+                      : const Duration(milliseconds: 360),
+                  curve: beuiEaseDrawer,
+                  opacity: offcanvasHidden ? 0 : 1,
+                  child: Padding(
+                    padding: margin,
+                    child: DecoratedBox(
+                      key: beuiAnimatedSidebarChromeKey,
+                      decoration: _decoration,
+                      child: ClipRRect(
+                        borderRadius: radius,
+                        child: SizedBox(
+                          width: inner,
+                          child: Stack(
+                            clipBehavior: Clip.hardEdge,
+                            children: [
+                              Positioned.fill(child: child),
+                              // Edge rail hit-target (source AnimatedSidebarRail).
+                              Positioned(
+                                top: 0,
+                                bottom: 0,
+                                right: side == BeuiAnimatedSidebarSide.left
+                                    ? 0
+                                    : null,
+                                left: side == BeuiAnimatedSidebarSide.right
+                                    ? 0
+                                    : null,
+                                width: 12,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.resizeColumn,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.translucent,
+                                    onTap: onRailTap,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),

@@ -21,6 +21,7 @@ class _MessageStatusDemoState extends State<_MessageStatusDemo> {
   Widget build(BuildContext context) {
     return Center(
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _step = (_step + 1) % _steps.length),
         child: BeuiMessageStatus(status: _steps[_step], showLabel: true),
       ),

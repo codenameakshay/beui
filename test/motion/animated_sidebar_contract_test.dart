@@ -364,4 +364,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(beuiSharedPillKey), findsNothing);
   });
+
+  for (final side in BeuiAnimatedSidebarSide.values) {
+    testWidgets('off canvas, the ${side.name} panel slides at full width', (
+      tester,
+    ) async {
+      Widget at(bool expanded) => _wrap(
+        BeuiAnimatedSidebar(
+          groups: _groups,
+          expanded: expanded,
+          onExpandedChange: (_) {},
+          side: side,
+          collapsible: BeuiAnimatedSidebarCollapsible.offcanvas,
+          width: 256,
+          // As wide as the sidebar allows: squeezing it would overflow.
+          panelContent: const Row(children: [SizedBox(width: 240)]),
+          child: const SizedBox.expand(),
+        ),
+      );
+      final panel = find.byKey(beuiAnimatedSidebarChromeKey);
+      await tester.pumpWidget(at(true));
+      final open = tester.getRect(panel);
+      for (final expanded in [false, true]) {
+        await tester.pumpWidget(at(expanded));
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tester.takeException(), isNull);
+          expect(tester.getSize(panel).width, 256);
+        }
+      }
+      expect(tester.getRect(panel), rectMoreOrLessEquals(open, epsilon: 0.01));
+    });
+  }
 }
