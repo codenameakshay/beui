@@ -60,8 +60,11 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpAndSettle();
     final number = tester.getRect(find.text('120'));
-    final page = tester.getRect(find.text('6'));
-    expect(number.height, page.height);
+    // Its own height, before it is scaled to fit: two lines would double it.
+    expect(
+      tester.getSize(find.text('120')).height,
+      tester.getSize(find.text('6')).height,
+    );
     final cell = tester.getRect(find.bySemanticsLabel('Page 120'));
     expect(number.center.dx, closeTo(cell.center.dx, .5));
   });
