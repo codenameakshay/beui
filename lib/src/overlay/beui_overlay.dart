@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,54 @@ typedef BeuiOverlayBuilder =
       Animation<double> animation,
       LayerLink link,
     );
+
+/// The tap regions of the surfaces this subtree sits in, outermost first. A
+/// [BeuiOverlay] opened from here joins them all, so a press in a menu inside a
+/// popover is not a press outside the popover (source `inLayerAbove`).
+class BeuiTapGroups extends InheritedWidget {
+  /// Adds [groups] to everything below.
+  const BeuiTapGroups({required this.groups, required super.child, super.key});
+
+  /// The [TapRegion.groupId]s.
+  final List<Object> groups;
+
+  /// The groups around [context], or none.
+  static List<Object> of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BeuiTapGroups>()?.groups ??
+      const [];
+
+  @override
+  bool updateShouldNotify(BeuiTapGroups old) => !listEquals(groups, old.groups);
+}
+
+/// The text style around [child] without its line limit. A panel opened from a
+/// one-line row, such as a table cell, is not part of that line.
+class BeuiPanelText extends StatelessWidget {
+  /// Lets the text in [child] wrap again.
+  const BeuiPanelText({required this.child, super.key});
+
+  /// The panel.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final around = DefaultTextStyle.of(context);
+    return DefaultTextStyle(
+      style: around.style,
+      textAlign: around.textAlign,
+      textWidthBasis: around.textWidthBasis,
+      textHeightBehavior: around.textHeightBehavior,
+      child: child,
+    );
+  }
+}
+
+/// The screen in [box]'s own coordinates, so a panel drawn in them can be kept
+/// on the screen inside a scaled ancestor too.
+Rect beuiScreenIn(RenderBox box, Size screen) => Rect.fromPoints(
+  box.globalToLocal(Offset.zero),
+  box.globalToLocal(screen.bottomRight(Offset.zero)),
+);
 
 /// The shared overlay foundation for beUI — the single seam every floating
 /// surface (tooltip, drawer, bottom-sheet, modal, command-palette, create-menu)
@@ -419,6 +468,12 @@ class _BeuiOverlayState extends State<BeuiOverlay>
         child: content,
       );
     }
+
+    for (final group in BeuiTapGroups.of(this.context)) {
+      content = TapRegion(groupId: group, child: content);
+    }
+
+    content = BeuiPanelText(child: content);
 
     return CallbackShortcuts(
       bindings: {

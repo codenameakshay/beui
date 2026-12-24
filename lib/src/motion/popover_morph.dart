@@ -265,10 +265,11 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover>
     }
   }
 
-  Offset? _triggerOnScreen() {
+  /// The screen in the trigger's own coordinates.
+  Rect? _screenInTrigger(BuildContext context) {
     final box = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.attached || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero);
+    return beuiScreenIn(box, MediaQuery.sizeOf(context));
   }
 
   @override
@@ -287,110 +288,119 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover>
       widget.side,
       widget.align,
       widget.sideOffset,
-      _triggerOnScreen(),
-      MediaQuery.sizeOf(context),
+      _screenInTrigger(context),
     );
 
-    final trigger = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _setOpen(!_open),
-      child: KeyedSubtree(key: _triggerKey, child: widget.child),
-    );
-
-    // The trigger, and the panel's content measured off stage at its natural
-    // size. The panel itself is drawn in the overlay below.
-    final anchor = TapRegion(
-      groupId: this,
-      onTapOutside: _open ? _outsideTap : null,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            child: Offstage(
-              // This copy is never seen, so Tab must not reach it.
-              child: ExcludeFocus(
-                child: ConstrainedBox(
-                  key: _measureKey,
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.sizeOf(context).width * 0.92,
-                  ),
-                  child: widget.content,
-                ),
-              ),
-            ),
-          ),
-          trigger,
-        ],
+    final trigger = FocusTraversalOrder(
+      order: const NumericFocusOrder(0),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _setOpen(!_open),
+        child: KeyedSubtree(key: _triggerKey, child: widget.child),
       ),
     );
+    final tapGroups = [...BeuiTapGroups.of(context), this];
 
     // The panel lives in the root overlay, as the source's portal does: over
     // everything on the page, and able to take taps outside the trigger's box.
     // The overlay's shared stack also gives Escape to the innermost open layer.
-    return Focus(
-      focusNode: _focus,
-      canRequestFocus: _open,
-      child: SingleMotionBuilder(
-        value: _open ? 1.0 : 0.0,
-        // Open and close each have their own source curve; both trace the same clip.
-        motion: motionFor(
-          context,
-          _open ? _morphEnter : _morphExit,
-          isMovement: true,
-          reducedFallback: _reduceFade,
-        ),
-        builder: (context, p, _) => BeuiOverlay(
-          open: _open,
-          barrier: false,
-          trapFocus: false,
-          onDismiss: () {
-            _returnFocus ??= _firstFocusInTrigger();
-            _setOpen(false, returnFocus: true);
-          },
-          // Outlasts the close, which folds the panel away itself.
-          exitDuration: const Duration(milliseconds: 500),
-          overlayBuilder: (context, animation, link) =>
-              geo == null || (p <= 0.001 && !_open)
-              ? const SizedBox.shrink()
-              : Positioned.fill(
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: CompositedTransformFollower(
-                      link: link,
-                      showWhenUnlinked: false,
-                      offset: Offset(geo.left, geo.top),
-                      child: SizedBox(
-                        width: geo.width,
-                        height: geo.height,
-                        child: _MorphPanel(
-                          width: geo.width,
-                          height: geo.height,
-                          radius: widget.radius,
-                          side: geo.side,
-                          align: widget.align,
-                          progress: p.clamp(0.0, 1.0),
-                          reduce: reduce,
-                          interactive: _open,
-                          focusVisible: _focusVisible,
-                          colors: colors,
-                          content: TapRegion(
-                            groupId: this,
-                            behavior: HitTestBehavior.opaque,
-                            child: geo.height < _panelSize.height
-                                ? SingleChildScrollView(
-                                    physics: const ClampingScrollPhysics(),
-                                    child: widget.content,
-                                  )
-                                : widget.content,
-                          ),
+    final popover = SingleMotionBuilder(
+      value: _open ? 1.0 : 0.0,
+      // Open and close each have their own source curve; both trace the same clip.
+      motion: motionFor(
+        context,
+        _open ? _morphEnter : _morphExit,
+        isMovement: true,
+        reducedFallback: _reduceFade,
+      ),
+      builder: (context, p, _) => BeuiOverlay(
+        open: _open,
+        barrier: false,
+        trapFocus: false,
+        onDismiss: () {
+          _returnFocus ??= _firstFocusInTrigger();
+          _setOpen(false, returnFocus: true);
+        },
+        // Outlasts the close, which folds the panel away itself.
+        exitDuration: const Duration(milliseconds: 500),
+        overlayBuilder: (context, animation, link) =>
+            geo == null || (p <= 0.001 && !_open)
+            ? const SizedBox.shrink()
+            : Positioned(
+                left: 0,
+                top: 0,
+                width: geo.width,
+                height: geo.height,
+                child: CompositedTransformFollower(
+                  link: link,
+                  showWhenUnlinked: false,
+                  offset: Offset(geo.left, geo.top),
+                  child: _MorphPanel(
+                    width: geo.width,
+                    height: geo.height,
+                    radius: widget.radius,
+                    side: geo.side,
+                    align: widget.align,
+                    progress: p.clamp(0.0, 1.0),
+                    reduce: reduce,
+                    interactive: _open,
+                    focusVisible: _focusVisible,
+                    colors: colors,
+                    content: BeuiTapGroups(
+                      groups: tapGroups,
+                      child: FocusTraversalOrder(
+                        order: const NumericFocusOrder(1),
+                        child: TapRegion(
+                          groupId: this,
+                          behavior: HitTestBehavior.opaque,
+                          child: geo.height < _panelSize.height
+                              ? SingleChildScrollView(
+                                  physics: const ClampingScrollPhysics(),
+                                  child: widget.content,
+                                )
+                              : widget.content,
                         ),
                       ),
                     ),
                   ),
                 ),
-          child: anchor,
+              ),
+        child: trigger,
+      ),
+    );
+
+    return Focus(
+      focusNode: _focus,
+      canRequestFocus: _open,
+      // Tab goes from the trigger into the panel, not to the page beside it.
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: TapRegion(
+          groupId: this,
+          onTapOutside: _open ? _outsideTap : null,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // The panel's content, measured off stage at its natural size.
+              Positioned(
+                left: 0,
+                top: 0,
+                child: Offstage(
+                  // This copy is never seen, so Tab must not reach it.
+                  child: ExcludeFocus(
+                    child: ConstrainedBox(
+                      key: _measureKey,
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * 0.92,
+                      ),
+                      child: BeuiPanelText(child: widget.content),
+                    ),
+                  ),
+                ),
+              ),
+              popover,
+            ],
+          ),
         ),
       ),
     );
@@ -423,31 +433,28 @@ _Geo? _buildGeo(
   BeuiMorphPopoverSide side,
   BeuiMorphPopoverAlign align,
   double gap,
-  Offset? origin,
-  Size screen,
+  Rect? screen,
 ) {
   if (t == Size.zero || c == Size.zero) return null;
   var below = side == BeuiMorphPopoverSide.bottom;
   var left = align == BeuiMorphPopoverAlign.end ? t.width - c.width : 0.0;
   var height = c.height;
-  if (origin != null) {
+  if (screen != null) {
     // On the side asked for, or the roomier one when it does not fit there, and
     // always 12px clear of the screen's edges (source `MorphPopoverSurface`).
     const gutter = 12.0;
     double room(bool below) => math.max(
       0,
       below
-          ? screen.height - origin.dy - t.height - gap - gutter
-          : origin.dy - gap - gutter,
+          ? screen.bottom - t.height - gap - gutter
+          : -screen.top - gap - gutter,
     );
     if (c.height > room(below) && room(!below) > room(below)) below = !below;
     height = math.min(height, room(below));
-    left =
-        math.max(
-          gutter,
-          math.min(origin.dx + left, screen.width - c.width - gutter),
-        ) -
-        origin.dx;
+    left = math.max(
+      screen.left + gutter,
+      math.min(left, screen.right - c.width - gutter),
+    );
   }
   return _Geo(
     left: left,
