@@ -481,6 +481,7 @@ class _PlinkoToggle extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
+      enabled: true,
       toggled: on,
       label: label,
       onTap: onToggle,

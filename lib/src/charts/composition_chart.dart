@@ -1008,6 +1008,7 @@ class BeuiCompositionLegend extends StatelessWidget {
                         },
                         child: Semantics(
                           button: true,
+                          enabled: true,
                           toggled: state._pinned == segment.series.id,
                           label: state.translate(context)('highlight', {
                             'name': segment.series.name,

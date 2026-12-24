@@ -336,6 +336,7 @@ class _BeuiXYLegendItemState extends State<_BeuiXYLegendItem> {
     final color = beuiChartColor(widget.row.color, colors);
     return Semantics(
       button: true,
+      enabled: true,
       toggled: widget.shown,
       label: widget.row.name,
       child: FocusableActionDetector(

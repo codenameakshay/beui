@@ -1136,6 +1136,7 @@ class _ResponseActionState extends State<_ResponseAction> {
             button: true,
             label: widget.label,
             liveRegion: widget.announce,
+            enabled: true,
             toggled: widget.toggleable ? widget.active : null,
             child: BeuiFocusableDetector(
               mouseCursor: SystemMouseCursors.click,

@@ -1321,6 +1321,7 @@ class _Option extends StatelessWidget {
         child: Semantics(
           button: true,
           label: reaction.label,
+          enabled: true,
           toggled: picked,
           onTap: onPick,
           // The tap is described here, so the gesture adds no second action.

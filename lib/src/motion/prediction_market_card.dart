@@ -739,6 +739,7 @@ class _BookmarkButtonState extends State<_BookmarkButton> {
     final focusVisible = _focused && BeuiInputModality.keyboard.value;
     final face = Semantics(
       button: true,
+      enabled: true,
       toggled: widget.saved,
       excludeSemantics: true,
       label: widget.t('bookmark', {'title': widget.title}),
