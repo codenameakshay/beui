@@ -919,16 +919,14 @@ class _LiquidPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final bounds = (Offset.zero & size).inflate(48);
-    final goo = ui.ImageFilter.compose(
-      outer: _alpha(22, -8.67),
-      // Chained to another filter, a blur with no tile mode smears its edge
-      // pixels outward, and the threshold turns the smear into hard corners.
-      inner: ui.ImageFilter.blur(
-        sigmaX: 8,
-        sigmaY: 8,
-        tileMode: TileMode.decal,
-      ),
+    // Chained to another filter, a blur with no tile mode smears its edge
+    // pixels outward, and the threshold turns the smear into hard corners.
+    final blur = ui.ImageFilter.blur(
+      sigmaX: 8,
+      sigmaY: 8,
+      tileMode: TileMode.decal,
     );
+    final goo = ui.ImageFilter.compose(outer: _alpha(22, -8.67), inner: blur);
     void shapes(ui.ImageFilter filter, BlendMode blend) {
       canvas.saveLayer(
         bounds,
@@ -955,14 +953,14 @@ class _LiquidPainter extends CustomPainter {
     );
     canvas.restore();
 
-    final solid = ui.ImageFilter.compose(outer: _alpha(60, -29.5), inner: goo);
+    // The 1px edge: the shape, less the same shape cut 1px further in. The blur
+    // rises by about 0.05 a pixel at the edge, so that is a threshold 22 * 0.05
+    // higher. The source erodes the shape instead, which Impeller draws as
+    // broken dashes.
     canvas.saveLayer(bounds, Paint());
-    shapes(solid, BlendMode.srcOver);
+    shapes(goo, BlendMode.srcOver);
     shapes(
-      ui.ImageFilter.compose(
-        outer: ui.ImageFilter.erode(radiusX: 1, radiusY: 1),
-        inner: solid,
-      ),
+      ui.ImageFilter.compose(outer: _alpha(22, -9.77), inner: blur),
       BlendMode.dstOut,
     );
     canvas.drawRect(
