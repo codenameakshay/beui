@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:beui/beui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -271,6 +272,76 @@ void main() {
           .first,
     );
     expect(panel.right, lessThanOrEqualTo(400));
+  });
+
+  testWidgets('open overflow actions keep their toggle in reach', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiOverflowActions(
+          primaryActions: const [
+            BeuiOverflowActionItem(id: 'a', label: 'Preview'),
+            BeuiOverflowActionItem(id: 'b', label: 'Pin'),
+          ],
+          overflowActions: const [
+            BeuiOverflowActionItem(id: 'c', label: 'Branch'),
+            BeuiOverflowActionItem(id: 'd', label: 'Schedule'),
+            BeuiOverflowActionItem(id: 'e', label: 'Archive'),
+          ],
+          defaultExpanded: true,
+        ),
+        width: 280,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final room = tester.getRect(find.byType(BeuiOverflowActions));
+    final toggle = tester.getRect(find.byIcon(LucideIcons.x));
+    expect(toggle.right, lessThanOrEqualTo(room.right));
+  });
+
+  testWidgets('a bloom menu in a narrow column opens at its full width', (
+    tester,
+  ) async {
+    await tester.pumpWidget(beuiTestApp(const BeuiBloomMenu(), width: 200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create').last);
+    await tester.pumpAndSettle();
+    final doc = tester.getRect(find.text('Doc').last);
+    final clip = tester.getRect(
+      find
+          .ancestor(
+            of: find.text('Doc').last,
+            matching: find.byType(OverflowBox),
+          )
+          .first,
+    );
+    expect(clip.width, greaterThan(400));
+    expect(doc.left, greaterThan(clip.left));
+  });
+
+  testWidgets("a morphing tab's close button is centered on a phone", (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiMorphingTabs(
+          items: const [
+            BeuiMorphingTabsItem(id: 'a', label: 'One', content: Text('1')),
+            BeuiMorphingTabsItem(id: 'b', label: 'Two', content: Text('2')),
+          ],
+          onClose: (_) {},
+        ),
+        width: 360,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final label = tester.getCenter(find.text('One')).dy;
+    final close = tester.getCenter(find.byIcon(LucideIcons.x).first).dy;
+    debugDefaultTargetPlatformOverride = null;
+    expect(close, closeTo(label, 5));
   });
 }
 
