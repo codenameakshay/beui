@@ -57,7 +57,11 @@ Default icon set is `flutter_lucide`, re-exported through the barrel (and refere
 
 - Mirror the source's controlled + uncontrolled pattern: a `value` + `onChanged` pair, with internal state when `value` is null (Flutter's own `Switch`/`Slider` convention).
 - Expose source variants (e.g. tabs pill/segment/underline, action-swap blur/roll/cascade) as a Dart `enum` parameter or named constructors.
-- A new component is not done until it has: the widget under `lib/src/`, a barrel export in `lib/beui.dart`, a route in the `example/` gallery, and a test. Check it against the catalog in the spec first — port what exists there; don't invent components.
+- A new component is not done until it has: the widget under `lib/src/`, a barrel export in `lib/beui.dart`, a route in the `example/` gallery, a scene in `example/previews/scenes.dart`, and a test. Check it against the catalog in the spec first — port what exists there; don't invent components.
+
+### Previews
+
+Every gallery entry has a recorded GIF, and CI puts a before and after of each changed widget in the PR description. Read [docs/PREVIEWS.md](docs/PREVIEWS.md) before touching `example/previews/`, `tool/previews.dart` or the `previews*.yml` workflows. Widgets must read time through `package:clock` and randomness through `beuiRandom()`: a direct `DateTime.now()`, `Stopwatch()` or `Random()` makes the recording differ every run. After changing the catalog or the version, run `dart tool/previews.dart readme`.
 
 ## What NOT to port
 

@@ -32,6 +32,340 @@ The port's defining goal is **motion fidelity**. Framer Motion springs are param
 
 > **Status:** 4.0.0. This release brings beUI level with beui.dev: more than 40 new widgets, translations and optional sounds. It requires Flutter 3.44.2 or later. Some defaults changed, so read the [changelog](CHANGELOG.md) before you upgrade.
 
+## See every widget
+
+Each preview is a real recording of the widget. **Click one to use it live**: it opens that widget in the [web gallery](https://codenameakshay.github.io/beui/), with nothing to install.
+
+<!-- gallery:start -->
+<!-- Written by `dart tool/previews.dart readme`. Do not edit. -->
+
+<details open>
+<summary><b>Components</b> (62): Motion primitives with composable APIs.</summary>
+<br/>
+<table>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=bookshelf"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/bookshelf.gif" alt="Bookshelf" width="270" loading="lazy" /><br/><sub><b>Bookshelf</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=wave-reveal"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/wave-reveal.gif" alt="Wave Reveal" width="270" loading="lazy" /><br/><sub><b>Wave Reveal</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=before-after-slider"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/before-after-slider.gif" alt="Before After Slider" width="270" loading="lazy" /><br/><sub><b>Before After Slider</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=qr-code"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/qr-code.gif" alt="QR Code" width="270" loading="lazy" /><br/><sub><b>QR Code</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=split-flap"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/split-flap.gif" alt="Split-Flap" width="270" loading="lazy" /><br/><sub><b>Split-Flap</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=dropdown-menu"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/dropdown-menu.gif" alt="Dropdown Menu" width="270" loading="lazy" /><br/><sub><b>Dropdown Menu</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=timeline"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/timeline.gif" alt="Timeline" width="270" loading="lazy" /><br/><sub><b>Timeline</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=alert"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/alert.gif" alt="Animated Alert" width="270" loading="lazy" /><br/><sub><b>Animated Alert</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=collapsible"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/collapsible.gif" alt="Animated Collapsible" width="270" loading="lazy" /><br/><sub><b>Animated Collapsible</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=aspect-ratio"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/aspect-ratio.gif" alt="Aspect Ratio" width="270" loading="lazy" /><br/><sub><b>Aspect Ratio</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=arc-picker"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/arc-picker.gif" alt="Arc Picker" width="270" loading="lazy" /><br/><sub><b>Arc Picker</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=sortable-stack"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/sortable-stack.gif" alt="Sortable List" width="270" loading="lazy" /><br/><sub><b>Sortable List</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=image-viewer"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/image-viewer.gif" alt="Image Viewer" width="270" loading="lazy" /><br/><sub><b>Image Viewer</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=date-range-picker"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/date-range-picker.gif" alt="Date Range Picker" width="270" loading="lazy" /><br/><sub><b>Date Range Picker</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=card"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/card.gif" alt="Card" width="270" loading="lazy" /><br/><sub><b>Card</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=color-picker"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/color-picker.gif" alt="Color Picker" width="270" loading="lazy" /><br/><sub><b>Color Picker</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=color-selector"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/color-selector.gif" alt="Animated Color Selector" width="270" loading="lazy" /><br/><sub><b>Animated Color Selector</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=pagination"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/pagination.gif" alt="Animated Pagination" width="270" loading="lazy" /><br/><sub><b>Animated Pagination</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=avatar-group"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/avatar-group.gif" alt="Animated Avatar Group" width="270" loading="lazy" /><br/><sub><b>Animated Avatar Group</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=breadcrumb"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/breadcrumb.gif" alt="Animated Breadcrumb" width="270" loading="lazy" /><br/><sub><b>Animated Breadcrumb</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=tilt-card"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/tilt-card.gif" alt="Tilt Card" width="270" loading="lazy" /><br/><sub><b>Tilt Card</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/button.gif" alt="Button" width="270" loading="lazy" /><br/><sub><b>Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=expanding-arrow-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/expanding-arrow-button.gif" alt="Animated CTA Buttons" width="270" loading="lazy" /><br/><sub><b>Animated CTA Buttons</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=expandable-control"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/expandable-control.gif" alt="Expandable Control" width="270" loading="lazy" /><br/><sub><b>Expandable Control</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=adaptive-stepper"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/adaptive-stepper.gif" alt="Adaptive Stepper" width="270" loading="lazy" /><br/><sub><b>Adaptive Stepper</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=marquee"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/marquee.gif" alt="Marquee" width="270" loading="lazy" /><br/><sub><b>Marquee</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=tabs"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/tabs.gif" alt="Tabs" width="270" loading="lazy" /><br/><sub><b>Tabs</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=switch"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/switch.gif" alt="Switch" width="270" loading="lazy" /><br/><sub><b>Switch</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=input"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/input.gif" alt="Input" width="270" loading="lazy" /><br/><sub><b>Input</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=select"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/select.gif" alt="Select" width="270" loading="lazy" /><br/><sub><b>Select</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=combobox"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/combobox.gif" alt="Combobox" width="270" loading="lazy" /><br/><sub><b>Combobox</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=multi-select"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/multi-select.gif" alt="Multi Select" width="270" loading="lazy" /><br/><sub><b>Multi Select</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=checkbox"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/checkbox.gif" alt="Checkbox" width="270" loading="lazy" /><br/><sub><b>Checkbox</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=radio"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/radio.gif" alt="Radio Group" width="270" loading="lazy" /><br/><sub><b>Radio Group</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=bottom-sheet"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/bottom-sheet.gif" alt="Bottom Sheet" width="270" loading="lazy" /><br/><sub><b>Bottom Sheet</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=pull-to-refresh"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/pull-to-refresh.gif" alt="Pull to Refresh" width="270" loading="lazy" /><br/><sub><b>Pull to Refresh</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=shared-layout-bg"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/shared-layout-bg.gif" alt="Shared Layout Background" width="270" loading="lazy" /><br/><sub><b>Shared Layout Background</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=bounce-sidebar"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/bounce-sidebar.gif" alt="Bounce Sidebar" width="270" loading="lazy" /><br/><sub><b>Bounce Sidebar</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=animated-sidebar"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/animated-sidebar.gif" alt="Animated Sidebar" width="270" loading="lazy" /><br/><sub><b>Animated Sidebar</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=file-tree"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/file-tree.gif" alt="File Tree" width="270" loading="lazy" /><br/><sub><b>File Tree</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=preview-rail"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/preview-rail.gif" alt="Preview Rail" width="270" loading="lazy" /><br/><sub><b>Preview Rail</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=dock"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/dock.gif" alt="Dock" width="270" loading="lazy" /><br/><sub><b>Dock</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=tooltip"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/tooltip.gif" alt="Tooltip" width="270" loading="lazy" /><br/><sub><b>Tooltip</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=context-menu"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/context-menu.gif" alt="Context Menu" width="270" loading="lazy" /><br/><sub><b>Context Menu</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=popover"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/popover.gif" alt="Popover" width="270" loading="lazy" /><br/><sub><b>Popover</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=morphing-modal"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/morphing-modal.gif" alt="Morphing Modal" width="270" loading="lazy" /><br/><sub><b>Morphing Modal</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=center-morph-modal"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/center-morph-modal.gif" alt="Center Morph Modal" width="270" loading="lazy" /><br/><sub><b>Center Morph Modal</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=text-animation"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/text-animation.gif" alt="Text Animation" width="270" loading="lazy" /><br/><sub><b>Text Animation</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=number"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/number.gif" alt="Number Animation" width="270" loading="lazy" /><br/><sub><b>Number Animation</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=animated-badge"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/animated-badge.gif" alt="Animated Badge" width="270" loading="lazy" /><br/><sub><b>Animated Badge</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=action-swap"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/action-swap.gif" alt="Action Swap" width="270" loading="lazy" /><br/><sub><b>Action Swap</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=animated-toast-stack"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/animated-toast-stack.gif" alt="Animated Toast Stack" width="270" loading="lazy" /><br/><sub><b>Animated Toast Stack</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=theme-toggle"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/theme-toggle.gif" alt="Theme Toggle" width="270" loading="lazy" /><br/><sub><b>Theme Toggle</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=bouncy-accordion"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/bouncy-accordion.gif" alt="Bouncy Accordion" width="270" loading="lazy" /><br/><sub><b>Bouncy Accordion</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=drawer"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/drawer.gif" alt="Drawer" width="270" loading="lazy" /><br/><sub><b>Drawer</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=scroll-animation"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/scroll-animation.gif" alt="Scroll Animation" width="270" loading="lazy" /><br/><sub><b>Scroll Animation</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=range-slider"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/range-slider.gif" alt="Range Slider" width="270" loading="lazy" /><br/><sub><b>Range Slider</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=wheel-picker"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/wheel-picker.gif" alt="Wheel Picker" width="270" loading="lazy" /><br/><sub><b>Wheel Picker</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=table"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/table.gif" alt="Table" width="270" loading="lazy" /><br/><sub><b>Table</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=shader-background"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/shader-background.gif" alt="Shader Background" width="270" loading="lazy" /><br/><sub><b>Shader Background</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=cylinder-carousel"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/cylinder-carousel.gif" alt="Cylinder Carousel" width="270" loading="lazy" /><br/><sub><b>Cylinder Carousel</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=loader"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/loader.gif" alt="Loader" width="270" loading="lazy" /><br/><sub><b>Loader</b></sub></a></td>
+</tr>
+</table>
+</details>
+
+<details>
+<summary><b>AI Agents</b> (21): Conversational and agent-reasoning interfaces.</summary>
+<br/>
+<table>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=prompt-input"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/prompt-input.gif" alt="Prompt Input" width="270" loading="lazy" /><br/><sub><b>Prompt Input</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=message"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/message.gif" alt="Message" width="270" loading="lazy" /><br/><sub><b>Message</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=message-bubble"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/message-bubble.gif" alt="Message Bubble" width="270" loading="lazy" /><br/><sub><b>Message Bubble</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=message-scroller"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/message-scroller.gif" alt="Message Scroller" width="270" loading="lazy" /><br/><sub><b>Message Scroller</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=streaming-response"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/streaming-response.gif" alt="Streaming Response" width="270" loading="lazy" /><br/><sub><b>Streaming Response</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=image-generation"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/image-generation.gif" alt="Image Generation" width="270" loading="lazy" /><br/><sub><b>Image Generation</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=citations"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/citations.gif" alt="Citations" width="270" loading="lazy" /><br/><sub><b>Citations</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=loading-states"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/loading-states.gif" alt="Loading States" width="270" loading="lazy" /><br/><sub><b>Loading States</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=todo-list"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/todo-list.gif" alt="Todo List" width="270" loading="lazy" /><br/><sub><b>Todo List</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=agent-activity"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/agent-activity.gif" alt="Agent Activity" width="270" loading="lazy" /><br/><sub><b>Agent Activity</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=tool-result"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/tool-result.gif" alt="Tool Result" width="270" loading="lazy" /><br/><sub><b>Tool Result</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=code-block"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/code-block.gif" alt="Code Block" width="270" loading="lazy" /><br/><sub><b>Code Block</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=file-diff"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/file-diff.gif" alt="File Diff" width="270" loading="lazy" /><br/><sub><b>File Diff</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=tool-approval"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/tool-approval.gif" alt="Tool Approval" width="270" loading="lazy" /><br/><sub><b>Tool Approval</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=approval-card"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/approval-card.gif" alt="Approval Card" width="270" loading="lazy" /><br/><sub><b>Approval Card</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=ai-sidebar"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/ai-sidebar.gif" alt="AI Sidebar" width="270" loading="lazy" /><br/><sub><b>AI Sidebar</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=chat-app"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/chat-app.gif" alt="Chat App" width="270" loading="lazy" /><br/><sub><b>Chat App</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=voice-orb"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/voice-orb.gif" alt="Voice Orb" width="270" loading="lazy" /><br/><sub><b>Voice Orb</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=voice-note"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/voice-note.gif" alt="Voice Note" width="270" loading="lazy" /><br/><sub><b>Voice Note</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=context-meter"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/context-meter.gif" alt="Context Meter" width="270" loading="lazy" /><br/><sub><b>Context Meter</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=agent-theme"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/agent-theme.gif" alt="Agent Theme" width="270" loading="lazy" /><br/><sub><b>Agent Theme</b></sub></a></td>
+</tr>
+</table>
+</details>
+
+<details>
+<summary><b>Blocks</b> (29): Composed, product-ready motion patterns.</summary>
+<br/>
+<table>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=liquid-action-menu"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/liquid-action-menu.gif" alt="Liquid Action Menu" width="270" loading="lazy" /><br/><sub><b>Liquid Action Menu</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=flight-seat-map"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/flight-seat-map.gif" alt="Flight Seat Map" width="270" loading="lazy" /><br/><sub><b>Flight Seat Map</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=swipe-deck"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/swipe-deck.gif" alt="Swipe Deck" width="270" loading="lazy" /><br/><sub><b>Swipe Deck</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=infinite-masonry"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/infinite-masonry.gif" alt="Infinite Masonry" width="270" loading="lazy" /><br/><sub><b>Infinite Masonry</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=notification-stack"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/notification-stack.gif" alt="Notification Stack" width="270" loading="lazy" /><br/><sub><b>Notification Stack</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=project-folder"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/project-folder.gif" alt="Project Folder" width="270" loading="lazy" /><br/><sub><b>Project Folder</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=card-folder"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/card-folder.gif" alt="Card Folder" width="270" loading="lazy" /><br/><sub><b>Card Folder</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=knockout-bracket"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/knockout-bracket.gif" alt="Fixtures" width="270" loading="lazy" /><br/><sub><b>Fixtures</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=availability-scheduler"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/availability-scheduler.gif" alt="Availability Scheduler" width="270" loading="lazy" /><br/><sub><b>Availability Scheduler</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=swap"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/swap.gif" alt="Multi-chain Swap" width="270" loading="lazy" /><br/><sub><b>Multi-chain Swap</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=dynamic-island"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/dynamic-island.gif" alt="Dynamic Island" width="270" loading="lazy" /><br/><sub><b>Dynamic Island</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=command-palette"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/command-palette.gif" alt="Command Palette" width="270" loading="lazy" /><br/><sub><b>Command Palette</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=morphing-search"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/morphing-search.gif" alt="Morphing Search" width="270" loading="lazy" /><br/><sub><b>Morphing Search</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=morphing-search-chips"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/morphing-search-chips.gif" alt="Morphing Search Chips" width="270" loading="lazy" /><br/><sub><b>Morphing Search Chips</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=expandable-action-bar"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/expandable-action-bar.gif" alt="Expandable Action Bar" width="270" loading="lazy" /><br/><sub><b>Expandable Action Bar</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=overflow-actions"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/overflow-actions.gif" alt="Overflow Actions" width="270" loading="lazy" /><br/><sub><b>Overflow Actions</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=expandable-tabs"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/expandable-tabs.gif" alt="Expandable Tabs" width="270" loading="lazy" /><br/><sub><b>Expandable Tabs</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=morphing-tabs"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/morphing-tabs.gif" alt="Morphing Tabs" width="270" loading="lazy" /><br/><sub><b>Morphing Tabs</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=swipeable-list"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/swipeable-list.gif" alt="Swipeable List" width="270" loading="lazy" /><br/><sub><b>Swipeable List</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=file-upload"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/file-upload.gif" alt="File Upload" width="270" loading="lazy" /><br/><sub><b>File Upload</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=prediction-market"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/prediction-market.gif" alt="Prediction Market" width="270" loading="lazy" /><br/><sub><b>Prediction Market</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=card-dealer"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/card-dealer.gif" alt="Card Dealer" width="270" loading="lazy" /><br/><sub><b>Card Dealer</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=prediction-market-card"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/prediction-market-card.gif" alt="Prediction Market Card" width="270" loading="lazy" /><br/><sub><b>Prediction Market Card</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=wallet-card"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/wallet-card.gif" alt="Wallet Card" width="270" loading="lazy" /><br/><sub><b>Wallet Card</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=otp-input"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/otp-input.gif" alt="OTP Input" width="270" loading="lazy" /><br/><sub><b>OTP Input</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=signup-form"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/signup-form.gif" alt="Sign Up Form" width="270" loading="lazy" /><br/><sub><b>Sign Up Form</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=bloom-menu"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/bloom-menu.gif" alt="Bloom Menu" width="270" loading="lazy" /><br/><sub><b>Bloom Menu</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=feedback-widget"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/feedback-widget.gif" alt="Feedback Widget" width="270" loading="lazy" /><br/><sub><b>Feedback Widget</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=not-found"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/not-found.gif" alt="404 / Not Found" width="270" loading="lazy" /><br/><sub><b>404 / Not Found</b></sub></a></td>
+</tr>
+</table>
+</details>
+
+<details>
+<summary><b>Charts</b> (17): Animated data visualizations with spring motion.</summary>
+<br/>
+<table>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=line-chart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/line-chart.gif" alt="Line Chart" width="270" loading="lazy" /><br/><sub><b>Line Chart</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=bar-chart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/bar-chart.gif" alt="Bar Chart" width="270" loading="lazy" /><br/><sub><b>Bar Chart</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=sparkline"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/sparkline.gif" alt="Sparkline" width="270" loading="lazy" /><br/><sub><b>Sparkline</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=sankey-chart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/sankey-chart.gif" alt="Sankey Chart" width="270" loading="lazy" /><br/><sub><b>Sankey Chart</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=treemap"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/treemap.gif" alt="Treemap" width="270" loading="lazy" /><br/><sub><b>Treemap</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=candlestick-chart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/candlestick-chart.gif" alt="Candlestick Chart" width="270" loading="lazy" /><br/><sub><b>Candlestick Chart</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=donut-chart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/donut-chart.gif" alt="Donut Chart" width="270" loading="lazy" /><br/><sub><b>Donut Chart</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=volume-profile"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/volume-profile.gif" alt="Volume Profile" width="270" loading="lazy" /><br/><sub><b>Volume Profile</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=status-bar"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/status-bar.gif" alt="Status Bar" width="270" loading="lazy" /><br/><sub><b>Status Bar</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=composition-chart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/composition-chart.gif" alt="Composition Chart" width="270" loading="lazy" /><br/><sub><b>Composition Chart</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=funnel-chart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/funnel-chart.gif" alt="Funnel Chart" width="270" loading="lazy" /><br/><sub><b>Funnel Chart</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=liquidity-heatmap"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/liquidity-heatmap.gif" alt="Liquidity Heatmap" width="270" loading="lazy" /><br/><sub><b>Liquidity Heatmap</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=bump-chart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/bump-chart.gif" alt="Bump Chart" width="270" loading="lazy" /><br/><sub><b>Bump Chart</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=order-book"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/order-book.gif" alt="Order Book" width="270" loading="lazy" /><br/><sub><b>Order Book</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=heat-calendar"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/heat-calendar.gif" alt="Heat Calendar" width="270" loading="lazy" /><br/><sub><b>Heat Calendar</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=returns-calendar"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/returns-calendar.gif" alt="Returns Calendar" width="270" loading="lazy" /><br/><sub><b>Returns Calendar</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=price-target-fan"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/price-target-fan.gif" alt="Price Target Fan" width="270" loading="lazy" /><br/><sub><b>Price Target Fan</b></sub></a></td>
+</tr>
+</table>
+</details>
+
+<details>
+<summary><b>Casino</b> (4): Animated games with fair, server-ready rounds.</summary>
+<br/>
+<table>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=crash"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/crash.gif" alt="Crash" width="270" loading="lazy" /><br/><sub><b>Crash</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=slide-game"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/slide-game.gif" alt="Slide" width="270" loading="lazy" /><br/><sub><b>Slide</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=mines"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/mines.gif" alt="Mines" width="270" loading="lazy" /><br/><sub><b>Mines</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=plinko"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/plinko.gif" alt="Plinko" width="270" loading="lazy" /><br/><sub><b>Plinko</b></sub></a></td>
+</tr>
+</table>
+</details>
+
+<details>
+<summary><b>Micro Interactions</b> (28): Small controls with one well-made moment each.</summary>
+<br/>
+<table>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=like-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/like-button.gif" alt="Like Button" width="270" loading="lazy" /><br/><sub><b>Like Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=bookmark-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/bookmark-button.gif" alt="Bookmark Button" width="270" loading="lazy" /><br/><sub><b>Bookmark Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=upvote-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/upvote-button.gif" alt="Upvote Button" width="270" loading="lazy" /><br/><sub><b>Upvote Button</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=copy-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/copy-button.gif" alt="Copy Button" width="270" loading="lazy" /><br/><sub><b>Copy Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=text-morph"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/text-morph.gif" alt="Text Morph" width="270" loading="lazy" /><br/><sub><b>Text Morph</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=follow-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/follow-button.gif" alt="Follow Button" width="270" loading="lazy" /><br/><sub><b>Follow Button</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=star-rating"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/star-rating.gif" alt="Star Rating" width="270" loading="lazy" /><br/><sub><b>Star Rating</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=add-to-cart"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/add-to-cart.gif" alt="Add to Cart" width="270" loading="lazy" /><br/><sub><b>Add to Cart</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=delete-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/delete-button.gif" alt="Delete Button" width="270" loading="lazy" /><br/><sub><b>Delete Button</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=download-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/download-button.gif" alt="Download Button" width="270" loading="lazy" /><br/><sub><b>Download Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=send-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/send-button.gif" alt="Send Button" width="270" loading="lazy" /><br/><sub><b>Send Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=refresh-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/refresh-button.gif" alt="Refresh Button" width="270" loading="lazy" /><br/><sub><b>Refresh Button</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=message-status"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/message-status.gif" alt="Message Status" width="270" loading="lazy" /><br/><sub><b>Message Status</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=notification-bell"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/notification-bell.gif" alt="Notification Bell" width="270" loading="lazy" /><br/><sub><b>Notification Bell</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=reaction-picker"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/reaction-picker.gif" alt="Reaction Picker" width="270" loading="lazy" /><br/><sub><b>Reaction Picker</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=share-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/share-button.gif" alt="Share Button" width="270" loading="lazy" /><br/><sub><b>Share Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=mute-toggle"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/mute-toggle.gif" alt="Mute Toggle" width="270" loading="lazy" /><br/><sub><b>Mute Toggle</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=lock-toggle"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/lock-toggle.gif" alt="Lock Toggle" width="270" loading="lazy" /><br/><sub><b>Lock Toggle</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=poll-vote"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/poll-vote.gif" alt="Poll Vote" width="270" loading="lazy" /><br/><sub><b>Poll Vote</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=status-icon"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/status-icon.gif" alt="Status Icon" width="270" loading="lazy" /><br/><sub><b>Status Icon</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=confetti"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/confetti.gif" alt="Confetti" width="270" loading="lazy" /><br/><sub><b>Confetti</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=click-burst"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/click-burst.gif" alt="Click Burst" width="270" loading="lazy" /><br/><sub><b>Click Burst</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=clap-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/clap-button.gif" alt="Clap Button" width="270" loading="lazy" /><br/><sub><b>Clap Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=password-reveal"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/password-reveal.gif" alt="Password Reveal" width="270" loading="lazy" /><br/><sub><b>Password Reveal</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=task-check"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/task-check.gif" alt="Task Check" width="270" loading="lazy" /><br/><sub><b>Task Check</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=resend-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/resend-button.gif" alt="Resend Button" width="270" loading="lazy" /><br/><sub><b>Resend Button</b></sub></a></td>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=pin-button"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/pin-button.gif" alt="Pin Button" width="270" loading="lazy" /><br/><sub><b>Pin Button</b></sub></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=back-to-top"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/back-to-top.gif" alt="Back To Top" width="270" loading="lazy" /><br/><sub><b>Back To Top</b></sub></a></td>
+</tr>
+</table>
+</details>
+
+<details>
+<summary><b>Sounds</b> (49): Interface sounds, synthesized live. No audio files.</summary>
+<br/>
+<table>
+<tr>
+<td width="33%"><a href="https://codenameakshay.github.io/beui/?slug=sound-kit"><img src="https://raw.githubusercontent.com/codenameakshay/beui/previews/v4.0.0/sound-kit.gif" alt="Sound Kit" width="270" loading="lazy" /><br/><sub><b>Sound Kit</b></sub></a></td>
+</tr>
+</table>
+<p>Hear one: <a href="https://codenameakshay.github.io/beui/?slug=tap-sound">Tap Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=press-sound">Press Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=type-sound">Type Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=select-sound">Select Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=toggle-sound">Toggle Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=open-sound">Open Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=close-sound">Close Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=navigate-sound">Navigate Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=success-sound">Success Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=error-sound">Error Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=warning-sound">Warning Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=notify-sound">Notify Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=copy-sound">Copy Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=delete-sound">Delete Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=drop-sound">Drop Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=tick-sound">Tick Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=bell-sound">Bell Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=bubble-sound">Bubble Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=burst-sound">Burst Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=buzz-sound">Buzz Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=camera-sound">Camera Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=check-sound">Check Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=chime-sound">Chime Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=coin-sound">Coin Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=collapse-sound">Collapse Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=connect-sound">Connect Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=disconnect-sound">Disconnect Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=dismiss-sound">Dismiss Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=dock-sound">Dock Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=expand-sound">Expand Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=heart-sound">Heart Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=lift-sound">Lift Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=lock-sound">Lock Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=ping-sound">Ping Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=pop-sound">Pop Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=receive-sound">Receive Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=refresh-sound">Refresh Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=reveal-sound">Reveal Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=send-sound">Send Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=shutter-sound">Shutter Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=snap-sound">Snap Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=star-sound">Star Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=swipe-sound">Swipe Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=switch-sound">Switch Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=timer-sound">Timer Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=trash-sound">Trash Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=unlock-sound">Unlock Sound</a>, <a href="https://codenameakshay.github.io/beui/?slug=whisper-sound">Whisper Sound</a>.</p>
+</details>
+<!-- gallery:end -->
+
 ## What's new in 4.0.0
 
 - **Components:** Dropdown Menu, Text Morph, Before After Slider, QR Code, Split Flap, Wave Reveal and 27 micro interactions, from a like button to confetti.
@@ -42,19 +376,6 @@ The port's defining goal is **motion fidelity**. Framer Motion springs are param
 - **Accessibility:** more controls work from the keyboard, focus rings show for the keyboard only, and screen readers get a name for every control.
 
 ## Added in 3.1.0
-
-<table>
-  <tr>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3.1/line-chart.gif" alt="Line Chart" /><br/><sub><b>Line Chart</b> — crosshair inspection and morphing data</sub></td>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3.1/bar-chart.gif" alt="Bar Chart" /><br/><sub><b>Bar Chart</b> — grouped, stacked, horizontal and sorted</sub></td>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3.1/plinko.gif" alt="Plinko" /><br/><sub><b>Plinko</b> — animated balls, peg flashes and payouts</sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3.1/card-dealer.gif" alt="Card Dealer" /><br/><sub><b>Card Dealer</b> — deal, play, shuffle and sort a hand</sub></td>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3.1/pagination.gif" alt="Pagination" /><br/><sub><b>Pagination</b> — spring indicator with page jumps</sub></td>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3.1/mines.gif" alt="Mines" /><br/><sub><b>Mines</b> — reveal gems, then cash out</sub></td>
-  </tr>
-</table>
 
 ### Using the 3.1.0 APIs
 
@@ -103,25 +424,6 @@ Use `onFilesAdded` to receive accepted items and their `BeuiUploadFile` descript
 These widgets do not send files to a server. Provide your own transport and update the controlled `value` list through `onValueChange` to report progress, completion or failure. Attachment previews are bounded; they are not a replacement for validating the complete file.
 
 The package now directly depends on `file_selector`, `super_drag_and_drop` and `web`, in addition to its existing dependencies. Native plugin build requirements apply even if your app does not display an upload widget. See [pubspec.yaml](pubspec.yaml) for exact constraints and the [changelog](CHANGELOG.md) for compatibility notes. Dart 3.12.2 or a compatible later 3.x SDK and Flutter 3.44.2 or later are required.
-
-## 3.0.0 highlights
-
-<table>
-  <tr>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3/voice-orb.gif" alt="Voice Orb" /><br/><sub><b>Voice Orb</b> — breathing liquid voice visualization</sub></td>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3/sankey-chart.gif" alt="Sankey Chart" /><br/><sub><b>Sankey Chart</b> — weighted flows with hover inspection</sub></td>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3/treemap.gif" alt="Treemap" /><br/><sub><b>Treemap</b> — proportional tiles with path tooltips</sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3/donut-chart.gif" alt="Donut Chart" /><br/><sub><b>Donut Chart</b> — sweep-in ring with a live center</sub></td>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3/color-picker.gif" alt="Color Picker" /><br/><sub><b>Color Picker</b> — trigger chip that morphs into a spectrum</sub></td>
-    <td width="33%"><img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/gifs/v3/card-folder.gif" alt="Card Folder" /><br/><sub><b>Card Folder</b> — card in a stitched pocket with DigitSwap details</sub></td>
-  </tr>
-</table>
-
-The gallery now has a **Charts** section next to Components, Blocks and AI Agents:
-
-<img src="https://raw.githubusercontent.com/codenameakshay/beui/main/.github/screenshots/09-charts-dark.png" alt="Charts index" width="880" />
 
 ## Live gallery
 
@@ -546,6 +848,7 @@ fvm flutter analyze          # static analysis + lints
 fvm flutter test             # widget + golden tests
 fvm flutter test --update-goldens   # regenerate goldens after intentional visual changes
 cd example && fvm flutter run       # the component explorer
+dart tool/previews.dart record --only switch   # record a widget's GIF (see docs/PREVIEWS.md)
 ```
 
 Run `fvm flutter analyze && fvm flutter test` before considering work done. See [`CLAUDE.md`](CLAUDE.md) for architecture and conventions, and [`docs/PORTING_SPEC.md`](docs/PORTING_SPEC.md) for the full catalog and the motion-token mapping.
