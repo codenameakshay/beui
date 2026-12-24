@@ -20,9 +20,15 @@ const _branch = 'previews';
 const _start = '<!-- previews:start -->';
 const _end = '<!-- previews:end -->';
 
-/// A pull request body holds 65,536 characters. Past this many widgets the rest
-/// go on the page that the description links to.
+/// A pull request body holds 65,536 characters. Past this many widgets, or
+/// fewer when the text is long, the rest go on the page the description links to.
 const _maxInBody = 60;
+const _maxBody = 65536;
+
+/// What one pull request may publish. A fork decides what is in its report, and
+/// everything published stays in the history of the previews branch.
+const _maxDifferences = 500;
+const _maxBytes = 300 << 20;
 
 final _slug = RegExp(r'^[a-z0-9]+(-[a-z0-9]+)*$');
 
@@ -101,14 +107,14 @@ class Difference {
     final kind = json['kind'] as String;
     if (!_slug.hasMatch(slug) ||
         !const {'changed', 'new', 'removed'}.contains(kind)) {
-      throw FormatException('Not a preview: $json');
+      throw const FormatException('Not a preview, in report.json');
     }
     return Difference(
       slug,
       _plain(json['title'] as String),
       _plain(json['section'] as String),
       kind,
-      (json['share'] as num).toDouble(),
+      (json['share'] as num).toDouble().clamp(0, 1),
     );
   }
 
@@ -131,9 +137,10 @@ class Difference {
   };
 }
 
-/// Titles go into Markdown, and a report can come from a fork.
+/// Titles go into Markdown, and a report can come from a fork. No dots: GitHub
+/// makes a link of `www.example.com`.
 String _plain(String text) {
-  final clean = text.replaceAll(RegExp(r'[^\w &.,+/-]'), '');
+  final clean = text.replaceAll(RegExp(r'[^\w &,+/-]'), '');
   return clean.length > 60 ? clean.substring(0, 60) : clean;
 }
 
@@ -160,6 +167,9 @@ List<Difference> compare(Directory before, Directory after, Directory out) {
     if (a != null && b != null) {
       final x = (a['frames'] as List).cast<String>();
       final y = (b['frames'] as List).cast<String>();
+      if (x.isEmpty || y.isEmpty) {
+        throw StateError('$slug was recorded without a single frame.');
+      }
       final length = x.length > y.length ? x.length : y.length;
       var different = 0;
       for (var i = 0; i < length; i++) {
@@ -210,12 +220,14 @@ List<Difference> compare(Directory before, Directory after, Directory out) {
   return differences;
 }
 
-/// The Markdown for a report whose GIFs are served from [base].
+/// The Markdown for a report whose GIFs are served from [base]. It names
+/// [commit], since it stays in the description if a later recording fails.
 String describe(
   Map<String, dynamic> report,
   String base, {
   int limit = 1 << 30,
   String? page,
+  String? commit,
 }) {
   final compared = report['compared'] as int;
   final differences = [
@@ -223,6 +235,7 @@ String describe(
       Difference.fromJson(json as Map<String, dynamic>),
   ];
   final text = StringBuffer('## Widget previews\n\n');
+  if (commit != null) text.writeln('Recorded at $commit.\n');
   if (report['baseline'] != true) {
     text.writeln(
       'The base branch has no recordings yet, so there is nothing to compare '
@@ -275,11 +288,29 @@ String describe(
 /// Puts [section] between the markers in [body], or at its end.
 String withSection(String body, String section) {
   final block = '$_start\n$section\n$_end';
-  final from = body.indexOf(_start);
-  final to = body.indexOf(_end);
-  return from >= 0 && to > from
+  // The last pair, so a marker somebody left behind takes no text with it.
+  final to = body.lastIndexOf(_end);
+  final from = to < 0 ? -1 : body.lastIndexOf(_start, to);
+  return from >= 0
       ? body.replaceRange(from, to + _end.length, block)
       : '${body.trimRight()}\n\n$block\n';
+}
+
+/// [body] with the previews of [report], as many as fit in a description.
+String bodyWithPreviews(
+  String body,
+  Map<String, dynamic> report,
+  String base, {
+  String? page,
+  String? commit,
+}) {
+  for (var limit = _maxInBody; ; limit -= 5) {
+    final next = withSection(
+      body,
+      describe(report, base, limit: limit, page: page, commit: commit),
+    );
+    if (limit == 0 || next.length <= _maxBody) return next;
+  }
 }
 
 // Publishing ----------------------------------------------------------------
@@ -323,7 +354,7 @@ Future<void> _publish(
             : '41898282+github-actions[bot]@users.noreply.github.com',
       ]);
     }
-    final exists = await git(['ls-remote', '--heads', 'origin', _branch]);
+    final exists = await git(['ls-remote', 'origin', 'refs/heads/$_branch']);
     if (exists.isNotEmpty) {
       await git(['fetch', '-q', '--depth=1', 'origin', _branch]);
       await git(['reset', '-q', '--hard', 'FETCH_HEAD']);
@@ -358,6 +389,10 @@ Future<void> _publishVersion(Directory from) async {
   ];
   if (gifs.isEmpty) _fail('No GIFs in ${from.path}');
   final version = 'v${packageVersion()}';
+  final env = Platform.environment;
+  if (env['GITHUB_REF_TYPE'] == 'tag' && env['GITHUB_REF_NAME'] != version) {
+    _fail('The tag is ${env['GITHUB_REF_NAME']}, but pubspec.yaml: $version');
+  }
   await _publish('$version previews', (checkout) {
     final to = Directory('${checkout.path}/$version');
     if (to.existsSync()) to.deleteSync(recursive: true);
@@ -387,32 +422,48 @@ Future<void> _publishPullRequest(
   // checked, titles are stripped, and only GIFs are copied.
   if (!RegExp(r'^\d{1,7}$').hasMatch(number) ||
       !RegExp(r'^[0-9a-f]{40}$').hasMatch(sha)) {
-    _fail('Not a pull request: $number at $sha');
+    _fail('The report does not name a pull request.');
   }
-  final pull =
-      jsonDecode(await _run('gh', ['api', 'repos/$_repo/pulls/$number']))
-          as Map<String, dynamic>;
-  if ((pull['head'] as Map)['sha'] != sha) {
+  // The description, or null when the pull request has a newer commit.
+  Future<String?> current() async {
+    final pull =
+        jsonDecode(await _run('gh', ['api', 'repos/$_repo/pulls/$number']))
+            as Map<String, dynamic>;
+    if ((pull['head'] as Map)['sha'] == sha) {
+      return pull['body'] as String? ?? '';
+    }
     stdout.writeln('#$number has moved on from $sha. Nothing to publish.');
-    return;
+    return null;
   }
-  final report =
-      jsonDecode(File('${from.path}/report.json').readAsStringSync())
-          as Map<String, dynamic>;
-  final folder = 'pr/$number/${sha.substring(0, 7)}';
+
+  if (await current() == null) return;
+  final json = File('${from.path}/report.json');
+  if (!_isFile(json) || json.lengthSync() > 1 << 20) _fail('Not a report.');
+  final report = jsonDecode(json.readAsStringSync()) as Map<String, dynamic>;
+  final slugs = {
+    for (final json in report['differences'] as List)
+      Difference.fromJson(json as Map<String, dynamic>).slug,
+  };
+  if (slugs.length != (report['differences'] as List).length ||
+      slugs.length > _maxDifferences) {
+    _fail('The report lists a widget twice, or more than $_maxDifferences.');
+  }
+  final commit = sha.substring(0, 7);
+  final folder = 'pr/$number/$commit';
   final base = 'https://raw.githubusercontent.com/$_repo/$_branch/$folder';
   final page = 'https://github.com/$_repo/blob/$_branch/$folder/README.md';
   final gifs = [
-    for (final json in report['differences'] as List)
+    for (final slug in slugs)
       for (final name in const ['before', 'after'])
-        if (File(
-              '${from.path}/${Difference.fromJson(json as Map<String, dynamic>).slug}-$name.gif',
-            )
-            case final file when _isGif(file))
+        if (File('${from.path}/$slug-$name.gif') case final file
+            when _isGif(file))
           file,
   ];
+  if (gifs.fold(0, (sum, gif) => sum + gif.lengthSync()) > _maxBytes) {
+    _fail('More than ${_maxBytes >> 20} MB of GIFs.');
+  }
   if (gifs.isNotEmpty) {
-    await _publish('#$number at ${sha.substring(0, 7)}', (checkout) {
+    await _publish('#$number at $commit', (checkout) {
       final all = Directory('${checkout.path}/pr/$number');
       if (all.existsSync()) all.deleteSync(recursive: true);
       Directory('${checkout.path}/$folder').createSync(recursive: true);
@@ -421,13 +472,19 @@ Future<void> _publishPullRequest(
       }
       File(
         '${checkout.path}/$folder/README.md',
-      ).writeAsStringSync(describe(report, base));
+      ).writeAsStringSync(describe(report, base, commit: commit));
       _writeBranchReadme(checkout);
     });
   }
-  final body = withSection(
-    pull['body'] as String? ?? '',
-    describe(report, base, limit: _maxInBody, page: page),
+  // Read again: pushing takes a while, and somebody may have edited it.
+  final latest = await current();
+  if (latest == null) return;
+  final body = bodyWithPreviews(
+    latest,
+    report,
+    base,
+    page: page,
+    commit: commit,
   );
   final request = File('${Directory.systemTemp.path}/beui-pr-$number.json')
     ..writeAsStringSync(jsonEncode({'body': body}));
@@ -438,11 +495,13 @@ Future<void> _publishPullRequest(
   stdout.writeln('Updated the description of #$number');
 }
 
+/// A file itself, not a link to one.
+bool _isFile(File file) =>
+    FileSystemEntity.typeSync(file.path, followLinks: false) ==
+    FileSystemEntityType.file;
+
 bool _isGif(File file) {
-  if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
-      FileSystemEntityType.file) {
-    return false;
-  }
+  if (!_isFile(file)) return false;
   final size = file.lengthSync();
   if (size < 6 || size > 20 << 20) return false;
   final reader = file.openSync();
