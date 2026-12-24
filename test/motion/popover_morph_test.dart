@@ -113,7 +113,7 @@ void main() {
     await tester.pumpWidget(_app(open: true));
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(BeuiMorphPopover),
+      find.byType(MaterialApp), // the panel is in the root overlay
       matchesGoldenFile('goldens/beui_popover_morph.png'),
     );
   });

@@ -893,7 +893,7 @@ class _LiquidPainter extends CustomPainter {
   final Color fill;
   final Color edge;
 
-  ui.ImageFilter _alpha(double slope, double intercept) => ColorFilter.matrix([
+  ColorFilter _alpha(double slope, double intercept) => ColorFilter.matrix([
     1,
     0,
     0,
@@ -919,23 +919,24 @@ class _LiquidPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final bounds = (Offset.zero & size).inflate(48);
-    final goo = ui.ImageFilter.compose(
-      outer: _alpha(22, -8.67),
-      // Chained to another filter, a blur with no tile mode smears its edge
-      // pixels outward, and the threshold turns the smear into hard corners.
-      inner: ui.ImageFilter.blur(
-        sigmaX: 8,
-        sigmaY: 8,
-        tileMode: TileMode.decal,
-      ),
+    // With no tile mode the blur smears its edge pixels outward, and the
+    // threshold turns the smear into hard corners.
+    final blur = ui.ImageFilter.blur(
+      sigmaX: 8,
+      sigmaY: 8,
+      tileMode: TileMode.decal,
     );
-    void shapes(ui.ImageFilter filter, BlendMode blend) {
+    // The threshold is a layer of its own, not composed with the blur: Impeller
+    // blurs at a low resolution, and a composed threshold would turn those
+    // large pixels into a blocky, broken edge.
+    void shapes(ColorFilter threshold, BlendMode blend) {
       canvas.saveLayer(
         bounds,
         Paint()
-          ..imageFilter = filter
+          ..colorFilter = threshold
           ..blendMode = blend,
       );
+      canvas.saveLayer(bounds, Paint()..imageFilter = blur);
       for (final rect in rects) {
         canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(24)),
@@ -943,8 +944,10 @@ class _LiquidPainter extends CustomPainter {
         );
       }
       canvas.restore();
+      canvas.restore();
     }
 
+    final goo = _alpha(22, -8.67);
     canvas.saveLayer(bounds, Paint());
     shapes(goo, BlendMode.srcOver);
     canvas.drawRect(
@@ -955,16 +958,12 @@ class _LiquidPainter extends CustomPainter {
     );
     canvas.restore();
 
-    final solid = ui.ImageFilter.compose(outer: _alpha(60, -29.5), inner: goo);
+    // The 1px edge: the shape, less the same shape cut 1px further in. The blur
+    // rises by about 0.05 a pixel at the edge, so that is a threshold 22 * 0.05
+    // higher. The source erodes the shape instead.
     canvas.saveLayer(bounds, Paint());
-    shapes(solid, BlendMode.srcOver);
-    shapes(
-      ui.ImageFilter.compose(
-        outer: ui.ImageFilter.erode(radiusX: 1, radiusY: 1),
-        inner: solid,
-      ),
-      BlendMode.dstOut,
-    );
+    shapes(goo, BlendMode.srcOver);
+    shapes(_alpha(22, -9.77), BlendMode.dstOut);
     canvas.drawRect(
       bounds,
       Paint()

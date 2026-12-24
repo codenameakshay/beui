@@ -48,4 +48,45 @@ void main() {
     await _frames(tester, 300);
     expect(changes, [true, false]);
   });
+
+  for (final morph in [false, true]) {
+    testWidgets(
+      'a ${morph ? 'morph' : 'goo'} panel takes taps, over the page',
+      (tester) async {
+        var hits = 0;
+        var below = 0;
+        final content = SizedBox(
+          width: 160,
+          height: 120,
+          child: TextButton(onPressed: () => hits++, child: const Text('Item')),
+        );
+        const trigger = SizedBox(width: 80, height: 32, child: Text('Open'));
+        await tester.pumpWidget(
+          beuiTestApp(
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (morph)
+                  BeuiMorphPopover(content: content, child: trigger)
+                else
+                  BeuiPopover(content: content, child: trigger),
+                // Later on the page, so it used to paint over the panel.
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => below++,
+                  child: const SizedBox(width: 300, height: 200),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await _frames(tester, 800);
+        await tester.tap(find.text('Item'));
+        await _frames(tester, 100);
+        expect(hits, 1);
+        expect(below, 0);
+      },
+    );
+  }
 }

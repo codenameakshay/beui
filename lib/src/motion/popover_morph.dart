@@ -130,20 +130,9 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover>
   /// Holds focus while the panel is open, so the keyboard is inside it.
   final FocusNode _focus = FocusNode(debugLabel: 'BeuiMorphPopover');
 
-  /// Bounds of the open panel. A press inside them is not outside: a `TapRegion`
-  /// only counts presses inside its own trigger-sized box.
-  final GlobalKey _panelKey = GlobalKey();
   bool? _focusSyncedOpen;
 
-  /// Whether a pointer press lands on the open panel.
-  bool _insidePanel(Offset global) {
-    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached || !box.hasSize) return false;
-    return (box.localToGlobal(Offset.zero) & box.size).contains(global);
-  }
-
   void _outsideTap(PointerDownEvent event) {
-    if (_insidePanel(event.position)) return;
     // Focus belongs to whatever was pressed.
     _setOpen(false, returnFocus: false);
   }
@@ -308,92 +297,100 @@ class _BeuiMorphPopoverState extends State<BeuiMorphPopover>
       child: KeyedSubtree(key: _triggerKey, child: widget.child),
     );
 
-    final stack = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // Off-stage measurement of the panel content at its natural size.
-        Positioned(
-          left: 0,
-          top: 0,
-          child: Offstage(
-            // This copy is never seen, so Tab must not reach it.
-            child: ExcludeFocus(
-              child: ConstrainedBox(
-                key: _measureKey,
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * 0.92,
-                ),
-                child: widget.content,
-              ),
-            ),
-          ),
-        ),
-        // Trigger.
-        trigger,
-        // The morphing panel.
-        if (geo != null)
+    // The trigger, and the panel's content measured off stage at its natural
+    // size. The panel itself is drawn in the overlay below.
+    final anchor = TapRegion(
+      groupId: this,
+      onTapOutside: _open ? _outsideTap : null,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
           Positioned(
-            left: geo.left,
-            top: geo.top,
-            width: geo.width,
-            height: geo.height,
-            child: KeyedSubtree(
-              key: _panelKey,
-              child: SingleMotionBuilder(
-                value: _open ? 1.0 : 0.0,
-                // Open and close each have their own source curve; both trace the same clip.
-                motion: motionFor(
-                  context,
-                  _open ? _morphEnter : _morphExit,
-                  isMovement: true,
-                  reducedFallback: _reduceFade,
+            left: 0,
+            top: 0,
+            child: Offstage(
+              // This copy is never seen, so Tab must not reach it.
+              child: ExcludeFocus(
+                child: ConstrainedBox(
+                  key: _measureKey,
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * 0.92,
+                  ),
+                  child: widget.content,
                 ),
-                builder: (context, p, _) {
-                  if (p <= 0.001 && !_open) {
-                    return const SizedBox.shrink();
-                  }
-                  return _MorphPanel(
-                    width: geo.width,
-                    height: geo.height,
-                    radius: widget.radius,
-                    side: geo.side,
-                    align: widget.align,
-                    progress: p.clamp(0.0, 1.0),
-                    reduce: reduce,
-                    interactive: _open,
-                    focusVisible: _focusVisible,
-                    colors: colors,
-                    content: geo.height < _panelSize.height
-                        ? SingleChildScrollView(
-                            physics: const ClampingScrollPhysics(),
-                            child: widget.content,
-                          )
-                        : widget.content,
-                  );
-                },
               ),
             ),
           ),
-      ],
+          trigger,
+        ],
+      ),
     );
 
-    // Always mounted, so the morph's state survives a toggle. Escape goes
-    // through BeuiOverlay's shared stack, so it closes only the innermost layer.
-    return BeuiOverlay(
-      open: _open,
-      barrier: false,
-      trapFocus: false,
-      onDismiss: () {
-        _returnFocus ??= _firstFocusInTrigger();
-        _setOpen(false, returnFocus: true);
-      },
-      overlayBuilder: (context, animation, link) => const SizedBox.shrink(),
-      child: Focus(
-        focusNode: _focus,
-        canRequestFocus: _open,
-        child: TapRegion(
-          onTapOutside: _open ? _outsideTap : null,
-          child: stack,
+    // The panel lives in the root overlay, as the source's portal does: over
+    // everything on the page, and able to take taps outside the trigger's box.
+    // The overlay's shared stack also gives Escape to the innermost open layer.
+    return Focus(
+      focusNode: _focus,
+      canRequestFocus: _open,
+      child: SingleMotionBuilder(
+        value: _open ? 1.0 : 0.0,
+        // Open and close each have their own source curve; both trace the same clip.
+        motion: motionFor(
+          context,
+          _open ? _morphEnter : _morphExit,
+          isMovement: true,
+          reducedFallback: _reduceFade,
+        ),
+        builder: (context, p, _) => BeuiOverlay(
+          open: _open,
+          barrier: false,
+          trapFocus: false,
+          onDismiss: () {
+            _returnFocus ??= _firstFocusInTrigger();
+            _setOpen(false, returnFocus: true);
+          },
+          // Outlasts the close, which folds the panel away itself.
+          exitDuration: const Duration(milliseconds: 500),
+          overlayBuilder: (context, animation, link) =>
+              geo == null || (p <= 0.001 && !_open)
+              ? const SizedBox.shrink()
+              : Positioned.fill(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: CompositedTransformFollower(
+                      link: link,
+                      showWhenUnlinked: false,
+                      offset: Offset(geo.left, geo.top),
+                      child: SizedBox(
+                        width: geo.width,
+                        height: geo.height,
+                        child: _MorphPanel(
+                          width: geo.width,
+                          height: geo.height,
+                          radius: widget.radius,
+                          side: geo.side,
+                          align: widget.align,
+                          progress: p.clamp(0.0, 1.0),
+                          reduce: reduce,
+                          interactive: _open,
+                          focusVisible: _focusVisible,
+                          colors: colors,
+                          content: TapRegion(
+                            groupId: this,
+                            behavior: HitTestBehavior.opaque,
+                            child: geo.height < _panelSize.height
+                                ? SingleChildScrollView(
+                                    physics: const ClampingScrollPhysics(),
+                                    child: widget.content,
+                                  )
+                                : widget.content,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+          child: anchor,
         ),
       ),
     );

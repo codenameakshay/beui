@@ -1013,6 +1013,9 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
     final skeletonCount = widget.loading ? widget.skeletonRows : 0;
     final list = ListView.builder(
       controller: _vScroll,
+      // A list with no padding takes the screen's safe area as its own, which
+      // opens a gap under the header on a phone with a notch.
+      padding: EdgeInsets.zero,
       scrollCacheExtent: widget.sizing == BeuiTableSizing.intrinsic
           ? ScrollCacheExtent.pixels(widget.rowHeight * 10)
           : null,
@@ -1222,6 +1225,10 @@ class _DataRowState<T> extends State<_DataRow<T>> {
     if (column.cell != null) {
       return DefaultTextStyle.merge(
         style: TextStyle(color: w.colors.foreground, fontSize: 14),
+        // The source's `truncate` sits on the cell, so it reaches custom ones.
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
         child: column.cell!(w.entry.row),
       );
     }
@@ -1245,6 +1252,7 @@ class _DataRowState<T> extends State<_DataRow<T>> {
     }
     return Text(
       column.value?.call(w.entry.row) ?? '',
+      maxLines: 1, // `truncate`: a row has room for one line
       overflow: TextOverflow.ellipsis,
       textAlign: _textAlign(column.align),
       style: TextStyle(color: w.colors.foreground, fontSize: 14),

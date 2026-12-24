@@ -202,16 +202,10 @@ RRect _dropShape(Rect t, Rect target, double p) {
   return (moving: moving, leaving: leaving);
 }
 
-ui.ImageFilter _gooFilter(double sigma) => ui.ImageFilter.compose(
-  outer: ColorFilter.matrix(_gooMatrix),
-  // Without a tile mode a chained blur smears its edge pixels outward, and the
-  // threshold turns the smear into hard corners.
-  inner: ui.ImageFilter.blur(
-    sigmaX: sigma,
-    sigmaY: sigma,
-    tileMode: TileMode.decal,
-  ),
-);
+// Without a tile mode the blur smears its edge pixels outward, and the threshold
+// turns the smear into hard corners.
+ui.ImageFilter _gooFilter(double sigma) =>
+    ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.decal);
 
 /// Draws the trigger's copy and every drop, in the goo layer.
 class _GooPainter extends CustomPainter {
@@ -700,12 +694,15 @@ class _GooLayer extends StatelessWidget {
       builder: (context, child) {
         final state = _gooState([for (final p in progress) p.value]);
         final sigma = _gooBlur + (_gooBlurActive - _gooBlur) * state.moving;
-        return ImageFiltered(
-          // At rest there is one plain disc and nothing to melt together, so the
-          // filter costs nothing and cannot nibble at the disc's edge.
-          enabled: state.moving > 0.001,
-          imageFilter: _gooFilter(sigma),
-          child: child,
+        // At rest there is one plain disc and nothing to melt together, so there
+        // is no filter to pay for or to nibble at the disc's edge.
+        if (state.moving <= 0.001) return child!;
+        // The threshold is a layer of its own, not composed with the blur:
+        // Impeller blurs at a low resolution, and a composed threshold would
+        // turn those large pixels into a blocky edge.
+        return ColorFiltered(
+          colorFilter: ColorFilter.matrix(_gooMatrix),
+          child: ImageFiltered(imageFilter: _gooFilter(sigma), child: child),
         );
       },
     );

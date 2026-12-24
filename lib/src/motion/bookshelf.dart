@@ -1349,6 +1349,7 @@ class _BeuiBookshelfBookViewState extends State<_BeuiBookshelfBookView>
         },
         child: Semantics(
           button: true,
+          enabled: true,
           toggled: widget.open,
           label: widget.name,
           onTap: widget.onToggle,

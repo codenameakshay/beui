@@ -805,6 +805,7 @@ class _BeuiMinesState extends State<BeuiMines> with BeuiInputModalityAware {
                               child: Semantics(
                                 label: t('sound'),
                                 button: true,
+                                enabled: true,
                                 toggled: _soundOn,
                                 onTap: _toggleSound,
                                 child: ExcludeSemantics(
@@ -2140,6 +2141,8 @@ class _MiniMap extends StatelessWidget {
       key: const ValueKey('mines-mini-map'),
       width: width,
       child: GridView.builder(
+        // Not the screen's safe area, which a grid takes by default.
+        padding: EdgeInsets.zero,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         itemCount: size * size,

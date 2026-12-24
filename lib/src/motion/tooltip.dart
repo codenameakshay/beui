@@ -915,7 +915,7 @@ class _BeuiTooltipState extends State<BeuiTooltip> with WidgetsBindingObserver {
               },
               child: Semantics(
                 tagForChildren: _activationTag,
-                child: MergeSemantics(
+                child: _MergeTooltipSemantics(
                   child: Semantics(
                     label: widget.asLabel ? _semanticText : null,
                     tooltip: widget.asLabel ? null : _semanticText,
@@ -1322,4 +1322,44 @@ class _TooltipArrowPainter extends CustomPainter {
       radius != oldDelegate.radius ||
       fill != oldDelegate.fill ||
       stroke != oldDelegate.stroke;
+}
+
+/// Merges the trigger and its tooltip into one node, and drops a tooltip that
+/// only repeats the trigger's own name. A screen reader says both, so an icon
+/// button would be read as "Copy, Copy".
+class _MergeTooltipSemantics extends MergeSemantics {
+  const _MergeTooltipSemantics({super.child});
+
+  @override
+  RenderMergeSemantics createRenderObject(BuildContext context) =>
+      _RenderMergeTooltipSemantics();
+}
+
+class _RenderMergeTooltipSemantics extends RenderMergeSemantics {
+  static bool _says(SemanticsNode node, String text) {
+    if (node.label == text) return true;
+    var found = false;
+    node.visitChildren((child) {
+      found = _says(child, text);
+      return !found;
+    });
+    return found;
+  }
+
+  @override
+  void assembleSemanticsNode(
+    SemanticsNode node,
+    SemanticsConfiguration config,
+    Iterable<SemanticsNode> children,
+  ) {
+    final tooltip = config.tooltip;
+    final repeats =
+        tooltip.isNotEmpty &&
+        (config.label == tooltip || children.any((n) => _says(n, tooltip)));
+    super.assembleSemanticsNode(
+      node,
+      repeats ? (config.copy()..tooltip = '') : config,
+      children,
+    );
+  }
 }

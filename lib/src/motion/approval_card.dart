@@ -1803,7 +1803,14 @@ class _QuestionNav extends StatelessWidget {
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(submitLabel),
+                // Gives way on a narrow card rather than pushing past its edge.
+                Flexible(
+                  child: Text(
+                    submitLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
                 const SizedBox(width: 6),
                 const Icon(LucideIcons.arrow_right, size: 14),
               ],
@@ -1825,24 +1832,29 @@ class _QuestionNav extends StatelessWidget {
             label: progressLabel,
           ),
         ],
-        const Spacer(),
         // Every step names its button explicitly (upstream's aria-label). The
         // last step has no tooltip: its own text already says what it does.
-        isLast
-            // Its text is its name, except while the spinner takes its place.
-            ? _ownNode(
-                Semantics(
-                  label: busy ? submitLabel : null,
-                  child: continueButton,
-                ),
-              )
-            : MergeSemantics(
-                child: BeuiTooltip(
-                  content: ExcludeSemantics(child: Text(nextLabel)),
-                  semanticLabel: nextLabel,
-                  child: Semantics(label: nextLabel, child: continueButton),
-                ),
-              ),
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            heightFactor: 1,
+            child: isLast
+                // Its text is its name, except while the spinner takes its place.
+                ? _ownNode(
+                    Semantics(
+                      label: busy ? submitLabel : null,
+                      child: continueButton,
+                    ),
+                  )
+                : MergeSemantics(
+                    child: BeuiTooltip(
+                      content: ExcludeSemantics(child: Text(nextLabel)),
+                      semanticLabel: nextLabel,
+                      child: Semantics(label: nextLabel, child: continueButton),
+                    ),
+                  ),
+          ),
+        ),
       ],
     );
   }

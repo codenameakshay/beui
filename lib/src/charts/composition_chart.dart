@@ -1008,6 +1008,7 @@ class BeuiCompositionLegend extends StatelessWidget {
                         },
                         child: Semantics(
                           button: true,
+                          enabled: true,
                           toggled: state._pinned == segment.series.id,
                           label: state.translate(context)('highlight', {
                             'name': segment.series.name,
@@ -1019,6 +1020,8 @@ class BeuiCompositionLegend extends StatelessWidget {
                               onPressed: () =>
                                   state.togglePinned(segment.series.id),
                               style: ButtonStyle(
+                                // Material grows a button to 48px on a phone; this is its real size.
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 padding: const WidgetStatePropertyAll(
                                   EdgeInsets.symmetric(
                                     horizontal: 8,
