@@ -602,7 +602,6 @@ class _PlotState extends State<BeuiSankeyChartPlot> with ScrollGeometryMixin {
               },
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                clipBehavior: Clip.none,
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: Focus(

@@ -1,0 +1,216 @@
+// Defects first seen on a phone: a safe area, a narrow screen, a touch.
+import 'dart:io';
+
+import 'package:beui/beui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support.dart';
+
+void main() {
+  testWidgets('a table keeps the safe area out of its rows', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        MediaQuery(
+          data: const MediaQueryData(padding: EdgeInsets.only(top: 59)),
+          child: BeuiTable<String>(
+            data: const ['Ava', 'Leo'],
+            columns: [
+              BeuiTableColumn(key: 'name', header: 'Name', value: (r) => r),
+            ],
+            getRowId: (r, _) => r,
+            height: 320,
+            rowHeight: 48,
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final gap =
+        tester.getCenter(find.text('Ava')).dy -
+        tester.getCenter(find.text('Name')).dy;
+    expect(gap, lessThan(60));
+  });
+
+  test('every list sets its padding, or it takes the safe area as its own', () {
+    final lists = RegExp(r'\b(?:ListView|GridView)(?:\.\w+)?\(');
+    final missing = <String>[];
+    for (final file in Directory('lib/src').listSync(recursive: true)) {
+      if (file is! File || !file.path.endsWith('.dart')) continue;
+      final source = file.readAsStringSync();
+      for (final match in lists.allMatches(source)) {
+        final own = _ownArguments(source, match.end - 1);
+        if (!own.contains('padding:')) {
+          missing.add('${file.path}: ${match[0]}');
+        }
+      }
+    }
+    expect(missing, isEmpty);
+  });
+
+  testWidgets('a page number stays on one line, centered', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiPagination(totalPages: 120, page: 6, onPageChange: (_) {}),
+      ),
+    );
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
+    final number = tester.getRect(find.text('120'));
+    final page = tester.getRect(find.text('6'));
+    expect(number.height, page.height);
+    final cell = tester.getRect(find.bySemanticsLabel('Page 120'));
+    expect(number.center.dx, closeTo(cell.center.dx, .5));
+  });
+
+  testWidgets('scramble text wider than its room is not cut', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiTextScramble('Inspecting the repository'),
+        width: 80,
+      ),
+    );
+    expect(
+      tester.widget<Text>(find.text('Inspecting the repository')).overflow,
+      TextOverflow.visible,
+    );
+  });
+
+  testWidgets('a tooltip that repeats its control is said once', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      beuiTestApp(
+        Column(
+          children: [
+            BeuiTooltip(
+              content: const Text('Copy'),
+              child: Semantics(
+                button: true,
+                label: 'Copy',
+                child: const SizedBox(width: 40, height: 40),
+              ),
+            ),
+            BeuiTooltip(
+              content: const Text('Copies the link'),
+              child: Semantics(
+                button: true,
+                label: 'Share',
+                child: const SizedBox(width: 40, height: 40),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final copy = tester.getSemantics(find.bySemanticsLabel('Copy'));
+    expect(copy.getSemanticsData().tooltip, isEmpty);
+    final share = tester.getSemantics(find.bySemanticsLabel('Share'));
+    expect(share.getSemanticsData().tooltip, 'Copies the link');
+    semantics.dispose();
+  });
+
+  test(
+    'every toggle says whether it is enabled, or iOS reads it as dimmed',
+    () {
+      final call = RegExp(r'\bSemantics\(');
+      final missing = <String>[];
+      for (final file in Directory('lib/src').listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        final source = file.readAsStringSync();
+        for (final match in call.allMatches(source)) {
+          final own = _ownArguments(source, match.end - 1);
+          if (own.contains('toggled:') && !own.contains('enabled:')) {
+            // The image viewer's zoom merges an IconButton, which says it.
+            if (file.path.endsWith('image_viewer.dart')) continue;
+            missing.add(file.path);
+          }
+        }
+      }
+      expect(missing, isEmpty);
+    },
+  );
+
+  testWidgets('a wide Sankey chart stays inside its frame on a phone', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiSankeyChart(
+          nodes: [
+            BeuiSankeyNode(id: 'a', label: 'A'),
+            BeuiSankeyNode(id: 'b', label: 'B'),
+          ],
+          links: [BeuiSankeyLink(source: 'a', target: 'b', value: 1)],
+        ),
+        width: 300,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroller = tester.widget<SingleChildScrollView>(
+      find.descendant(
+        of: find.byType(BeuiSankeyChart),
+        matching: find.byType(SingleChildScrollView),
+      ),
+    );
+    expect(scroller.clipBehavior, isNot(Clip.none));
+  });
+
+  testWidgets('a cascading phrase in a tall line reports no overflow', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        const BeuiReasoningText(
+          phrases: ['Thinking', 'Searching'],
+          interval: Duration(milliseconds: 600),
+          style: TextStyle(fontSize: 16, height: 1.75),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an approved value keeps most of a narrow card', (tester) async {
+    await tester.pumpWidget(
+      beuiTestApp(
+        BeuiToolApproval(
+          tool: 'terminal.run',
+          defaultOpen: true,
+          parameters: const [
+            BeuiToolApprovalParameter(
+              id: 'command',
+              label: 'Command',
+              value: Text('bun test', key: ValueKey('value')),
+            ),
+          ],
+          onApprove: () {},
+          onDeny: () {},
+        ),
+        width: 220,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final label = tester.getRect(find.text('Command'));
+    final value = tester.getRect(find.byKey(const ValueKey('value')));
+    expect(value.left - label.left, lessThan(80));
+  });
+}
+
+/// The arguments of the call whose bracket opens at [open], without those of
+/// the calls inside it.
+String _ownArguments(String source, int open) {
+  var depth = 0;
+  final own = StringBuffer();
+  for (var i = open; i < source.length; i++) {
+    if ('([{'.contains(source[i])) depth++;
+    if (depth == 1) own.write(source[i]);
+    if (')]}'.contains(source[i]) && --depth == 0) break;
+  }
+  return own.toString();
+}

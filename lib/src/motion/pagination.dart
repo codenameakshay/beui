@@ -547,42 +547,33 @@ class _PaginationControlState extends State<_PaginationControl> {
                             : colors.foreground.withValues(alpha: 0.05),
                         shape: BoxShape.circle,
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 150),
-                          curve: Curves.easeOut,
-                          style: DefaultTextStyle.of(context).style.merge(
-                            TextStyle(
-                              color: widget.disabled
-                                  ? colors.mutedForeground.withValues(
-                                      alpha: 0.4,
-                                    )
-                                  : _hovered && !widget.selected
-                                  ? colors.foreground
-                                  : widget.foreground,
-                              fontSize: 14,
-                              height: 1,
-                              fontWeight: widget.selected
-                                  ? FontWeight.w500
-                                  : FontWeight.w400,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                      child: AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOut,
+                        style: DefaultTextStyle.of(context).style.merge(
+                          TextStyle(
+                            color: widget.disabled
+                                ? colors.mutedForeground.withValues(alpha: 0.4)
+                                : _hovered && !widget.selected
+                                ? colors.foreground
+                                : widget.foreground,
+                            fontSize: 14,
+                            height: 1,
+                            fontWeight: widget.selected
+                                ? FontWeight.w500
+                                : FontWeight.w400,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
-                          child: IconTheme.merge(
-                            data: IconThemeData(
-                              color: widget.disabled
-                                  ? colors.mutedForeground.withValues(
-                                      alpha: 0.4,
-                                    )
-                                  : _hovered
-                                  ? colors.foreground
-                                  : widget.foreground,
-                            ),
-                            child: widget.child,
+                        ),
+                        child: IconTheme.merge(
+                          data: IconThemeData(
+                            color: widget.disabled
+                                ? colors.mutedForeground.withValues(alpha: 0.4)
+                                : _hovered
+                                ? colors.foreground
+                                : widget.foreground,
                           ),
+                          child: widget.child,
                         ),
                       ),
                     ),
@@ -923,7 +914,13 @@ class _PaginationWindowState extends State<_PaginationWindow> {
             ? widget.colors.primaryForeground
             : widget.colors.mutedForeground,
         background: Colors.transparent,
-        child: Stack(alignment: Alignment.center, children: [Text('$page')]),
+        // A number never breaks between its digits.
+        child: Text(
+          '$page',
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.visible,
+        ),
         key: _pageKeys.putIfAbsent(page, GlobalKey.new),
         measureKey: entry.renderKey,
       ),

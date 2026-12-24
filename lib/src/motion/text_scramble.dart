@@ -140,6 +140,9 @@ class _BeuiTextScrambleState extends State<BeuiTextScramble>
         textAlign: widget.textAlign,
         maxLines: 1,
         softWrap: false,
+        // The source's `whitespace-pre`: a phrase wider than its room runs on
+        // past it instead of being cut through a letter.
+        overflow: TextOverflow.visible,
       ),
     );
   }

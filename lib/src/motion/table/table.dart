@@ -1013,6 +1013,9 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
     final skeletonCount = widget.loading ? widget.skeletonRows : 0;
     final list = ListView.builder(
       controller: _vScroll,
+      // A list with no padding takes the screen's safe area as its own, which
+      // opens a gap under the header on a phone with a notch.
+      padding: EdgeInsets.zero,
       scrollCacheExtent: widget.sizing == BeuiTableSizing.intrinsic
           ? ScrollCacheExtent.pixels(widget.rowHeight * 10)
           : null,

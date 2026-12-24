@@ -1575,24 +1575,28 @@ class _ParameterRow extends StatelessWidget {
       color: colors.foreground,
     );
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        SizedBox(
-          width: 112, // minmax(0, 7rem)
-          child: DefaultTextStyle.merge(
-            style: labelStyle,
-            child: _asWidget(parameter.label, style: labelStyle),
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            // The source's 7rem, but never more than a third of a narrow card:
+            // the value is what the user approves, and it needs the room.
+            width: math.min(112, constraints.maxWidth / 3),
+            child: DefaultTextStyle.merge(
+              style: labelStyle,
+              child: _asWidget(parameter.label, style: labelStyle),
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: DefaultTextStyle.merge(
-            style: valueStyle,
-            child: _asWidget(parameter.value, style: valueStyle),
+          const SizedBox(width: 12),
+          Expanded(
+            child: DefaultTextStyle.merge(
+              style: valueStyle,
+              child: _asWidget(parameter.value, style: valueStyle),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
