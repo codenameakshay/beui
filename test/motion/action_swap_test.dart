@@ -1,7 +1,9 @@
 import 'package:beui/beui.dart';
+import 'package:beui/src/motion/_cascade_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support.dart';
 
 const _items = [
@@ -249,6 +251,136 @@ void main() {
     });
     testWidgets('cascade: crossfade only', (tester) async {
       await checkNoMovement(tester, BeuiActionSwapVariant.cascade);
+    });
+  });
+
+  group('rapid A -> B -> A reversal within 100ms', () {
+    for (final variant in BeuiActionSwapVariant.values) {
+      testWidgets('$variant ends fully visible at zero blur/offset and width', (
+        tester,
+      ) async {
+        Widget app(String v, String t) => beuiTestApp(
+          BeuiActionSwapText(value: v, text: t, variant: variant),
+        );
+
+        await tester.pumpWidget(app('a', 'Save'));
+        await tester.pumpAndSettle();
+        final restWidth = tester.getSize(find.byType(BeuiActionSwapText)).width;
+
+        await tester.pumpWidget(app('b', 'Saving changes'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        await tester.pumpWidget(app('a', 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Save'), findsOneWidget);
+        expect(maxBlurSigma(tester), 0);
+        final offsets = tester
+            .widgetList<Transform>(
+              find.descendant(
+                of: find.byType(BeuiActionSwapText),
+                matching: find.byType(Transform),
+              ),
+            )
+            .where((t) => t.transform.getTranslation().y.abs() > 0.01);
+        expect(offsets, isEmpty);
+        final opacities = tester.widgetList<Opacity>(
+          find.descendant(
+            of: find.byType(BeuiActionSwapText),
+            matching: find.byType(Opacity),
+          ),
+        );
+        for (final o in opacities) {
+          expect(o.opacity, closeTo(1.0, 0.001));
+        }
+        expect(
+          tester.getSize(find.byType(BeuiActionSwapText)).width,
+          closeTo(restWidth, 0.5),
+        );
+      });
+    }
+
+    testWidgets(
+      'BeuiCascadeText returns from where its letters are on reversal',
+      (tester) async {
+        Widget app(String t) => beuiTestApp(
+          DefaultTextStyle(
+            style: const TextStyle(fontSize: 20),
+            child: BeuiCascadeText(t),
+          ),
+        );
+
+        await tester.pumpWidget(app('Alpha'));
+        await tester.pumpAndSettle();
+        final restWidth = tester.getSize(find.byType(BeuiCascadeText)).width;
+
+        await tester.pumpWidget(app('Bravo!'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+
+        ({double y, double opacity}) pose(Finder letter) {
+          final opacity = tester.widget<Opacity>(
+            find.ancestor(of: letter, matching: find.byType(Opacity)).first,
+          );
+          final transform = tester.widget<Transform>(
+            find.ancestor(of: letter, matching: find.byType(Transform)).first,
+          );
+          return (
+            y: transform.transform.getTranslation().y,
+            opacity: opacity.opacity,
+          );
+        }
+
+        final leaving = pose(find.text('A'));
+        expect(leaving.y, lessThan(0));
+
+        // Reverse back while 'Bravo!' is still entering: 'A' comes back from
+        // where its exit had taken it, as the source's exiting label does.
+        await tester.pumpWidget(app('Alpha'));
+        final back = pose(find.text('A'));
+        expect(back.y, closeTo(leaving.y, 0.01));
+        expect(back.opacity, closeTo(leaving.opacity, 0.001));
+
+        // Unentered letter '!' of 'Bravo!' must stay invisible when reversed.
+        final bang = find.text('!');
+        expect(bang, findsOneWidget);
+        final bangOpacity = tester
+            .widgetList<Opacity>(
+              find.ancestor(of: bang, matching: find.byType(Opacity)),
+            )
+            .map((o) => o.opacity)
+            .fold<double>(1, (a, b) => a * b);
+        expect(bangOpacity, lessThan(0.05));
+
+        await tester.pumpAndSettle();
+        expect(find.text('Alpha'), findsOneWidget);
+        expect(maxBlurSigma(tester), 0);
+        expect(
+          tester.getSize(find.byType(BeuiCascadeText)).width,
+          closeTo(restWidth, 0.5),
+        );
+      },
+    );
+
+    testWidgets('a label that had already left comes back from below', (
+      tester,
+    ) async {
+      Widget app(String t) => beuiTestApp(BeuiCascadeText(t));
+      await tester.pumpWidget(app('Alpha'));
+      await tester.pumpWidget(app('Bravo!'));
+      await tester.pump();
+      // The exit takes 210ms, and the new letters take 485ms.
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpWidget(app('Alpha'));
+      final letter = tester.widget<Transform>(
+        find
+            .ancestor(of: find.text('A'), matching: find.byType(Transform))
+            .first,
+      );
+      expect(letter.transform.getTranslation().y, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
     });
   });
 }

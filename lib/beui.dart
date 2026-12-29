@@ -150,6 +150,16 @@ export 'src/motion/availability_scheduler/availability_scheduler.dart'
         beuiAvailabilitySchedulerMessages;
 export 'src/motion/bookshelf.dart'
     show BeuiBookshelf, BeuiBookshelfBook, beuiBookshelfMessages;
+export 'src/motion/volvelle.dart'
+    show
+        BeuiVolvelle,
+        BeuiVolvelleAction,
+        BeuiVolvelleIcon,
+        BeuiVolvelleIcons,
+        BeuiVolvelleItem,
+        BeuiVolvelleLayer,
+        BeuiVolvelleLayerKind,
+        beuiVolvelleMessages;
 export 'src/motion/before_after_slider.dart'
     show BeuiBeforeAfterSlider, beuiBeforeAfterSliderMessages;
 export 'src/motion/bloom_menu.dart'
@@ -301,6 +311,12 @@ export 'src/motion/smooth_scroll.dart'
         BeuiSmoothScrollApi,
         BeuiSmoothScrollOrientation,
         beuiEaseScroll;
+export 'src/motion/particle_morph.dart'
+    show
+        BeuiParticleIcon,
+        BeuiParticleMorph,
+        BeuiParticleShape,
+        BeuiParticleWord;
 export 'src/motion/split_flap.dart'
     show BeuiSplitFlap, BeuiSplitFlapAlign, beuiSplitFlapCharacters;
 export 'src/motion/flight_seat_map.dart'
@@ -612,6 +628,8 @@ export 'src/motion/alert.dart'
         BeuiAlertTitle,
         BeuiAlertVariant,
         beuiAlertMessages;
+export 'src/motion/arc_dock.dart'
+    show BeuiArcDock, BeuiArcDockAction, BeuiArcDockItem, beuiArcDockMessages;
 export 'src/motion/arc_picker.dart'
     show
         BeuiArcPicker,
@@ -853,6 +871,7 @@ export 'src/charts/_shared.dart'
         beuiChartToTooltipSide;
 export 'src/charts/_xy.dart' show beuiXYChartMessages;
 export 'src/charts/line_chart.dart';
+export 'src/charts/dot_histogram.dart';
 export 'src/charts/bar_chart.dart';
 export 'src/charts/sparkline.dart';
 export 'src/charts/treemap.dart';

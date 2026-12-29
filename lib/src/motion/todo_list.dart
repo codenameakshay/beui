@@ -1230,8 +1230,20 @@ class _TodoStatusIcon extends StatefulWidget {
 }
 
 class _TodoStatusIconState extends State<_TodoStatusIcon>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _spin;
+    with TickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: _spinPeriod,
+  );
+  // Takes the ring back to rest when it stops spinning.
+  late final SingleMotionController _settle = SingleMotionController(
+    vsync: this,
+    motion: beuiSpringLayout,
+    initialValue: 0,
+  );
+
+  /// How far the ring has turned from its resting -90 degrees.
+  double get _turns => _spin.isAnimating ? _spin.value : _settle.value;
 
   bool get _shouldSpin =>
       widget.status == BeuiTodoItemStatus.inProgress &&
@@ -1255,18 +1267,32 @@ class _TodoStatusIconState extends State<_TodoStatusIcon>
   }
 
   void _startSpin() {
-    _spin ??= AnimationController(vsync: this, duration: _spinPeriod)..repeat();
-    if (!_spin!.isAnimating) _spin!.repeat();
+    if (_spin.isAnimating) return;
+    // From where the ring is, so an item that comes straight back never jumps.
+    final from = _settle.value % 1.0;
+    _settle.stop();
+    _spin
+      ..value = from
+      ..repeat();
   }
 
   void _stopSpin() {
-    _spin?.stop();
-    _spin?.value = 0;
+    if (_spin.isAnimating) {
+      _settle.value = _spin.value;
+      _spin.stop();
+      if (!widget.reduce) _settle.animateTo(0);
+    }
+    if (widget.reduce) {
+      _settle
+        ..stop()
+        ..value = 0;
+    }
   }
 
   @override
   void dispose() {
-    _spin?.dispose();
+    _spin.dispose();
+    _settle.dispose();
     super.dispose();
   }
 
@@ -1365,12 +1391,12 @@ class _TodoStatusIconState extends State<_TodoStatusIcon>
     // Margin mx-0.5 → 2px horizontal padding.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: _spin != null && _shouldSpin
-          ? AnimatedBuilder(
-              animation: _spin!,
-              builder: (context, _) => animated(_spin!.value),
-            )
-          : animated(0),
+      // One tree whether it spins or not: swapping it would restart the check
+      // and the arc half way through.
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_spin, _settle]),
+        builder: (context, _) => animated(_turns),
+      ),
     );
   }
 }
@@ -1431,8 +1457,8 @@ class _StatusPainter extends CustomPainter {
     // In-progress arc (starts at top, -90°).
     if (ringOpacity > 0 && ringProgress > 0) {
       canvas.save();
-      // Source: rotate -90 resting, or continuous 360 when indeterminate.
-      final deg = spinTurns > 0 ? spinTurns * 360.0 - 90.0 : -90.0;
+      // Source: rotate -90 resting, or continuous -90 -> 270 when indeterminate.
+      final deg = spinTurns * 360.0 - 90.0;
       canvas.translate(center.dx, center.dy);
       canvas.rotate(deg * math.pi / 180.0);
       canvas.translate(-center.dx, -center.dy);

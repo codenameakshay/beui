@@ -55,6 +55,46 @@ Finder _icon(IconData icon) => find.byIcon(icon);
 /// Every recorded entry.
 final Map<String, Scene> kScenes = {
   // Components -------------------------------------------------------------
+  'arc-dock': Scene((s) async {
+    await s.wait(400);
+    await s.tap(find.bySemanticsLabel('Create'), then: 850);
+    final capture = s.at(find.bySemanticsLabel('Capture'));
+    await s.move(capture, ms: 320);
+    await s.wait(280);
+    await s.tap(capture, then: 950);
+    final messages = s.at(find.bySemanticsLabel('Messages'));
+    await s.move(messages, ms: 320);
+    await s.tap(messages, then: 900);
+  }, width: 420),
+  'volvelle': Scene(
+    (s) async {
+      final wheel = find.byType(BeuiVolvelle);
+      final center = s.at(wheel);
+      final side = s.tester.getSize(wheel).width;
+      final k = side / (234 * 2);
+      // Open with a click and let the ring unfold.
+      await s.wait(350);
+      await s.tap(wheel, then: 650);
+      // Sweep across Mail, Calendar, and Tasks, then back to Calendar.
+      await s.move(center + const Offset(36, -108) * k, ms: 420);
+      await s.wait(260);
+      await s.move(center + Offset(112 * k, -42 * k), ms: 420);
+      await s.wait(260);
+      await s.move(center + Offset(102 * k, 58 * k), ms: 360);
+      await s.wait(260);
+      await s.move(center + Offset(112 * k, -42 * k), ms: 360);
+      await s.wait(260);
+      // Move past Calendar into its outer action band and choose an action.
+      await s.move(center + Offset(175 * k, -78 * k), ms: 420);
+      await s.wait(420);
+      await s.down();
+      await s.wait(80);
+      await s.up();
+      await s.wait(700);
+    },
+    width: 780,
+    pad: 12,
+  ),
   'bookshelf': Scene((s) async {
     await s.wait(700);
     await s.tap('Moby-Dick', then: 1100);
@@ -84,6 +124,23 @@ final Map<String, Scene> kScenes = {
     await s.tap('Ripple', then: 2000);
   }, width: 680),
   'split-flap': Scene((s) => s.wait(4200), width: 440),
+  'particle-morph': Scene((s) async {
+    await s.wait(600);
+    await s.tap('Heart', then: 1200);
+    await s.tap('Bolt', then: 1200);
+    await s.move(
+      find.byType(BeuiParticleMorph),
+      nudge: const Offset(-120, -20),
+      ms: 200,
+    );
+    await s.move(
+      find.byType(BeuiParticleMorph),
+      nudge: const Offset(120, 20),
+      ms: 700,
+    );
+    await s.leave();
+    await s.wait(700);
+  }, width: 560),
   'dropdown-menu': Scene(
     (s) async {
       await s.wait(300);
@@ -335,8 +392,10 @@ final Map<String, Scene> kScenes = {
   'radio': Scene((s) async {
     await s.wait(300);
     await s.tap(find.textContaining('Team'), then: 700);
-    await s.tap(find.textContaining('Starter'), then: 800);
-  }, width: 320),
+    await s.tap(find.text('Continue'), then: 1000);
+    await s.tap(find.text('Pro'), then: 700);
+    await s.tap(find.text('Continue'), then: 900);
+  }, width: 560),
   'bottom-sheet': Scene((s) async {
     await s.wait(300);
     await s.tap('Open bottom sheet', then: 1100);
@@ -920,6 +979,20 @@ final Map<String, Scene> kScenes = {
   }, width: 1000),
 
   // Charts ----------------------------------------------------------------
+  'dot-histogram': Scene((s) async {
+    await s.wait(1400);
+    final plot = s.tester.getRect(
+      find
+          .descendant(
+            of: find.byType(BeuiDotHistogram),
+            matching: find.byType(CustomPaint),
+          )
+          .first,
+    );
+    final start = Offset(plot.left + plot.width * 0.14, plot.bottom - 40);
+    await s.drag(start, Offset(plot.width * 0.24, 0), ms: 650, then: 2200);
+    await s.tap('Put back', then: 1700);
+  }, width: 640),
   'line-chart': _chart<BeuiLineChart>(y: 30),
   'bar-chart': _chart<BeuiBarChartPlot>(),
   'sparkline': Scene((s) async {

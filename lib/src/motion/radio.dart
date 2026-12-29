@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '_focus_ring.dart';
@@ -46,6 +47,10 @@ class BeuiRadioGroup<T> extends StatefulWidget {
     this.onChanged,
     this.orientation = Axis.vertical,
     this.spacing = 12,
+    this.semanticLabel,
+    this.required = false,
+    this.invalid = false,
+    this.error,
     super.key,
   });
 
@@ -66,6 +71,21 @@ class BeuiRadioGroup<T> extends StatefulWidget {
 
   /// Gap between items.
   final double spacing;
+
+  /// Accessible name for the group (`aria-label` / `aria-labelledby`).
+  final String? semanticLabel;
+
+  /// Marks the group as needing a choice before continuing (`aria-required`).
+  final bool required;
+
+  /// Marks the group's current or missing choice as invalid (`aria-invalid`).
+  final bool invalid;
+
+  /// Description or error text announced with the group (`aria-describedby`).
+  ///
+  /// Not drawn on the group itself; empty strings are omitted so a cleared
+  /// error leaves no description attached.
+  final String? error;
 
   @override
   State<BeuiRadioGroup<T>> createState() => _BeuiRadioGroupState<T>();
@@ -153,6 +173,10 @@ class _BeuiRadioGroupState<T> extends State<BeuiRadioGroup<T>> {
             children: widget.items,
           );
 
+    final errorHint = (widget.error != null && widget.error!.isNotEmpty)
+        ? widget.error
+        : null;
+
     return _RadioScope<T>(
       selected: _current,
       onSelect: _select,
@@ -161,6 +185,13 @@ class _BeuiRadioGroupState<T> extends State<BeuiRadioGroup<T>> {
       child: Semantics(
         container: true,
         explicitChildNodes: true,
+        label: widget.semanticLabel,
+        hint: errorHint,
+        // Null, not false, which would announce every group as optional.
+        isRequired: widget.required ? true : null,
+        validationResult: widget.invalid
+            ? SemanticsValidationResult.invalid
+            : SemanticsValidationResult.none,
         child: Stack(
           key: _stackKey,
           children: [
@@ -217,6 +248,7 @@ class BeuiRadioItem<T> extends StatefulWidget {
     this.label,
     this.enabled = true,
     this.size = 20,
+    this.focusNode,
     super.key,
   });
 
@@ -232,15 +264,22 @@ class BeuiRadioItem<T> extends StatefulWidget {
   /// Ring diameter. Defaults to 20.
   final double size;
 
+  /// External focus node so callers can move focus to this option. When null,
+  /// the item creates and disposes its own node.
+  final FocusNode? focusNode;
+
   @override
   State<BeuiRadioItem<T>> createState() => _BeuiRadioItemState<T>();
 }
 
 class _BeuiRadioItemState<T> extends State<BeuiRadioItem<T>> {
-  final FocusNode _focusNode = FocusNode();
+  FocusNode? _ownedFocusNode;
   bool _pressed = false;
   bool _focused = false;
   bool _hovered = false;
+
+  FocusNode get _focusNode =>
+      widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
 
   @override
   void initState() {
@@ -251,11 +290,27 @@ class _BeuiRadioItemState<T> extends State<BeuiRadioItem<T>> {
   }
 
   @override
+  void didUpdateWidget(BeuiRadioItem<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusNode != oldWidget.focusNode) {
+      oldWidget.focusNode?.removeListener(_onFocusChange);
+      _ownedFocusNode?.removeListener(_onFocusChange);
+      if (widget.focusNode != null) {
+        _ownedFocusNode?.dispose();
+        _ownedFocusNode = null;
+      }
+      _focusNode.addListener(_onFocusChange);
+      _focused = _focusNode.hasFocus;
+    }
+  }
+
+  @override
   void dispose() {
     BeuiInputModality.keyboard.removeListener(_onModality);
     BeuiInputModality.detach();
-    _focusNode.removeListener(_onFocusChange);
-    _focusNode.dispose();
+    widget.focusNode?.removeListener(_onFocusChange);
+    _ownedFocusNode?.removeListener(_onFocusChange);
+    _ownedFocusNode?.dispose();
     super.dispose();
   }
 

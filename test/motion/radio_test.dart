@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -118,6 +120,148 @@ void main() {
       await tester.pumpAndSettle();
       expect(_itemSemantics(tester, 'd'), isSemantics(isEnabled: false));
       handle.dispose();
+    });
+
+    testWidgets('group exposes label, required, invalid, and error text', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(
+          beuiTestApp(
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BeuiRadioGroup<String>(
+                  key: const ValueKey('plan'),
+                  semanticLabel: 'Plan',
+                  required: true,
+                  invalid: true,
+                  error: 'Choose a plan.',
+                  items: const [
+                    BeuiRadioItem(value: 'starter', label: 'Starter'),
+                    BeuiRadioItem(value: 'pro', label: 'Pro'),
+                  ],
+                ),
+                BeuiRadioGroup<String>(
+                  key: const ValueKey('valid'),
+                  semanticLabel: 'Valid',
+                  required: false,
+                  invalid: false,
+                  error: '',
+                  items: const [BeuiRadioItem(value: 'a', label: 'A')],
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final planData = tester
+            .getSemantics(find.byKey(const ValueKey('plan')))
+            .getSemanticsData();
+        expect(planData.label, 'Plan');
+        expect(planData.flagsCollection.isRequired, Tristate.isTrue);
+        expect(planData.validationResult, SemanticsValidationResult.invalid);
+        expect(planData.hint, 'Choose a plan.');
+
+        final validData = tester
+            .getSemantics(find.byKey(const ValueKey('valid')))
+            .getSemanticsData();
+        expect(validData.label, 'Valid');
+        expect(validData.flagsCollection.isRequired, Tristate.none);
+        expect(validData.validationResult, SemanticsValidationResult.none);
+        expect(validData.hint, isEmpty);
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets('validation props add no visuals to the group itself', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              BeuiRadioGroup<String>(
+                key: ValueKey('plain'),
+                items: [BeuiRadioItem(value: 'a', label: 'A')],
+              ),
+              BeuiRadioGroup<String>(
+                key: ValueKey('marked'),
+                semanticLabel: 'Plan',
+                required: true,
+                invalid: true,
+                error: 'Choose a plan.',
+                items: [BeuiRadioItem(value: 'a', label: 'A')],
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const ValueKey('marked'))),
+        tester.getSize(find.byKey(const ValueKey('plain'))),
+      );
+      expect(find.text('Choose a plan.'), findsNothing);
+      expect(find.text('Plan'), findsNothing);
+    });
+
+    testWidgets('external focusNode allows focusing an item from outside', (
+      tester,
+    ) async {
+      final firstFocus = FocusNode(debugLabel: 'first_radio');
+      final nextFocus = FocusNode(debugLabel: 'next_radio');
+      addTearDown(firstFocus.dispose);
+      addTearDown(nextFocus.dispose);
+
+      await tester.pumpWidget(
+        beuiTestApp(
+          BeuiRadioGroup<String>(
+            items: [
+              BeuiRadioItem(
+                value: 'starter',
+                label: 'Starter',
+                focusNode: firstFocus,
+              ),
+              const BeuiRadioItem(value: 'pro', label: 'Pro'),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      firstFocus.requestFocus();
+      await tester.pump();
+      expect(firstFocus.hasPrimaryFocus, isTrue);
+
+      await tester.pumpWidget(
+        beuiTestApp(
+          BeuiRadioGroup<String>(
+            items: [
+              BeuiRadioItem(
+                value: 'starter',
+                label: 'Starter',
+                focusNode: nextFocus,
+              ),
+              const BeuiRadioItem(value: 'pro', label: 'Pro'),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      nextFocus.requestFocus();
+      await tester.pump();
+      expect(nextFocus.hasPrimaryFocus, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      // Caller-owned focus nodes remain undisposed.
+      expect(() => firstFocus.hasFocus, returnsNormally);
+      expect(() => nextFocus.hasFocus, returnsNormally);
     });
   });
 

@@ -380,4 +380,85 @@ void main() {
       );
     });
   });
+
+  group('BeuiAnimatedBadge loading loop on mount', () {
+    testWidgets('spins on mount inside AnimatedSwitcher', (tester) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          const AnimatedSwitcher(
+            duration: Duration(milliseconds: 200),
+            child: BeuiAnimatedBadge(
+              key: ValueKey('loading-badge'),
+              status: BeuiAnimatedBadgeStatus.loading,
+              label: 'Working',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final rot = tester.widget<RotationTransition>(
+        find.descendant(
+          of: find.byType(BeuiAnimatedBadge),
+          matching: find.byType(RotationTransition),
+        ),
+      );
+      final t0 = rot.turns.value;
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(rot.turns.value, isNot(closeTo(t0, 0.05)));
+    });
+
+    testWidgets(
+      'toggling reduced motion while mounted stops and resumes spin',
+      (tester) async {
+        Widget app(bool reduce) => MaterialApp(
+          theme: BeuiTextTheme.trackingNormal(
+            ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: reduce),
+                child: const BeuiAnimatedBadge(
+                  status: BeuiAnimatedBadgeStatus.loading,
+                  label: 'Working',
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(app(false));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.descendant(
+            of: find.byType(BeuiAnimatedBadge),
+            matching: find.byType(RotationTransition),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(app(true));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(BeuiAnimatedBadge),
+            matching: find.byType(RotationTransition),
+          ),
+          findsNothing,
+        );
+
+        await tester.pumpWidget(app(false));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.descendant(
+            of: find.byType(BeuiAnimatedBadge),
+            matching: find.byType(RotationTransition),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+  });
 }

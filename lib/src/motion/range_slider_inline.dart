@@ -140,12 +140,7 @@ class BeuiInlineSlider extends StatefulWidget {
 }
 
 class _BeuiInlineSliderState extends State<BeuiInlineSlider>
-    with BeuiInputModalityAware {
-  @override
-  void onModalityChanged() {
-    if (mounted && _focus.hasFocus) setState(() {});
-  }
-
+    with BeuiInputModalityAware, BeuiSliderFocusRingMixin {
   late final FocusNode _focus = FocusNode(debugLabel: 'beui_inline_slider');
   final GlobalKey _labelKey = GlobalKey();
   final GlobalKey _readoutKey = GlobalKey();
@@ -275,7 +270,12 @@ class _BeuiInlineSliderState extends State<BeuiInlineSlider>
       opacity: widget.enabled ? 1 : 0.5,
       child: Focus(
         focusNode: _focus,
-        onKeyEvent: (_, event) => _onKey(event),
+        canRequestFocus: widget.enabled,
+        onKeyEvent: (_, event) {
+          revealSliderFocusRingForKey(event, _focus);
+          return _onKey(event);
+        },
+        onFocusChange: handleSliderFocusChange,
         child: Semantics(
           slider: true,
           enabled: widget.enabled,
@@ -440,8 +440,16 @@ class _BeuiInlineSliderState extends State<BeuiInlineSlider>
                         ),
                       ),
                     ),
-                    if (_focus.hasFocus && focusFromKeyboard)
-                      beuiSliderFocusRing(radius: 8, color: colors.ring),
+                    // Keyboard focus outlines the whole track flush inside its
+                    // edge (`outline-solid outline-2 -outline-offset-2
+                    // outline-muted-foreground`) so the clip cannot cut it off.
+                    if (showSliderFocusRing)
+                      beuiSliderFocusRing(
+                        radius: 8,
+                        color: colors.mutedForeground,
+                        inset: true,
+                        width: 2,
+                      ),
                   ],
                 );
               }
@@ -459,14 +467,14 @@ class _BeuiInlineSliderState extends State<BeuiInlineSlider>
                 behavior: HitTestBehavior.opaque,
                 onTapDown: widget.enabled
                     ? (d) {
-                        _focus.requestFocus();
+                        focusSliderFromPointer(_focus);
                         final stop = _nearestStop(stops, d.localPosition.dx);
                         _commit(stop.value, isEnd: true);
                       }
                     : null,
                 onPanStart: widget.enabled
                     ? (d) {
-                        _focus.requestFocus();
+                        focusSliderFromPointer(_focus);
                         setState(() {
                           _grabbed = true;
                           _dragX = sliderClamp(

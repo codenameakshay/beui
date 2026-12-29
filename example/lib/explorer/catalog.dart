@@ -7,8 +7,10 @@ import 'package:flutter/widgets.dart';
 
 import '../demos/flight_seat_map_demo.dart';
 import '../demos/bookshelf_demo.dart';
+import '../demos/volvelle_demo.dart';
 import '../demos/context_meter_demo.dart';
 import '../demos/split_flap_demo.dart';
+import '../demos/particle_morph_demo.dart';
 import '../demos/liquid_action_menu_demo.dart';
 import '../demos/swipe_deck_demo.dart';
 import '../demos/wave_reveal_demo.dart';
@@ -25,6 +27,7 @@ import '../demos/animated_badge_demo.dart';
 import '../demos/animated_sidebar_demo.dart';
 import '../demos/animated_toast_stack_demo.dart';
 import '../demos/approval_card_demo.dart';
+import '../demos/arc_dock_demo.dart';
 import '../demos/arc_picker_demo.dart';
 import '../demos/aspect_ratio_demo.dart';
 import '../demos/avatar_group_demo.dart';
@@ -236,6 +239,24 @@ class _StackedDemos extends StatelessWidget {
 /// Components ("motion") — same order as beui.dev/components/motion (All).
 const List<ExploreEntry> kComponents = [
   ExploreEntry(
+    title: 'Arc Dock',
+    slug: 'arc-dock',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A four-button navigation bar with a raised center button that fans out three quick actions.',
+    builder: arcDockDemo,
+  ),
+  ExploreEntry(
+    title: 'Volvelle',
+    slug: 'volvelle',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A radial menu that opens from a button. Drag to a destination or move past it to reveal its actions.',
+    builder: volvelleDemo,
+  ),
+  ExploreEntry(
     title: 'Bookshelf',
     slug: 'bookshelf',
     section: ExploreSection.components,
@@ -276,6 +297,15 @@ const List<ExploreEntry> kComponents = [
     blurb:
         'An old departure board: every tile flips forward to its next letter.',
     builder: splitFlapDemo,
+  ),
+  ExploreEntry(
+    title: 'Particle Morph',
+    slug: 'particle-morph',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A word or icon made of dots that fly into the next shape and scatter from the pointer.',
+    builder: particleMorphDemo,
   ),
   ExploreEntry(
     title: 'Dropdown Menu',

@@ -5,6 +5,7 @@ import '../demos/sankey_chart_demo.dart';
 import '../demos/candlestick_chart_demo.dart';
 import '../demos/composition_chart_demo.dart';
 import '../demos/donut_chart_demo.dart';
+import '../demos/dot_histogram_demo.dart';
 import '../demos/funnel_chart_demo.dart';
 import '../demos/heat_calendar_demo.dart';
 import '../demos/liquidity_heatmap_demo.dart';
@@ -20,6 +21,15 @@ import 'catalog.dart';
 
 /// Charts explorer entries in beui.dev sidebar order.
 const List<ExploreEntry> kCharts = [
+  ExploreEntry(
+    title: 'Dot Histogram',
+    slug: 'dot-histogram',
+    section: ExploreSection.charts,
+    isNew: true,
+    blurb:
+        'Every event as one dot, piled by value. Drag to select a range and watch it fly into a timeline by year.',
+    builder: dotHistogramDemo,
+  ),
   ExploreEntry(
     title: 'Line Chart',
     slug: 'line-chart',

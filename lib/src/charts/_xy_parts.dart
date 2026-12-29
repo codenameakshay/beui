@@ -4,6 +4,7 @@ library;
 import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent;
 
 import '../locale/beui_locale.dart';
@@ -469,6 +470,11 @@ class BeuiXYDataTable extends StatelessWidget {
     super.key,
   });
 
+  // Flutter drops a semantics node without an area, and a scroll view drops one
+  // past its end. So the whole table lies in the chart's last pixel, where it
+  // takes no room and is read last, and sort keys keep its order.
+  static const Widget _cell = SizedBox.expand();
+
   final String label;
   final List<BeuiXYRow> rows;
   final List<String> categories;
@@ -495,58 +501,62 @@ class BeuiXYDataTable extends StatelessWidget {
       child: Opacity(
         opacity: 0,
         alwaysIncludeSemantics: true,
-        child: Semantics(
-          container: true,
-          explicitChildNodes: true,
-          role: SemanticsRole.table,
-          label: tr('dataCaption', {'label': label}),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                container: true,
-                role: SemanticsRole.row,
-                explicitChildNodes: true,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _header(tr('category')),
-                    for (final row in rows) _header(row.name),
-                  ],
-                ),
-              ),
-              for (var index = 0; index < categories.length; index++)
-                Semantics(
-                  container: true,
-                  role: SemanticsRole.row,
-                  explicitChildNodes: true,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _header(categories[index]),
-                      for (final row in rows)
+        child: SizedBox.shrink(
+          child: OverflowBox(
+            alignment: AlignmentDirectional.bottomEnd,
+            minWidth: 1,
+            maxWidth: 1,
+            minHeight: 1,
+            maxHeight: 1,
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              role: SemanticsRole.table,
+              label: tr('dataCaption', {'label': label}),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _row(0, [
+                    _header(0, tr('category')),
+                    for (final (i, row) in rows.indexed)
+                      _header(i + 1, row.name),
+                  ]),
+                  for (final (index, category) in categories.indexed)
+                    _row(index + 1, [
+                      _header(0, category),
+                      for (final (i, row) in rows.indexed)
                         Semantics(
                           container: true,
+                          sortKey: OrdinalSortKey(i + 1.0),
                           role: SemanticsRole.cell,
                           label: _value(row, index, tr),
-                          child: const SizedBox.shrink(),
+                          child: _cell,
                         ),
-                    ],
-                  ),
-                ),
-            ],
+                    ]),
+                ],
+              ),
+            ),
           ),
         ),
       ),
     ),
   );
 
-  Widget _header(String label) => Semantics(
+  Widget _row(int order, List<Widget> cells) => Semantics(
     container: true,
+    explicitChildNodes: true,
+    sortKey: OrdinalSortKey(order.toDouble()),
+    role: SemanticsRole.row,
+    child: Stack(fit: StackFit.expand, children: cells),
+  );
+
+  Widget _header(int order, String label) => Semantics(
+    container: true,
+    sortKey: OrdinalSortKey(order.toDouble()),
     header: true,
     role: SemanticsRole.columnHeader,
     label: label,
-    child: const SizedBox.shrink(),
+    child: _cell,
   );
 }
 

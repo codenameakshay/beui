@@ -2,6 +2,8 @@ import 'package:beui/src/charts/_xy_parts.dart' show BeuiXYFocusOutline;
 import 'package:beui/src/charts/bar_chart.dart';
 import 'package:beui/src/charts/_xy.dart' show BeuiXYInspector;
 import 'package:flutter/gestures.dart';
+import 'dart:ui' show SemanticsRole;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -780,5 +782,28 @@ void main() {
       ),
     );
     expect(find.text('No data'), findsOneWidget);
+  });
+
+  testWidgets('its data table really reaches screen readers', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _app(const BeuiBarChart(series: _series, categories: _categories)),
+    );
+    await tester.pumpAndSettle();
+    // The real tree: find.bySemanticsLabel also finds nodes that were dropped.
+    final cells = find.semantics
+        .byPredicate((node) => node.role == SemanticsRole.cell)
+        .evaluate();
+    expect(cells, isNotEmpty);
+    expect(cells.every((node) => node.label.isNotEmpty), isTrue);
+    // Read in order, after everything else in the chart.
+    final order = tester.semantics.simulatedAccessibilityTraversal().toList();
+    final headers = [
+      for (final node in order)
+        if (node.role == SemanticsRole.columnHeader) node.label,
+    ];
+    expect(headers.first, 'Category');
+    expect(order.last.role, SemanticsRole.cell);
+    handle.dispose();
   });
 }

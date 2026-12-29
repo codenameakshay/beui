@@ -545,4 +545,63 @@ void main() {
       );
     });
   });
+
+  group('BeuiStatefulButton rapid cycle', () {
+    testWidgets(
+      'idle -> loading -> idle after 40ms ends fully visible at zero blur/offset and width',
+      (tester) async {
+        Widget app(BeuiButtonState state) => beuiTestApp(
+          BeuiStatefulButton(
+            label: 'Save changes',
+            icon: LucideIcons.arrow_right,
+            state: state,
+            onPressed: () {},
+          ),
+        );
+
+        await tester.pumpWidget(app(BeuiButtonState.idle));
+        await tester.pumpAndSettle();
+        final restWidth = tester.getSize(find.byType(BeuiStatefulButton)).width;
+
+        await tester.pumpWidget(app(BeuiButtonState.loading));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+
+        await tester.pumpWidget(app(BeuiButtonState.idle));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Save changes'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BeuiStatefulButton),
+            matching: find.byType(RotationTransition),
+          ),
+          findsNothing,
+        );
+        expect(maxBlurSigma(tester), 0);
+        final offsets = tester
+            .widgetList<Transform>(
+              find.descendant(
+                of: find.byType(BeuiStatefulButton),
+                matching: find.byType(Transform),
+              ),
+            )
+            .where((t) => t.transform.getTranslation().y.abs() > 0.01);
+        expect(offsets, isEmpty);
+        final opacities = tester.widgetList<Opacity>(
+          find.descendant(
+            of: find.byType(BeuiStatefulButton),
+            matching: find.byType(Opacity),
+          ),
+        );
+        for (final o in opacities) {
+          expect(o.opacity, closeTo(1.0, 0.001));
+        }
+        expect(
+          tester.getSize(find.byType(BeuiStatefulButton)).width,
+          closeTo(restWidth, 0.5),
+        );
+      },
+    );
+  });
 }

@@ -286,6 +286,79 @@ void main() {
       expect(find.text('bun test'), findsOneWidget);
     });
 
+    testWidgets(
+      'active step pulses on mount inside AnimatedSwitcher and toggles reduced motion',
+      (tester) async {
+        Finder stepFade() => find.descendant(
+          of: find.byType(BeuiAgentActivity),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is FadeTransition &&
+                w.child is Container &&
+                (w.child as Container).constraints ==
+                    const BoxConstraints.tightFor(width: 12, height: 12),
+          ),
+        );
+
+        // Keep the same BeuiAgentActivity mounted while toggling reduced motion.
+        const active = BeuiAgentActivity(
+          key: ValueKey('active-run'),
+          items: [
+            BeuiAgentActivityStep(
+              id: 's1',
+              label: 'Working',
+              status: BeuiAgentStepStatus.active,
+            ),
+          ],
+          status: BeuiAgentActivityStatus.working,
+        );
+        Widget app(bool reduce) => MaterialApp(
+          theme: BeuiTextTheme.trackingNormal(
+            ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: reduce),
+                child: const SizedBox(
+                  width: 400,
+                  child: AnimatedSwitcher(
+                    duration: Duration(milliseconds: 200),
+                    child: active,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(app(false));
+        await tester.pump();
+        final f0 = tester.widget<FadeTransition>(stepFade()).opacity.value;
+        await tester.pump(const Duration(milliseconds: 400));
+        final f1 = tester.widget<FadeTransition>(stepFade()).opacity.value;
+        expect(f1, isNot(closeTo(f0, 0.02)));
+
+        // Turning reduced motion on stops the pulse.
+        await tester.pumpWidget(app(true));
+        await tester.pump();
+        final r0 = tester.widget<FadeTransition>(stepFade()).opacity.value;
+        await tester.pump(const Duration(milliseconds: 400));
+        final r1 = tester.widget<FadeTransition>(stepFade()).opacity.value;
+        expect(r1, closeTo(r0, 0.0001));
+
+        // Turning reduced motion back off resumes the pulse.
+        await tester.pumpWidget(app(false));
+        await tester.pump();
+        final b0 = tester.widget<FadeTransition>(stepFade()).opacity.value;
+        await tester.pump(const Duration(milliseconds: 400));
+        final b1 = tester.widget<FadeTransition>(stepFade()).opacity.value;
+        expect(b1, isNot(closeTo(b0, 0.02)));
+      },
+    );
+
     testWidgets('mixed summary counts steps', (tester) async {
       await tester.pumpWidget(
         _app(
