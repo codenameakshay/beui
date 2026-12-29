@@ -2,12 +2,27 @@
 /// `StatefulButton`'s label roll (source `CASCADE_LETTER_VARIANTS`).
 library;
 
-import 'dart:ui' show ImageFilter, lerpDouble;
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
 import '../tokens/motion.dart';
 import '_engine.dart';
+
+/// Where a letter is: how far below its place, in rolls, how opaque, and how
+/// much of the full blur it has.
+typedef _Pose = ({double y, double opacity, double blur});
+
+const _Pose _below = (y: 1, opacity: 0, blur: 1);
+const _Pose _rest = (y: 0, opacity: 1, blur: 0);
+const _Pose _above = (y: -1, opacity: 0, blur: 1);
+
+_Pose _lerpPose(_Pose a, _Pose b, double t) => (
+  y: a.y + (b.y - a.y) * t,
+  opacity: (a.opacity + (b.opacity - a.opacity) * t).clamp(0.0, 1.0),
+  blur: math.max(0, a.blur + (b.blur - a.blur) * t),
+);
 
 /// Cascades [text] letter-by-letter on change: the old letters roll up and
 /// out (blurring) while the new letters roll up from below into place,
@@ -45,11 +60,11 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
   late String _current = widget.text;
   String? _previous;
   int _swap = 0;
-  late List<double> _enterProgress = List<double>.filled(
-    _current.characters.length,
-    1,
-  );
-  List<double>? _exitStartP;
+  // Where each letter set out from, and where it is now.
+  List<_Pose> _enterFrom = const [];
+  List<_Pose> _enterNow = const [];
+  List<_Pose> _exitFrom = const [];
+  List<_Pose> _exitNow = const [];
 
   int _durationMs(String t) =>
       _enterMs + _staggerMs * (t.characters.length - 1).clamp(0, 80);
@@ -64,10 +79,7 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
           value: 1,
         )..addStatusListener((status) {
           if (status == AnimationStatus.completed && _previous != null) {
-            setState(() {
-              _previous = null;
-              _exitStartP = null;
-            });
+            setState(() => _previous = null);
           }
         });
   }
@@ -76,13 +88,21 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
   void didUpdateWidget(BeuiCascadeText old) {
     super.didUpdateWidget(old);
     if (widget.text != _current) {
-      // Snapshot in-flight enter progress so a reversal exits from where the
-      // letters actually are instead of jumping to resting opacity/offset.
-      _exitStartP = _previous != null ? List<double>.of(_enterProgress) : null;
+      // The letters go on from where they are: the ones on their way in turn
+      // round, and a label that comes straight back returns from its exit.
+      List<_Pose> all(String text, _Pose pose) =>
+          List.filled(text.characters.length, pose);
+      final swapping = _previous != null;
+      final enter = swapping && widget.text == _previous
+          ? _exitNow
+          : all(widget.text, _below);
+      _exitFrom = swapping ? _enterNow : all(_current, _rest);
+      _exitNow = List.of(_exitFrom);
+      _enterFrom = enter;
+      _enterNow = List.of(enter);
       _previous = _current;
       _current = widget.text;
       _swap++;
-      _enterProgress = List<double>.filled(_current.characters.length, 0);
       _controller
         ..duration = Duration(milliseconds: _durationMs(_current))
         ..forward(from: 0);
@@ -167,66 +187,34 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
   }) {
     if (exiting) {
       // Exit: 160ms EASE_OUT tween at half the enter stagger (source
-      // `delay * 0.5`) — rolls up and out, fading and blurring. When reversing
-      // mid-swap, start from the snapped enter progress so nothing jumps.
+      // `delay * 0.5`) — rolls up and out, fading and blurring.
       final start = (i * _staggerMs * 0.5) / totalMs;
       final p = ((t - start) / (_exitMs / totalMs)).clamp(0.0, 1.0);
-      final e = beuiEaseOut.transform(p);
-      final startP = _exitStartP != null && i < _exitStartP!.length
-          ? _exitStartP![i]
-          : 1.0;
-      final startDy = (1 - startP) * roll;
-      return _glyph(
-        char,
-        style,
-        dy: lerpDouble(startDy, -roll, e)!, // roll up and out
-        opacity: startP * (1 - e),
-        blur: lerpDouble((1 - startP) * _blur, _blur, e)!,
-      );
+      final pose = _lerpPose(_exitFrom[i], _above, beuiEaseOut.transform(p));
+      _exitNow[i] = pose;
+      return _glyph(char, style, pose, roll);
     }
 
     // Enter: the SPRING_SWAP token (source CASCADE_LETTER_VARIANTS), released
-    // once the shared clock crosses the letter's `index × 25ms` stagger —
-    // opacity and blur ride the spring's own progress. Keyed by swap so a
-    // quick reversal restarts every letter's spring from `roll`.
+    // once the shared clock crosses the letter's `index × 25ms` stagger. Keyed
+    // by swap, so every swap starts the letters' springs again.
     final released = t * totalMs >= i * _staggerMs;
     return SingleMotionBuilder(
       key: ValueKey<String>('in-$_swap-$i'),
-      value: released ? 0.0 : roll,
-      from: roll,
+      value: released ? 1.0 : 0.0,
+      from: 0,
       motion: beuiSpringSwap,
-      builder: (context, dy, child) {
-        final p = (1 - dy / roll).clamp(0.0, 1.0);
-        if (i < _enterProgress.length) _enterProgress[i] = p;
-        Widget glyph = child!;
-        final sigma = (1 - p) * _blur;
-        if (sigma > 0.05) {
-          glyph = ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: sigma,
-              sigmaY: sigma,
-              tileMode: TileMode.decal,
-            ),
-            child: glyph,
-          );
-        }
-        return Opacity(
-          opacity: p,
-          child: Transform.translate(offset: Offset(0, dy), child: glyph),
-        );
+      builder: (context, progress, _) {
+        final pose = _lerpPose(_enterFrom[i], _rest, progress);
+        _enterNow[i] = pose;
+        return _glyph(char, style, pose, roll);
       },
-      child: Text(char, style: style, maxLines: 1, softWrap: false),
     );
   }
 
-  Widget _glyph(
-    String char,
-    TextStyle style, {
-    required double dy,
-    required double opacity,
-    required double blur,
-  }) {
+  Widget _glyph(String char, TextStyle style, _Pose pose, double roll) {
     Widget glyph = Text(char, style: style, maxLines: 1, softWrap: false);
+    final blur = pose.blur * _blur;
     if (blur > 0.05) {
       glyph = ImageFiltered(
         imageFilter: ImageFilter.blur(
@@ -238,8 +226,11 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
       );
     }
     return Opacity(
-      opacity: opacity.clamp(0.0, 1.0),
-      child: Transform.translate(offset: Offset(0, dy), child: glyph),
+      opacity: pose.opacity,
+      child: Transform.translate(
+        offset: Offset(0, pose.y * roll),
+        child: glyph,
+      ),
     );
   }
 }

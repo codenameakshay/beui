@@ -42,8 +42,9 @@ void main() {
     testWidgets('label inherits the ambient font family', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(fontFamily: 'HostFace')
-              .copyWith(extensions: [BeuiColors.light()]),
+          theme: ThemeData(
+            fontFamily: 'HostFace',
+          ).copyWith(extensions: [BeuiColors.light()]),
           home: const Scaffold(
             body: Center(child: BeuiActionSwapButton(items: _items)),
           ),
@@ -301,7 +302,7 @@ void main() {
     }
 
     testWidgets(
-      'BeuiCascadeText restarts entering spring and avoids exit jump on reversal',
+      'BeuiCascadeText returns from where its letters are on reversal',
       (tester) async {
         Widget app(String t) => beuiTestApp(
           DefaultTextStyle(
@@ -318,27 +319,28 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 40));
 
-        // Reverse back while 'Bravo!' is still entering.
-        await tester.pumpWidget(app('Alpha'));
-        await tester.pump();
+        ({double y, double opacity}) pose(Finder letter) {
+          final opacity = tester.widget<Opacity>(
+            find.ancestor(of: letter, matching: find.byType(Opacity)).first,
+          );
+          final transform = tester.widget<Transform>(
+            find.ancestor(of: letter, matching: find.byType(Transform)).first,
+          );
+          return (
+            y: transform.transform.getTranslation().y,
+            opacity: opacity.opacity,
+          );
+        }
 
-        // Letter 0 ('A') must restart from the bottom (positive y), not stay
-        // stuck at 0 from the previous swap.
-        final enteringA = find
-            .descendant(
-              of: find.byType(BeuiCascadeText),
-              matching: find.text('A'),
-            )
-            .first;
-        final aY = tester
-            .widgetList<Transform>(
-              find.ancestor(of: enteringA, matching: find.byType(Transform)),
-            )
-            .first
-            .transform
-            .getTranslation()
-            .y;
-        expect(aY, greaterThan(10));
+        final leaving = pose(find.text('A'));
+        expect(leaving.y, lessThan(0));
+
+        // Reverse back while 'Bravo!' is still entering: 'A' comes back from
+        // where its exit had taken it, as the source's exiting label does.
+        await tester.pumpWidget(app('Alpha'));
+        final back = pose(find.text('A'));
+        expect(back.y, closeTo(leaving.y, 0.01));
+        expect(back.opacity, closeTo(leaving.opacity, 0.001));
 
         // Unentered letter '!' of 'Bravo!' must stay invisible when reversed.
         final bang = find.text('!');
