@@ -260,7 +260,14 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     );
     _startFocus.addListener(_onSliderFocusChange);
     _endFocus.addListener(_onSliderFocusChange);
+    PaintingBinding.instance.systemFonts.addListener(_onFontsChanged);
     _rebuildModel();
+  }
+
+  /// The year labels are laid out once, and a font can arrive late.
+  void _onFontsChanged() {
+    _paintCache.dispose();
+    _repaint.value++;
   }
 
   @override
@@ -272,6 +279,8 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     _initializedDeps = true;
     _cardX.motion = motionFor(context, beuiSpringGlide, isMovement: true);
     _cardY.motion = motionFor(context, beuiSpringGlide, isMovement: true);
+    // A larger window can show the chart with no scroll: this measures again.
+    if (!_seen) MediaQuery.sizeOf(context);
     // Without a vertical scroll view there is nothing to wait for.
     final scrollable = Scrollable.maybeOf(context);
     if (_reduceMotion ||
@@ -301,6 +310,7 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
       _range = null;
       _released = false;
       _hover = null;
+      _cardShown = false;
       _dragging = false;
       _drag = null;
       _activeMousePointer = null;
@@ -316,6 +326,7 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
 
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_onFontsChanged);
     _ticker.dispose();
     _cardX.dispose();
     _cardY.dispose();
@@ -1152,6 +1163,11 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
                                                       _startDrag(
                                                         origin,
                                                         PointerDeviceKind.touch,
+                                                      );
+                                                      // A short drag can end
+                                                      // without an update.
+                                                      _moveDrag(
+                                                        details.localPosition,
                                                       );
                                                     }
                                                     ..onUpdate = (details) {

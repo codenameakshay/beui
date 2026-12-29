@@ -178,6 +178,10 @@ class DotPaintCache {
     final height = size.height;
     if (width <= 0 || height <= 0 || !sim.started) return;
 
+    canvas.save();
+    // Falling and streaming dots drift past the edges, where the source's
+    // canvas ends.
+    canvas.clipRect(Offset.zero & size);
     final lightInk = _isLightInk(ink);
     final baseAlpha = 0.5 - 0.32 * sim.dim;
     for (var i = 0; i < sim.count; i++) {
@@ -300,6 +304,7 @@ class DotPaintCache {
         }
       }
     }
+    canvas.restore();
   }
 }
 

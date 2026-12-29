@@ -1,9 +1,11 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show PointerDeviceKind, SemanticsRole;
 
 import 'package:beui/beui.dart';
 import 'package:beui/src/charts/_xy_parts.dart' show BeuiXYDataTable;
 import 'package:beui/src/charts/dot_histogram/model.dart';
+import 'package:beui/src/charts/dot_histogram/paint.dart';
 import 'package:beui/src/charts/dot_histogram/simulation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +21,9 @@ List<BeuiDotHistogramPoint> _sampleData() => [
       date: DateTime.utc(2020 + (i % 3), 1, 1).add(Duration(days: i)),
     ),
 ];
+
+/// One list for every build, as a new one starts the chart over.
+final _shared = _sampleData();
 
 Widget _wrap(
   Widget child, {
@@ -629,5 +634,120 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.hasRunningAnimations, isTrue);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a short touch drag selects up to the finger', (tester) async {
+    BeuiDotHistogramRange? range;
+    await tester.pumpWidget(
+      _wrap(
+        BeuiDotHistogram(
+          data: _shared,
+          autoRelease: false,
+          onSelectionChange: (next) => range = next,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final plot = tester.getRect(
+      find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is DotHistogramPainter,
+      ),
+    );
+    final finger = await tester.startGesture(plot.center);
+    await finger.moveBy(const Offset(200, 0));
+    await finger.up();
+    await tester.pumpAndSettle();
+    final whole =
+        _shared.map((p) => p.value).reduce(math.max) -
+        _shared.map((p) => p.value).reduce(math.min);
+    expect(range!.high - range!.low, greaterThan(whole * 0.15));
+  });
+
+  testWidgets('dots never leave the plot', (tester) async {
+    await tester.pumpWidget(_wrap(BeuiDotHistogram(data: _shared)));
+    await tester.pump(const Duration(milliseconds: 100));
+    final paint = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is DotHistogramPainter,
+    );
+    final plot = tester.getRect(paint);
+    expect(paint, paints..clipRect(rect: Offset.zero & plot.size));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('after new data, the hover card appears in place', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(BeuiDotHistogram(data: _shared)));
+    await tester.pumpAndSettle();
+    final plot = tester.getRect(
+      find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is DotHistogramPainter,
+      ),
+    );
+
+    double cardX() => tester.getTopLeft(find.textContaining('points · ')).dx;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: plot.centerLeft + const Offset(30, 0));
+    await mouse.moveTo(plot.centerLeft + const Offset(32, 0));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(_wrap(BeuiDotHistogram(data: _sampleData())));
+    await mouse.moveTo(plot.centerRight - const Offset(200, 0));
+    await tester.pump();
+    await tester.pump();
+    final first = cardX();
+    await tester.pumpAndSettle();
+    expect(first, closeTo(cardX(), 0.5));
+  });
+
+  testWidgets('draws its year labels again when a font arrives', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(BeuiDotHistogram(data: _shared)));
+    await tester.pumpAndSettle();
+    final canvas = tester.renderObject(
+      find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is DotHistogramPainter,
+      ),
+    );
+    expect(canvas.debugNeedsPaint, isFalse);
+    await tester.binding.handleSystemMessage({'type': 'fontsChange'});
+    expect(canvas.debugNeedsPaint, isTrue);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the dots come in when a larger window shows the chart', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(extensions: [BeuiColors.light()]),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                const SizedBox(height: 520),
+                BeuiDotHistogram(data: _shared),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    bool started() => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.painter)
+        .whereType<DotHistogramPainter>()
+        .single
+        .sim!
+        .started;
+    expect(started(), isFalse);
+    tester.view.physicalSize = const Size(800, 1000);
+    await tester.pumpAndSettle();
+    expect(started(), isTrue);
   });
 }
