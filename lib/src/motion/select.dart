@@ -622,8 +622,12 @@ class _BeuiSelectState extends State<BeuiSelect>
       trigger.getTransformTo(overlay),
       Offset.zero & trigger.size,
     );
-    final roomBelow = maxBottom - (triggerRect.bottom + _gap);
-    final roomAbove = (triggerRect.top - _gap) - minTop;
+    // The panel is drawn at the trigger's scale, so its room is counted there.
+    final scaleY = trigger.size.height > 0 && triggerRect.height > 0
+        ? triggerRect.height / trigger.size.height
+        : 1.0;
+    final roomBelow = (maxBottom - triggerRect.bottom) / scaleY - _gap;
+    final roomAbove = (triggerRect.top - minTop) / scaleY - _gap;
     // Include the panel's 1px top and bottom border in its natural height.
     final naturalHeight = _panelHeight + 2;
     final side = (naturalHeight <= roomBelow || roomBelow >= roomAbove)

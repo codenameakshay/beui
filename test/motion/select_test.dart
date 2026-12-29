@@ -561,6 +561,56 @@ void main() {
       },
     );
 
+    testWidgets('caps the panel inside the screen under a scaled parent', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(600, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BeuiTextTheme.trackingNormal(
+            ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+          ),
+          home: Scaffold(
+            body: Transform.scale(
+              scale: 2,
+              alignment: Alignment.topLeft,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 200,
+                  child: BeuiSelect(
+                    options: manyOptions(8),
+                    placeholder: 'Pick',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pick'));
+      await tester.pumpAndSettle();
+      final box =
+          find
+                  .ancestor(
+                    of: find.text('Item 0'),
+                    matching: find.byType(Scrollable),
+                  )
+                  .evaluate()
+                  .first
+                  .renderObject!
+              as RenderBox;
+      final bounds = MatrixUtils.transformRect(
+        box.getTransformTo(null),
+        Offset.zero & box.size,
+      );
+      expect(bounds.bottom, lessThanOrEqualTo(392));
+    });
+
     testWidgets(
       'shifts compact RTL panel and standard LTR panel inside 8px edges',
       (tester) async {
