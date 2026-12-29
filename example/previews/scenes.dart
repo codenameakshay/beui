@@ -55,6 +55,17 @@ Finder _icon(IconData icon) => find.byIcon(icon);
 /// Every recorded entry.
 final Map<String, Scene> kScenes = {
   // Components -------------------------------------------------------------
+  'arc-dock': Scene((s) async {
+    await s.wait(400);
+    await s.tap(find.bySemanticsLabel('Create'), then: 850);
+    final capture = s.at(find.bySemanticsLabel('Capture'));
+    await s.move(capture, ms: 320);
+    await s.wait(280);
+    await s.tap(capture, then: 950);
+    final messages = s.at(find.bySemanticsLabel('Messages'));
+    await s.move(messages, ms: 320);
+    await s.tap(messages, then: 900);
+  }, width: 420),
   'volvelle': Scene(
     (s) async {
       final wheel = find.byType(BeuiVolvelle);

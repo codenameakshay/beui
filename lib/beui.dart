@@ -628,6 +628,8 @@ export 'src/motion/alert.dart'
         BeuiAlertTitle,
         BeuiAlertVariant,
         beuiAlertMessages;
+export 'src/motion/arc_dock.dart'
+    show BeuiArcDock, BeuiArcDockAction, BeuiArcDockItem, beuiArcDockMessages;
 export 'src/motion/arc_picker.dart'
     show
         BeuiArcPicker,

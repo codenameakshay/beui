@@ -27,6 +27,7 @@ import '../demos/animated_badge_demo.dart';
 import '../demos/animated_sidebar_demo.dart';
 import '../demos/animated_toast_stack_demo.dart';
 import '../demos/approval_card_demo.dart';
+import '../demos/arc_dock_demo.dart';
 import '../demos/arc_picker_demo.dart';
 import '../demos/aspect_ratio_demo.dart';
 import '../demos/avatar_group_demo.dart';
@@ -238,6 +239,13 @@ class _StackedDemos extends StatelessWidget {
 /// Components ("motion") — same order as beui.dev/components/motion (All).
 const List<ExploreEntry> kComponents = [
   ExploreEntry(
+    title: 'Arc Dock',
+    slug: 'arc-dock',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A four-button navigation bar with a raised center button that fans out three quick actions.',
+    builder: arcDockDemo,
     title: 'Volvelle',
     slug: 'volvelle',
     section: ExploreSection.components,
