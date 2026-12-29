@@ -700,6 +700,8 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
   int _sampleToken = 0;
   bool _initialFormed = false;
   bool _settledQueued = false;
+  // A new shape was asked for and has not reached the dots yet.
+  bool _shapePending = false;
 
   double get _dotSize => widget.dotSize ?? widget.gap * 0.75;
   double get _durationSeconds => widget.duration.inMicroseconds / 1000000.0;
@@ -745,17 +747,13 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
     final shapeChanged = widget.shape != oldWidget.shape;
     final metricsChanged =
         widget.gap != oldWidget.gap || widget.dotSize != oldWidget.dotSize;
-    final styleChanged = widget.style != oldWidget.style;
-    if (styleChanged) {
-      _wordStyle = _resolveWordStyle(context);
-    }
+    final nextWordStyle = _resolveWordStyle(context);
+    final styleChanged = nextWordStyle != _wordStyle;
+    _wordStyle = nextWordStyle;
     if (shapeChanged && _size.width > 0 && _size.height > 0) {
-      if (_reduce || !_tickerOn) {
-        _form(instant: true, startFade: _reduce && _tickerOn);
-        _queueSettled();
-      } else {
-        _form(instant: false);
-      }
+      _shapePending = true;
+      final still = _reduce || !_tickerOn;
+      _form(instant: still, startFade: _reduce && _tickerOn);
       return;
     }
     if ((metricsChanged ||
@@ -773,7 +771,14 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
     final ambient = DefaultTextStyle.of(context).style;
     return ambient
         .merge(const TextStyle(fontWeight: FontWeight.bold))
-        .merge(widget.style);
+        .merge(widget.style)
+        // Only the outline counts. The dots have their own colour and the word
+        // its own size, so a theme that fades must not form the word again.
+        .copyWith(
+          color: const Color(0xff000000),
+          fontSize: 100,
+          decoration: TextDecoration.none,
+        );
   }
 
   void _queueSettled() {
@@ -841,10 +846,18 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
     if (!instant && still) {
       instant = true;
       startFade = _reduce && _tickerOn;
-      _queueSettled();
     }
-    // Only now: a tick while a word is still being read is not a landing.
-    if (!instant) _morphing = true;
+    // Only now: a tick while a word is still being read is not a landing. A
+    // resize can also put the new shape in place before it ever flew.
+    if (_shapePending) {
+      _shapePending = false;
+      if (instant) {
+        _morphing = false;
+        _queueSettled();
+      } else {
+        _morphing = true;
+      }
+    }
     final spread = _durationSeconds * _spread;
     _assign(_dots, points, width, spread, instant);
     if (startFade) {
@@ -963,6 +976,16 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
     return _coordsView!;
   }
 
+  void _move(PointerMoveEvent event) {
+    // Flutter keeps sending a pressed mouse here after it has left the box.
+    if (event.kind == PointerDeviceKind.mouse &&
+        !(Offset.zero & _size).contains(event.localPosition)) {
+      _release();
+      return;
+    }
+    _track(event.localPosition);
+  }
+
   void _track(Offset position) {
     if (!_active) return;
     _pointer = position;
@@ -1021,11 +1044,11 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
   Widget build(BuildContext context) {
     final color = widget.color ?? BeuiColors.resolve(context).foreground;
     return Semantics(
+      container: true,
       image: true,
       label: widget.shape.label,
       child: SizedBox(
         height: widget.height,
-        width: double.infinity,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth.isFinite
@@ -1047,7 +1070,7 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
               child: Listener(
                 behavior: HitTestBehavior.opaque,
                 onPointerHover: (event) => _track(event.localPosition),
-                onPointerMove: (event) => _track(event.localPosition),
+                onPointerMove: _move,
                 onPointerDown: _burst,
                 onPointerCancel: (_) => _release(),
                 onPointerUp: (event) {
@@ -1106,6 +1129,9 @@ class _ParticleMorphPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..isAntiAlias = true;
 
+    canvas.save();
+    // Dots a press throws past the edge are cut off, as on the source's canvas.
+    canvas.clipRect(Offset.zero & size);
     final layer = alpha < 1.0;
     if (layer) {
       canvas.saveLayer(
@@ -1115,6 +1141,7 @@ class _ParticleMorphPainter extends CustomPainter {
     }
     canvas.drawRawPoints(ui.PointMode.points, coords(), paint);
     if (layer) canvas.restore();
+    canvas.restore();
   }
 
   @override

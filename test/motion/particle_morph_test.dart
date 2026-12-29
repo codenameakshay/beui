@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'dart:ui' show SemanticsFlag;
 
 import 'package:beui/beui.dart';
 import 'package:flutter/gestures.dart';
@@ -633,4 +634,144 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('a word placed by a resize before it flew still settles', (
+    tester,
+  ) async {
+    var settled = 0;
+    Widget app(BeuiParticleShape shape, double height) => _host(
+      BeuiParticleMorph(
+        shape: shape,
+        height: height,
+        onSettled: () => settled++,
+      ),
+    );
+    await tester.pumpWidget(
+      app(const BeuiParticleShape.icon(label: 'Heart', path: _heartPath), 160),
+    );
+    await tester.pump();
+    await tester.pumpWidget(app(const BeuiParticleShape.word('hello'), 200));
+    await _settleWordSampling(tester);
+    await tester.pumpAndSettle();
+    expect(settled, 1);
+  });
+
+  testWidgets('a mouse dragged out of the box lets go of the dots', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      _host(
+        Padding(
+          padding: const EdgeInsets.all(40),
+          child: RepaintBoundary(
+            key: key,
+            child: const BeuiParticleMorph(
+              shape: BeuiParticleShape.icon(
+                label: 'Block',
+                path: 'M0 0H24V24H0Z',
+              ),
+              scatterRadius: 80,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final rest = await _snapshotRgba(tester, key);
+    final box = tester.getRect(find.byType(BeuiParticleMorph));
+    final mouse = await tester.startGesture(
+      box.center,
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(mouse.removePointer);
+    await tester.pump(const Duration(milliseconds: 16));
+    await mouse.moveTo(box.bottomCenter + const Offset(0, 6));
+    await tester.pump(const Duration(milliseconds: 16));
+    await mouse.moveTo(box.bottomCenter + const Offset(0, 8));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(await _snapshotRgba(tester, key), equals(rest));
+  });
+
+  testWidgets('dots thrown past the edge are cut off', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        const BeuiParticleMorph(
+          shape: BeuiParticleShape.icon(label: 'Heart', path: _heartPath),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(BeuiParticleMorph),
+        matching: find.byType(CustomPaint),
+      ),
+      paints..clipRect(rect: const Rect.fromLTWH(0, 0, 400, 160)),
+    );
+  });
+
+  testWidgets('a theme that fades does not cut a flight short', (tester) async {
+    var settled = 0;
+    const heart = BeuiParticleShape.icon(label: 'Heart', path: _heartPath);
+    const word = BeuiParticleShape.word('hello');
+    Widget app(BeuiParticleShape shape, Color ink) => _host(
+      DefaultTextStyle(
+        style: TextStyle(color: ink),
+        child: BeuiParticleMorph(shape: shape, onSettled: () => settled++),
+      ),
+    );
+    await tester.pumpWidget(app(heart, const Color(0xff000000)));
+    await tester.pump();
+    await tester.pumpWidget(app(word, const Color(0xff000000)));
+    await _settleWordSampling(tester);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpWidget(app(word, const Color(0xff888888)));
+    await _settleWordSampling(tester);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(settled, 0);
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpAndSettle();
+    expect(settled, 1);
+  });
+
+  testWidgets('lays out in a row, and stays one image among its neighbours', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _host(
+        Semantics(
+          container: true,
+          child: const Row(
+            children: [
+              BeuiParticleMorph(shape: BeuiParticleShape.word('hello')),
+              Text('caption'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(
+      _host(
+        Semantics(
+          container: true,
+          child: const Column(
+            children: [
+              BeuiParticleMorph(shape: BeuiParticleShape.word('hello')),
+              Text('caption'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final image = find.semantics.byFlag(SemanticsFlag.isImage).evaluate();
+    expect(image.single.label, 'hello');
+    handle.dispose();
+  });
 }
