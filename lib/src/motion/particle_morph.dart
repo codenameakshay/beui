@@ -393,7 +393,7 @@ List<_Point> _sampleIcon(
       width,
       height,
       gap,
-      (px, py) => transformed.contains(Offset(px.toDouble(), py.toDouble())),
+      (px, py) => transformed.contains(Offset(px + 0.5, py + 0.5)),
     );
   }
 
@@ -460,8 +460,8 @@ List<_Point> _sampleIcon(
   }
   if (segments.isEmpty) return const [];
   return _collectGrid(width, height, gap, (px, py) {
-    final fx = px.toDouble();
-    final fy = py.toDouble();
+    final fx = px + 0.5;
+    final fy = py + 0.5;
     for (var i = 0; i < segments.length; i++) {
       final seg = segments[i];
       if (fx < seg.minX || fx > seg.maxX || fy < seg.minY || fy > seg.maxY) {
@@ -709,6 +709,13 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
+    PaintingBinding.instance.systemFonts.addListener(_onFontsChanged);
+  }
+
+  /// A font that arrives late changes the word's outline.
+  void _onFontsChanged() {
+    if (!mounted || _morphing || widget.shape is! BeuiParticleWord) return;
+    _form(instant: true);
   }
 
   @override
@@ -747,7 +754,6 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
         _form(instant: true, startFade: _reduce && _tickerOn);
         _queueSettled();
       } else {
-        _morphing = true;
         _form(instant: false);
       }
       return;
@@ -830,6 +836,15 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
     required bool instant,
     required bool startFade,
   }) {
+    // A word arrives later than it was asked for, and by then motion may be off.
+    final still = _reduce || !_tickerOn;
+    if (!instant && still) {
+      instant = true;
+      startFade = _reduce && _tickerOn;
+      _queueSettled();
+    }
+    // Only now: a tick while a word is still being read is not a landing.
+    if (!instant) _morphing = true;
     final spread = _durationSeconds * _spread;
     _assign(_dots, points, width, spread, instant);
     if (startFade) {
@@ -996,6 +1011,7 @@ class _BeuiParticleMorphState extends State<BeuiParticleMorph>
   @override
   void dispose() {
     _sampleToken++;
+    PaintingBinding.instance.systemFonts.removeListener(_onFontsChanged);
     _ticker.dispose();
     _repaint.dispose();
     super.dispose();

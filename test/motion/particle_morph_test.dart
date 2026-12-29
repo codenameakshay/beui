@@ -310,6 +310,66 @@ void main() {
     expect(find.bySemanticsLabel('Heart'), findsOneWidget);
   });
 
+  testWidgets('a word still being read does not count as settled', (
+    tester,
+  ) async {
+    var settled = 0;
+    Widget app(BeuiParticleShape shape) =>
+        _host(BeuiParticleMorph(shape: shape, onSettled: () => settled++));
+    await tester.pumpWidget(
+      app(const BeuiParticleShape.icon(label: 'Heart', path: _heartPath)),
+    );
+    await tester.pump();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(4, 4));
+    await tester.pumpWidget(app(const BeuiParticleShape.word('hello')));
+    // The pointer keeps the ticker going while the word is on its way.
+    await mouse.moveTo(const Offset(8, 8));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(settled, 0);
+    await _settleWordSampling(tester);
+    await tester.pumpAndSettle();
+    expect(settled, 1);
+  });
+
+  testWidgets('a word that arrives after motion is turned off still forms', (
+    tester,
+  ) async {
+    const dotColor = Color(0xff112233);
+    final key = GlobalKey();
+    var settled = 0;
+    Widget app(BeuiParticleShape shape, {bool reduce = false}) => _host(
+      RepaintBoundary(
+        key: key,
+        child: BeuiParticleMorph(
+          shape: shape,
+          color: dotColor,
+          onSettled: () => settled++,
+        ),
+      ),
+      disableAnimations: reduce,
+    );
+    const heart = BeuiParticleShape.icon(label: 'Heart', path: _heartPath);
+    const word = BeuiParticleShape.word('hello');
+    await tester.pumpWidget(app(heart));
+    await tester.pump();
+    await tester.pumpWidget(app(word));
+    await tester.pumpWidget(app(word, reduce: true));
+    await _settleWordSampling(tester);
+    await tester.pumpAndSettle();
+    final late = await _snapshotRgba(tester, key);
+    expect(settled, 1);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app(word, reduce: true));
+    await _settleWordSampling(tester);
+    await tester.pumpAndSettle();
+    expect(late, equals(await _snapshotRgba(tester, key)));
+  });
+
   testWidgets('pointer hover pushes dots and press burst wakes the ticker', (
     tester,
   ) async {
