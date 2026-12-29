@@ -1306,4 +1306,25 @@ void main() {
       'M0,10L10,20L10,30L0,30Z',
     );
   });
+
+  testWidgets('its data table really reaches screen readers', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_chart());
+    await tester.pumpAndSettle();
+    // The real tree: find.bySemanticsLabel also finds nodes that were dropped.
+    final cells = find.semantics
+        .byPredicate((node) => node.role == SemanticsRole.cell)
+        .evaluate();
+    expect(cells, isNotEmpty);
+    expect(cells.every((node) => node.label.isNotEmpty), isTrue);
+    // Read in order, after everything else in the chart.
+    final order = tester.semantics.simulatedAccessibilityTraversal().toList();
+    final headers = [
+      for (final node in order)
+        if (node.role == SemanticsRole.columnHeader) node.label,
+    ];
+    expect(headers.first, 'Category');
+    expect(order.last.role, SemanticsRole.cell);
+    handle.dispose();
+  });
 }

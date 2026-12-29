@@ -4,6 +4,7 @@ library;
 import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent;
 
 import '../locale/beui_locale.dart';
@@ -469,9 +470,10 @@ class BeuiXYDataTable extends StatelessWidget {
     super.key,
   });
 
-  // Flutter drops a semantics node without an area, so every cell has one. The
-  // whole table overflows an empty box, so it takes no room in the chart.
-  static const Widget _cell = SizedBox.square(dimension: 1);
+  // Flutter drops a semantics node without an area, and a scroll view drops one
+  // past its end. So the whole table lies in the chart's last pixel, where it
+  // takes no room and is read last, and sort keys keep its order.
+  static const Widget _cell = SizedBox.expand();
 
   final String label;
   final List<BeuiXYRow> rows;
@@ -501,48 +503,36 @@ class BeuiXYDataTable extends StatelessWidget {
         alwaysIncludeSemantics: true,
         child: SizedBox.shrink(
           child: OverflowBox(
-            alignment: Alignment.topLeft,
-            maxWidth: double.infinity,
-            maxHeight: double.infinity,
+            alignment: AlignmentDirectional.bottomEnd,
+            minWidth: 1,
+            maxWidth: 1,
+            minHeight: 1,
+            maxHeight: 1,
             child: Semantics(
               container: true,
               explicitChildNodes: true,
               role: SemanticsRole.table,
               label: tr('dataCaption', {'label': label}),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Semantics(
-                    container: true,
-                    role: SemanticsRole.row,
-                    explicitChildNodes: true,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _header(tr('category')),
-                        for (final row in rows) _header(row.name),
-                      ],
-                    ),
-                  ),
-                  for (var index = 0; index < categories.length; index++)
-                    Semantics(
-                      container: true,
-                      role: SemanticsRole.row,
-                      explicitChildNodes: true,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _header(categories[index]),
-                          for (final row in rows)
-                            Semantics(
-                              container: true,
-                              role: SemanticsRole.cell,
-                              label: _value(row, index, tr),
-                              child: _cell,
-                            ),
-                        ],
-                      ),
-                    ),
+                  _row(0, [
+                    _header(0, tr('category')),
+                    for (final (i, row) in rows.indexed)
+                      _header(i + 1, row.name),
+                  ]),
+                  for (final (index, category) in categories.indexed)
+                    _row(index + 1, [
+                      _header(0, category),
+                      for (final (i, row) in rows.indexed)
+                        Semantics(
+                          container: true,
+                          sortKey: OrdinalSortKey(i + 1.0),
+                          role: SemanticsRole.cell,
+                          label: _value(row, index, tr),
+                          child: _cell,
+                        ),
+                    ]),
                 ],
               ),
             ),
@@ -552,8 +542,17 @@ class BeuiXYDataTable extends StatelessWidget {
     ),
   );
 
-  Widget _header(String label) => Semantics(
+  Widget _row(int order, List<Widget> cells) => Semantics(
     container: true,
+    explicitChildNodes: true,
+    sortKey: OrdinalSortKey(order.toDouble()),
+    role: SemanticsRole.row,
+    child: Stack(fit: StackFit.expand, children: cells),
+  );
+
+  Widget _header(int order, String label) => Semantics(
+    container: true,
+    sortKey: OrdinalSortKey(order.toDouble()),
     header: true,
     role: SemanticsRole.columnHeader,
     label: label,
