@@ -2,10 +2,12 @@ import 'dart:typed_data';
 import 'dart:ui' show PointerDeviceKind, SemanticsRole;
 
 import 'package:beui/beui.dart';
+import 'package:beui/src/charts/_xy_parts.dart' show BeuiXYDataTable;
 import 'package:beui/src/charts/dot_histogram/model.dart';
 import 'package:beui/src/charts/dot_histogram/simulation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -493,5 +495,139 @@ void main() {
     );
     expect(paintSize.width, 500);
     expect(paintSize.height, 288);
+  });
+
+  test('a date stays in its own year in every time zone', () {
+    final model = buildDotHistogram([
+      BeuiDotHistogramPoint(id: 'a', value: 1, date: DateTime(2026)),
+      const BeuiDotHistogramPoint(id: 'b', value: 1, date: '2026-01-01'),
+      BeuiDotHistogramPoint(
+        id: 'c',
+        value: 1,
+        date: DateTime.utc(2026).millisecondsSinceEpoch,
+      ),
+      // Past what a date can hold.
+      const BeuiDotHistogramPoint(id: 'd', value: 1, date: 9e15),
+    ], 12);
+    expect([for (final p in model.points) p.year], [2026, 2026, 2026]);
+  });
+
+  testWidgets('its data table reaches screen readers and takes no room', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _wrap(BeuiDotHistogram(data: _sampleData(), unit: 'days', bins: 12)),
+    );
+    await tester.pumpAndSettle();
+    var node = tester.getSemantics(find.byType(BeuiDotHistogram));
+    while (node.parent != null) {
+      node = node.parent!;
+    }
+    final labels = <String>[];
+    void visit(SemanticsNode node) {
+      labels.add(node.label);
+      node.visitChildren((child) {
+        visit(child);
+        return true;
+      });
+    }
+
+    visit(node);
+    expect(labels, containsAll(['Dot histogram data', 'Range', 'Count']));
+    expect(tester.getSize(find.byType(BeuiXYDataTable)).height, 0);
+    handle.dispose();
+  });
+
+  testWidgets('leaving a column and coming straight back shows the card', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(BeuiDotHistogram(data: _sampleData(), unit: 'days', bins: 12)),
+    );
+    await tester.pumpAndSettle();
+    final plot = tester.getCenter(find.byType(BeuiDotHistogram));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(2, 2));
+    for (final at in [plot, const Offset(2, 2), plot]) {
+      await mouse.moveTo(at);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining(' days · '), findsOneWidget);
+  });
+
+  testWidgets('a drag can start on the chip, but not on its button', (
+    tester,
+  ) async {
+    final ranges = <BeuiDotHistogramRange?>[];
+    await tester.pumpWidget(
+      _wrap(
+        BeuiDotHistogram(
+          data: _sampleData(),
+          unit: 'days',
+          bins: 12,
+          domain: const (-6, 6),
+          autoRelease: false,
+          onSelectionChange: ranges.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final plot = tester.getCenter(find.byType(BeuiDotHistogram));
+    final mouse = await tester.startGesture(
+      plot - const Offset(100, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveTo(plot + const Offset(100, 0));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    final before = ranges.length;
+    final chip = tester.getCenter(find.textContaining(' days'));
+    final again = await tester.startGesture(
+      chip,
+      kind: PointerDeviceKind.mouse,
+    );
+    await again.moveTo(chip + const Offset(200, 0));
+    await again.up();
+    await tester.pumpAndSettle();
+    expect(ranges.length, greaterThan(before));
+    await tester.tapAt(
+      tester.getCenter(find.byIcon(LucideIcons.x)) + const Offset(12, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(ranges.last, isNull);
+  });
+
+  testWidgets('the dots wait until the chart is on the screen', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(extensions: [BeuiColors.light()]),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            controller: scroll,
+            child: Column(
+              children: [
+                const SizedBox(height: 1500),
+                BeuiDotHistogram(data: _sampleData(), bins: 12),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.hasRunningAnimations, isFalse);
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpAndSettle();
   });
 }

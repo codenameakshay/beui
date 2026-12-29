@@ -28,7 +28,8 @@ class BeuiDotHistogramPoint {
   final double value;
 
   /// When the point occurred, as a [DateTime], ISO-8601 [String], or
-  /// millisecond epoch [num]. The timeline view stacks points by its year.
+  /// millisecond epoch [num], which is read in UTC. The timeline view stacks
+  /// points by its year.
   final Object date;
 }
 
@@ -116,7 +117,7 @@ class PreparedDotPoint {
   /// Milliseconds since epoch.
   final int time;
 
-  /// UTC year extracted from [time].
+  /// Calendar year of the point's date.
   final int year;
 
   /// Assigned column index.
@@ -197,18 +198,18 @@ class DotLayout {
 
 const double _dotFill = 0.38;
 
-int? _parseTimeMs(Object date) {
-  if (date is DateTime) return date.millisecondsSinceEpoch;
-  if (date is num) {
-    final d = date.toDouble();
-    if (!d.isFinite) return null;
-    return d.truncate();
-  }
-  if (date is String) {
-    return DateTime.tryParse(date)?.millisecondsSinceEpoch;
-  }
-  return null;
-}
+/// The range of a [DateTime], in milliseconds either side of the epoch.
+const double _maxTimeMs = 8.64e15;
+
+/// Timestamps are read in UTC. A [DateTime] or a string keeps its own calendar,
+/// so 1 January stays in its year in every time zone.
+DateTime? _parseDate(Object date) => switch (date) {
+  DateTime() => date,
+  num() when date.isFinite && date.abs() <= _maxTimeMs =>
+    DateTime.fromMillisecondsSinceEpoch(date.truncate(), isUtc: true),
+  String() => DateTime.tryParse(date),
+  _ => null,
+};
 
 double _quantile(List<double> sorted, double q) {
   if (sorted.isEmpty) return 0;
@@ -219,8 +220,6 @@ double _quantile(List<double> sorted, double q) {
 }
 
 /// Bins [data] by value. Points outside the domain join the edge columns.
-///
-/// Dates resolve in UTC so year buckets never shift across local time zones.
 DotHistogramModel buildDotHistogram(
   List<BeuiDotHistogramPoint> data,
   int binCount, [
@@ -228,10 +227,14 @@ DotHistogramModel buildDotHistogram(
 ]) {
   final valid = <({String id, double value, int time, int year})>[];
   for (final point in data) {
-    final time = _parseTimeMs(point.date);
-    if (!point.value.isFinite || time == null) continue;
-    final year = DateTime.fromMillisecondsSinceEpoch(time, isUtc: true).year;
-    valid.add((id: point.id, value: point.value, time: time, year: year));
+    final date = _parseDate(point.date);
+    if (!point.value.isFinite || date == null) continue;
+    valid.add((
+      id: point.id,
+      value: point.value,
+      time: date.millisecondsSinceEpoch,
+      year: date.year,
+    ));
   }
   final sorted = [for (final p in valid) p.value]..sort();
 

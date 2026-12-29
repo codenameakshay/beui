@@ -3,7 +3,6 @@ library;
 
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show PointerDeviceKind, SemanticsRole;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -13,7 +12,9 @@ import 'package:flutter/services.dart';
 import '../locale/beui_locale.dart';
 import '../motion/_engine.dart' show SingleMotionController;
 import '../motion/_focus_ring.dart';
+import '../motion/_focusable_detector.dart';
 import '../motion/_input_modality.dart';
+import '../motion/_scroll_geometry.dart';
 import '../motion/button/base.dart';
 import '../motion/tooltip.dart';
 import '../theme/beui_colors.dart';
@@ -21,6 +22,8 @@ import '../theme/beui_text_theme.dart';
 import '../tokens/icons.dart' show LucideIcons;
 import '../tokens/motion.dart' show beuiEaseOut, beuiSpringGlide, motionFor;
 import '_shared.dart' show beuiChartFormatNumber;
+import '_xy.dart' show BeuiXYRow;
+import '_xy_parts.dart' show BeuiXYDataTable;
 import 'dot_histogram/model.dart';
 import 'dot_histogram/paint.dart';
 import 'dot_histogram/simulation.dart';
@@ -135,7 +138,8 @@ class BeuiDotHistogram extends StatefulWidget {
   });
 
   /// One point per event. Points without a finite value or parseable date are
-  /// skipped.
+  /// skipped. A new list starts the chart over, so keep the same one between
+  /// builds.
   final List<BeuiDotHistogramPoint> data;
 
   /// Optional heading shown above the plot.
@@ -182,7 +186,7 @@ class BeuiDotHistogram extends StatefulWidget {
 }
 
 class _BeuiDotHistogramState extends State<BeuiDotHistogram>
-    with TickerProviderStateMixin, BeuiInputModalityAware {
+    with TickerProviderStateMixin, BeuiInputModalityAware, ScrollGeometryMixin {
   late DotHistogramModel _model;
   late Uint16List _dotBins;
   late _SelectionData _selection;
@@ -200,7 +204,6 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
   double _plotWidth = 0;
   double _plotHeight = 0;
   DotLayout? _home;
-  DotLayout? _timeline;
 
   DotSimulation? _sim;
   DotScene? _scene;
@@ -216,6 +219,10 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
   Duration? _lastElapsed;
   bool _reduceMotion = false;
   bool _initializedDeps = false;
+  // The dots rain in once a fifth of the chart is on the screen.
+  bool _seen = false;
+  // The view the dots were last sent to.
+  bool _placedReleased = false;
 
   late final SingleMotionController _cardX;
   late final SingleMotionController _cardY;
@@ -226,7 +233,10 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
   final FocusNode _startFocus = FocusNode(debugLabel: 'dot-histogram-start');
   final FocusNode _endFocus = FocusNode(debugLabel: 'dot-histogram-end');
   bool _sliderFocused = false;
-  bool _lastKeyActivatedClear = false;
+  // Kept while the chip and the card fade out.
+  String _chipText = '';
+  String _cardRange = '';
+  String _cardCount = '';
 
   int get _binCount => _model.bins.length;
   double get _column => _binCount > 0 ? _plotWidth / _binCount : 0;
@@ -262,9 +272,21 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     _initializedDeps = true;
     _cardX.motion = motionFor(context, beuiSpringGlide, isMovement: true);
     _cardY.motion = motionFor(context, beuiSpringGlide, isMovement: true);
-    if (changed && _sim?.started == true) {
-      _syncSimulation(widthChanged: false, releasedChanged: false);
+    // Without a vertical scroll view there is nothing to wait for.
+    final scrollable = Scrollable.maybeOf(context);
+    if (_reduceMotion ||
+        scrollable == null ||
+        axisDirectionToAxis(scrollable.axisDirection) != Axis.vertical) {
+      _seen = true;
     }
+    if (changed) _syncSimulation();
+  }
+
+  @override
+  void onScrollGeometryChanged() {
+    if (_seen || (visibleFraction ?? 0) < 0.2) return;
+    _seen = true;
+    _syncSimulation();
   }
 
   @override
@@ -285,7 +307,7 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
       _rebuildModel();
       _rebuildLayouts();
       _resetSimulation();
-      _syncSimulation(widthChanged: false, releasedChanged: false);
+      _syncSimulation();
     } else if (oldWidget.color != widget.color ||
         oldWidget.height != widget.height) {
       _repaint.value++;
@@ -303,6 +325,7 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     _endFocus
       ..removeListener(_onSliderFocusChange)
       ..dispose();
+    _paintCache.dispose();
     _repaint.dispose();
     _chipBox.dispose();
     super.dispose();
@@ -375,29 +398,26 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     );
   }
 
+  double get _usableHeight => math.max(1.0, _plotHeight - _pad * 2);
+
   void _rebuildLayouts() {
-    if (_plotWidth <= 0 || _plotHeight <= 0 || _model.points.isEmpty) {
-      _home = null;
-      _timeline = null;
-      return;
-    }
-    final usableHeight = math.max(1.0, _plotHeight - _pad * 2);
-    _home = histogramLayout(_model, _plotWidth, _base, usableHeight);
-    if (_range != null) {
-      final histGrid = fitDotGrid(_column, usableHeight, _model.maxCount);
-      _timeline = timelineLayout(
-        _model,
-        _selection.mask,
-        _plotWidth,
-        _base,
-        _timelineBase,
-        _plotHeight * 0.34,
-        histGrid.pitch * 3,
-      );
-    } else {
-      _timeline = null;
-    }
+    _home = _plotWidth <= 0 || _plotHeight <= 0 || _model.points.isEmpty
+        ? null
+        : histogramLayout(_model, _plotWidth, _base, _usableHeight);
   }
+
+  /// Where the dots go: the pile, or the selection by year.
+  DotLayout _targetLayout(DotLayout home) => _released && _range != null
+      ? timelineLayout(
+          _model,
+          _selection.mask,
+          _plotWidth,
+          _base,
+          _timelineBase,
+          _plotHeight * 0.34,
+          _grid.pitch * 3,
+        )
+      : home;
 
   void _resetSimulation() {
     if (_model.points.isEmpty) {
@@ -408,13 +428,11 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
       return;
     }
     _sim = DotSimulation(_model.points.length);
+    _placedReleased = false;
   }
 
-  DotGrid get _grid => fitDotGrid(
-    _column > 0 ? _column : 1,
-    math.max(1.0, _plotHeight - _pad * 2),
-    _model.maxCount,
-  );
+  DotGrid get _grid =>
+      fitDotGrid(_column > 0 ? _column : 1, _usableHeight, _model.maxCount);
 
   double _columnTop(int tallest) {
     final grid = _grid;
@@ -448,77 +466,47 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     return _model.bins[h];
   }
 
-  void _syncSimulation({
-    required bool widthChanged,
-    required bool releasedChanged,
-    bool inBuild = false,
-  }) {
+  /// Hands the current state to the dots, and sends them off when the view
+  /// changed. A resize puts them in place at once.
+  void _syncSimulation({bool resized = false}) {
     final home = _home;
-    if (home == null || _plotWidth <= 0 || _plotHeight <= 0) return;
-    _sim ??= DotSimulation(_model.points.length);
-    final sim = _sim!;
-    final hoverBin = _hoverBin;
-    final box = _box;
-    final scene = DotScene(
+    if (home == null) return;
+    final sim = _sim ??= DotSimulation(_model.points.length);
+    final scene = _scene = DotScene(
       mask: _selection.mask,
       bins: _dotBins,
-      hover: hoverBin?.index ?? -1,
+      hover: _hoverBin?.index ?? -1,
       hasRange: _range != null,
-      box: box,
+      box: _box,
       height: _plotHeight,
     );
-    _scene = scene;
-
     if (!sim.started) {
+      if (!_seen) return;
       sim.started = true;
       if (_reduceMotion) {
         settleDotSimulation(sim, home);
       } else {
         rainDotSimulation(sim, home, _plotHeight);
       }
-      if (_released && _timeline != null) {
-        pourDotSimulation(
-          sim,
-          _timeline!,
-          true,
-          _selection.mask,
-          _selection.rank,
-        );
-      }
-      if (inBuild) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _wake();
-        });
-      } else {
-        _wake();
-      }
-      return;
     }
-
-    final layout = _released && _timeline != null ? _timeline! : home;
-    if (widthChanged) {
-      sim.away = _released;
-      sim.target = layout;
+    if (resized) {
+      sim
+        ..away = _released
+        ..target = _targetLayout(home);
       finishDotSimulation(sim, scene);
-      if (inBuild) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _emitFrame(sim);
-        });
-      } else {
-        _emitFrame(sim);
-      }
-    } else if (releasedChanged) {
+    } else if (_placedReleased != _released) {
       pourDotSimulation(
         sim,
-        layout,
+        _targetLayout(home),
         _released,
         _selection.mask,
         _selection.rank,
       );
-    } else if (sim.target != layout && !_released) {
-      sim.target = layout;
     }
-    if (inBuild) {
+    _placedReleased = _released;
+    // Layout calls this too, where nothing may be marked dirty yet.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _wake();
       });
@@ -634,9 +622,8 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     setState(() {
       _range = next;
       _selection = _computeSelection();
-      _rebuildLayouts();
     });
-    _syncSimulation(widthChanged: false, releasedChanged: false);
+    _syncSimulation();
     _scheduleMeasureFloatingSizes();
     final cb = widget.onSelectionChange;
     if (cb == null) return;
@@ -660,22 +647,18 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
   void _setReleased(bool next) {
     if (_released == next) return;
     setState(() => _released = next);
-    _syncSimulation(widthChanged: false, releasedChanged: true);
+    _syncSimulation();
   }
 
   void _clear() {
-    final wasReleased = _released;
-    if (_released) _released = false;
-    final hadRange = _range != null;
-    if (hadRange) {
-      _commitRange(null);
-      if (wasReleased) {
-        _syncSimulation(widthChanged: false, releasedChanged: true);
-      }
-    } else if (wasReleased) {
-      setState(() {});
-      _syncSimulation(widthChanged: false, releasedChanged: true);
-    }
+    _setView(released: false, range: null);
+  }
+
+  /// Changes both at once, so the dots leave from where they are.
+  void _setView({required bool released, required (int, int)? range}) {
+    if (_released != released) setState(() => _released = released);
+    _commitRange(range);
+    _syncSimulation();
   }
 
   double _columnAt(double localX) =>
@@ -750,16 +733,11 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     });
     // With a selection on screen, wait: a press that never moves clears it.
     if (held != _Grip.newSelection || hadBox) {
-      _syncSimulation(widthChanged: false, releasedChanged: false);
+      _syncSimulation();
       return;
     }
     next.moved = true;
-    final wasReleased = _released;
-    if (_released) _released = false;
-    _commitRange(_dragTo(next, next.from));
-    if (wasReleased) {
-      _syncSimulation(widthChanged: false, releasedChanged: true);
-    }
+    _setView(released: false, range: _dragTo(next, next.from));
   }
 
   void _moveDrag(Offset local) {
@@ -777,24 +755,13 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     _drag = null;
     setState(() => _dragging = false);
     if (cancelled) {
-      final wasReleased = _released;
-      _released = held.wasReleased;
-      _commitRange(held.previous);
-      if (wasReleased != held.wasReleased) {
-        _syncSimulation(widthChanged: false, releasedChanged: true);
-      }
-      return;
-    }
-    if (held.grip == _Grip.newSelection) {
-      if (!held.moved) {
-        _clear();
-      } else if (widget.autoRelease) {
-        _setReleased(true);
-      } else {
-        _syncSimulation(widthChanged: false, releasedChanged: false);
-      }
+      _setView(released: held.wasReleased, range: held.previous);
+    } else if (held.grip == _Grip.newSelection && !held.moved) {
+      _clear();
+    } else if (held.grip == _Grip.newSelection && widget.autoRelease) {
+      _setReleased(true);
     } else {
-      _syncSimulation(widthChanged: false, releasedChanged: false);
+      _syncSimulation();
     }
   }
 
@@ -834,7 +801,7 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
       _hover = nextHover;
     });
     _syncHoverCardPosition();
-    _syncSimulation(widthChanged: false, releasedChanged: false);
+    _syncSimulation();
     _scheduleMeasureFloatingSizes();
   }
 
@@ -844,7 +811,7 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
       _hover = null;
       _cardShown = false;
     });
-    _syncSimulation(widthChanged: false, releasedChanged: false);
+    _syncSimulation();
   }
 
   MouseCursor get _cursor {
@@ -870,6 +837,8 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     if (_released) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
+      // Nothing to clear: let a dialog around the chart have it.
+      if (_range == null) return KeyEventResult.ignored;
       _commitRange(null);
       return KeyEventResult.handled;
     }
@@ -912,19 +881,7 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
     _plotWidth = width;
     _plotHeight = height;
     _rebuildLayouts();
-    if (!first && _sim?.started == true) {
-      _syncSimulation(
-        widthChanged: true,
-        releasedChanged: false,
-        inBuild: true,
-      );
-    } else {
-      _syncSimulation(
-        widthChanged: false,
-        releasedChanged: false,
-        inBuild: true,
-      );
-    }
+    _syncSimulation(resized: !first && _sim?.started == true);
     if (_hoverBin != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _syncHoverCardPosition();
@@ -999,6 +956,21 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
         : t('hintRange');
 
     final hoverBin = _hoverBin;
+    if (range != null) {
+      _chipText = t('rangeChip', {
+        'range': _describeRange(t, range.$1, range.$2),
+        'count': _selection.count,
+        'unit': unit,
+      });
+    }
+    if (hoverBin != null) {
+      _cardRange = _describeRange(t, hoverBin.index, hoverBin.index + 1);
+      _cardCount = t('countShare', {
+        'count': hoverBin.count,
+        'unit': unit,
+        'share': '${((hoverBin.count / total) * 100).toStringAsFixed(1)}%',
+      });
+    }
     final showPlotFocus = _sliderFocused && focusFromKeyboard;
     final span = _model.max - _model.min != 0 ? _model.max - _model.min : 1.0;
 
@@ -1052,14 +1024,10 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
                               duration: _statusFadeDuration,
                               switchInCurve: beuiEaseOut,
                               switchOutCurve: beuiEaseOut,
-                              layoutBuilder: (currentChild, previousChildren) =>
-                                  Stack(
-                                    alignment: AlignmentDirectional.topStart,
-                                    children: [
-                                      ...previousChildren,
-                                      ?currentChild,
-                                    ],
-                                  ),
+                              // The old line goes at once: two on top of each
+                              // other cannot be read.
+                              layoutBuilder: (currentChild, _) =>
+                                  currentChild ?? const SizedBox.shrink(),
                               child: Text(
                                 line,
                                 key: ValueKey(status),
@@ -1232,119 +1200,51 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
 
                               // Selection range chip floating above the box.
                               Positioned.fill(
-                                child: IgnorePointer(
-                                  ignoring: _dragging,
-                                  child: AnimatedSwitcher(
-                                    duration: _fadeDuration,
-                                    switchInCurve: beuiEaseOut,
-                                    switchOutCurve: beuiEaseOut,
-                                    layoutBuilder:
-                                        (currentChild, previousChildren) =>
-                                            Stack(
-                                              clipBehavior: Clip.none,
-                                              children: [
-                                                ...previousChildren,
-                                                ?currentChild,
-                                              ],
-                                            ),
-                                    child: range != null && !_released
-                                        ? ValueListenableBuilder<BrushBox>(
-                                            key: const ValueKey('selection'),
-                                            valueListenable: _chipBox,
-                                            builder: (context, simBox, child) {
-                                              final x = _clampLabel(
-                                                (simBox.left + simBox.right) /
-                                                    2,
-                                                _chipWidth,
-                                                width,
-                                              );
-                                              final y = math.max(
-                                                -10.0,
-                                                simBox.top - 32,
-                                              );
-                                              return Align(
-                                                alignment: Alignment.topLeft,
-                                                child: Transform.translate(
-                                                  offset: Offset(x, y),
-                                                  child: child,
-                                                ),
-                                              );
+                                child: _Fade(
+                                  shown: range != null && !_released,
+                                  child: ValueListenableBuilder<BrushBox>(
+                                    valueListenable: _chipBox,
+                                    builder: (context, simBox, child) {
+                                      final x = _clampLabel(
+                                        (simBox.left + simBox.right) / 2,
+                                        _chipWidth,
+                                        width,
+                                      );
+                                      final y = math.max(
+                                        -10.0,
+                                        simBox.top - 32,
+                                      );
+                                      return Align(
+                                        alignment: Alignment.topLeft,
+                                        child: Transform.translate(
+                                          offset:
+                                              Offset(x, y) -
+                                              const Offset(
+                                                _chipSlop,
+                                                _chipSlop,
+                                              ),
+                                          child: child,
+                                        ),
+                                      );
+                                    },
+                                    child: _chipText.isEmpty
+                                        ? null
+                                        : _RangeChip(
+                                            visualKey: _chipKey,
+                                            text: _chipText,
+                                            style: monoStyle,
+                                            maxWidth: width,
+                                            clearLabel: t('clear'),
+                                            enabled: !_dragging,
+                                            onClear: (fromKey) {
+                                              _clear();
+                                              // Keep focus in the chart once
+                                              // this button is gone.
+                                              if (fromKey) {
+                                                _endFocus.requestFocus();
+                                              }
                                             },
-                                            child: ConstrainedBox(
-                                              constraints: BoxConstraints(
-                                                maxWidth: width,
-                                              ),
-                                              child: Container(
-                                                key: _chipKey,
-                                                padding:
-                                                    const EdgeInsets.fromLTRB(
-                                                      8,
-                                                      2,
-                                                      2,
-                                                      2,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: colors.background,
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        999,
-                                                      ),
-                                                  border: Border.all(
-                                                    color: colors.border,
-                                                  ),
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Flexible(
-                                                      child: ExcludeSemantics(
-                                                        child: Text(
-                                                          t('rangeChip', {
-                                                            'range':
-                                                                _describeRange(
-                                                                  t,
-                                                                  range.$1,
-                                                                  range.$2,
-                                                                ),
-                                                            'count': _selection
-                                                                .count,
-                                                            'unit': unit,
-                                                          }),
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: monoStyle
-                                                              .copyWith(
-                                                                color: colors
-                                                                    .foreground,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    BeuiTooltip(
-                                                      content: Text(t('clear')),
-                                                      child: _ClearChipButton(
-                                                        label: t('clear'),
-                                                        enabled: !_dragging,
-                                                        onPressed: (fromKey) {
-                                                          _lastKeyActivatedClear =
-                                                              fromKey;
-                                                          _clear();
-                                                          if (_lastKeyActivatedClear) {
-                                                            _endFocus
-                                                                .requestFocus();
-                                                          }
-                                                        },
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          )
-                                        : const SizedBox.shrink(),
+                                          ),
                                   ),
                                 ),
                               ),
@@ -1353,39 +1253,26 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
                               Positioned.fill(
                                 child: IgnorePointer(
                                   child: ExcludeSemantics(
-                                    child: AnimatedSwitcher(
-                                      duration: _fadeDuration,
-                                      switchInCurve: beuiEaseOut,
-                                      switchOutCurve: beuiEaseOut,
-                                      layoutBuilder:
-                                          (currentChild, previousChildren) =>
-                                              Stack(
-                                                clipBehavior: Clip.none,
-                                                children: [
-                                                  ...previousChildren,
-                                                  ?currentChild,
-                                                ],
-                                              ),
-                                      child: hoverBin != null
-                                          ? ListenableBuilder(
-                                              key: const ValueKey('hover'),
-                                              listenable: Listenable.merge([
-                                                _cardX,
-                                                _cardY,
-                                              ]),
-                                              builder: (context, child) =>
-                                                  Align(
-                                                    alignment:
-                                                        Alignment.topLeft,
-                                                    child: Transform.translate(
-                                                      offset: Offset(
-                                                        _cardX.value,
-                                                        _cardY.value,
-                                                      ),
-                                                      child: child,
-                                                    ),
-                                                  ),
-                                              child: Container(
+                                    child: _Fade(
+                                      shown: hoverBin != null,
+                                      child: ListenableBuilder(
+                                        listenable: Listenable.merge([
+                                          _cardX,
+                                          _cardY,
+                                        ]),
+                                        builder: (context, child) => Align(
+                                          alignment: Alignment.topLeft,
+                                          child: Transform.translate(
+                                            offset: Offset(
+                                              _cardX.value,
+                                              _cardY.value,
+                                            ),
+                                            child: child,
+                                          ),
+                                        ),
+                                        child: _cardRange.isEmpty
+                                            ? null
+                                            : Container(
                                                 key: _cardKey,
                                                 padding:
                                                     const EdgeInsets.symmetric(
@@ -1405,27 +1292,18 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
                                                       MainAxisSize.min,
                                                   crossAxisAlignment:
                                                       CrossAxisAlignment.start,
+                                                  spacing: 2,
                                                   children: [
                                                     Text(
-                                                      _describeRange(
-                                                        t,
-                                                        hoverBin.index,
-                                                        hoverBin.index + 1,
-                                                      ),
+                                                      _cardRange,
                                                       style: monoStyle.copyWith(
                                                         height: 1.25,
                                                         color: colors
                                                             .mutedForeground,
                                                       ),
                                                     ),
-                                                    const SizedBox(height: 2),
                                                     Text(
-                                                      t('countShare', {
-                                                        'count': hoverBin.count,
-                                                        'unit': unit,
-                                                        'share':
-                                                            '${((hoverBin.count / total) * 100).toStringAsFixed(1)}%',
-                                                      }),
+                                                      _cardCount,
                                                       style: monoStyle.copyWith(
                                                         height: 1.25,
                                                         color:
@@ -1435,8 +1313,7 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
                                                   ],
                                                 ),
                                               ),
-                                            )
-                                          : const SizedBox.shrink(),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1527,23 +1404,19 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
                                 top: height + 8,
                                 height: 16,
                                 child: ExcludeSemantics(
-                                  child: CustomSingleChildLayout(
-                                    delegate: _AxisTickNoopLayout(),
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        for (final tick in _model.ticks)
-                                          _AxisTickLabel(
-                                            fraction:
-                                                (tick - _model.min) / span,
-                                            plotWidth: width,
-                                            text: _format(tick),
-                                            style: monoStyle.copyWith(
-                                              color: colors.mutedForeground,
-                                            ),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      for (final tick in _model.ticks)
+                                        _AxisTickLabel(
+                                          fraction: (tick - _model.min) / span,
+                                          plotWidth: width,
+                                          text: _format(tick),
+                                          style: monoStyle.copyWith(
+                                            color: colors.mutedForeground,
                                           ),
-                                      ],
-                                    ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -1608,12 +1481,25 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
               ),
 
               // Screen-reader data table matching upstream sr-only table.
-              _DotHistogramDataTable(
-                caption: t('caption', {'label': label}),
-                rangeHeader: t('rangeHeader'),
-                countHeader: t('countHeader'),
-                bins: _model.bins,
-                describe: (bin) => _describeRange(t, bin.index, bin.index + 1),
+              BeuiXYDataTable(
+                label: label,
+                rows: [
+                  BeuiXYRow(
+                    id: 'count',
+                    name: t('countHeader'),
+                    color: '',
+                    values: [for (final bin in _model.bins) bin.count],
+                  ),
+                ],
+                categories: [
+                  for (final bin in _model.bins)
+                    _describeRange(t, bin.index, bin.index + 1),
+                ],
+                formatValue: (value) => '$value',
+                t: BeuiTranslator({
+                  'dataCaption': t('caption', {'label': label}),
+                  'category': t('rangeHeader'),
+                }),
               ),
             ],
           );
@@ -1621,16 +1507,6 @@ class _BeuiDotHistogramState extends State<BeuiDotHistogram>
       ),
     );
   }
-}
-
-class _AxisTickNoopLayout extends SingleChildLayoutDelegate {
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints;
-  @override
-  Offset getPositionForChild(Size size, Size childSize) => Offset.zero;
-  @override
-  bool shouldRelayout(covariant _AxisTickNoopLayout oldDelegate) => false;
 }
 
 class _AxisTickLabel extends StatelessWidget {
@@ -1664,6 +1540,118 @@ class _AxisTickLabel extends StatelessWidget {
   }
 }
 
+/// Space around the chip that still presses its button.
+const double _chipSlop = 8;
+
+/// Fades [child] in and out. It stays in the tree, so coming back half way
+/// through goes on from there.
+class _Fade extends StatelessWidget {
+  const _Fade({required this.shown, required this.child});
+
+  final bool shown;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: !shown,
+    child: ExcludeSemantics(
+      excluding: !shown,
+      child: ExcludeFocus(
+        excluding: !shown,
+        child: AnimatedOpacity(
+          opacity: shown ? 1 : 0,
+          duration: _fadeDuration,
+          curve: beuiEaseOut,
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
+/// What is selected, with a button that clears it. A press anywhere but on the
+/// button goes through to the plot.
+class _RangeChip extends StatelessWidget {
+  const _RangeChip({
+    required this.visualKey,
+    required this.text,
+    required this.style,
+    required this.maxWidth,
+    required this.clearLabel,
+    required this.enabled,
+    required this.onClear,
+  });
+
+  final Key visualKey;
+  final String text;
+  final TextStyle style;
+  final double maxWidth;
+  final String clearLabel;
+  final bool enabled;
+  final ValueChanged<bool> onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BeuiColors.resolve(context);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth + 2 * _chipSlop),
+      child: Stack(
+        children: [
+          IgnorePointer(
+            child: ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.all(_chipSlop),
+                child: Container(
+                  key: visualKey,
+                  padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
+                  decoration: BoxDecoration(
+                    color: colors.background,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style.copyWith(color: colors.foreground),
+                        ),
+                      ),
+                      // The button's place.
+                      const SizedBox(width: 24, height: 20),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            // Inside the border and the padding, less the slop.
+            right: 3,
+            top: 0,
+            bottom: 0,
+            width: 20 + 2 * _chipSlop,
+            child: IgnorePointer(
+              ignoring: !enabled,
+              child: BeuiTooltip(
+                content: Text(clearLabel),
+                child: _ClearChipButton(
+                  label: clearLabel,
+                  enabled: enabled,
+                  onPressed: onClear,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ClearChipButton extends StatefulWidget {
   const _ClearChipButton({
     required this.label,
@@ -1673,6 +1661,8 @@ class _ClearChipButton extends StatefulWidget {
 
   final String label;
   final bool enabled;
+
+  /// Called with whether it was pressed without a pointer.
   final ValueChanged<bool> onPressed;
 
   @override
@@ -1691,7 +1681,7 @@ class _ClearChipButtonState extends State<_ClearChipButton> {
       enabled: widget.enabled,
       label: widget.label,
       onTap: widget.enabled ? () => widget.onPressed(true) : null,
-      child: FocusableActionDetector(
+      child: BeuiFocusableDetector(
         enabled: widget.enabled,
         onShowHoverHighlight: (v) => setState(() => _hovered = v),
         onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -1703,42 +1693,31 @@ class _ClearChipButtonState extends State<_ClearChipButton> {
             },
           ),
         },
-        child: BeuiFocusRing(
-          focused: _focused,
-          borderRadius: BorderRadius.circular(999),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.enabled ? () => widget.onPressed(false) : null,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                // Matches before:-inset-2 expanded tap target.
-                const Positioned(
-                  left: -8,
-                  right: -8,
-                  top: -8,
-                  bottom: -8,
-                  child: SizedBox.expand(),
-                ),
-                AnimatedContainer(
-                  duration: _fadeDuration,
-                  curve: beuiEaseOut,
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _hovered ? colors.muted : Colors.transparent,
-                  ),
-                  child: Icon(
-                    LucideIcons.x,
-                    size: 12,
-                    color: _hovered
-                        ? colors.foreground
-                        : colors.mutedForeground,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: widget.enabled ? () => widget.onPressed(false) : null,
+          child: Center(
+            child: BeuiFocusRing(
+              focused: _focused,
+              borderRadius: BorderRadius.circular(999),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                curve: beuiEaseOut,
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colors.muted.withValues(
+                    alpha: _hovered ? colors.muted.a : 0,
                   ),
                 ),
-              ],
+                child: Icon(
+                  LucideIcons.x,
+                  size: 12,
+                  color: _hovered ? colors.foreground : colors.mutedForeground,
+                ),
+              ),
             ),
           ),
         ),
@@ -1865,76 +1844,4 @@ class _StatsGrid extends StatelessWidget {
       ],
     );
   }
-}
-
-class _DotHistogramDataTable extends StatelessWidget {
-  const _DotHistogramDataTable({
-    required this.caption,
-    required this.rangeHeader,
-    required this.countHeader,
-    required this.bins,
-    required this.describe,
-  });
-
-  final String caption;
-  final String rangeHeader;
-  final String countHeader;
-  final List<DotHistogramBin> bins;
-  final String Function(DotHistogramBin) describe;
-
-  @override
-  Widget build(BuildContext context) => ExcludeFocus(
-    child: IgnorePointer(
-      child: Opacity(
-        opacity: 0,
-        alwaysIncludeSemantics: true,
-        child: Semantics(
-          container: true,
-          explicitChildNodes: true,
-          role: SemanticsRole.table,
-          label: caption,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                container: true,
-                role: SemanticsRole.row,
-                explicitChildNodes: true,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [_header(rangeHeader), _header(countHeader)],
-                ),
-              ),
-              for (final bin in bins)
-                Semantics(
-                  container: true,
-                  role: SemanticsRole.row,
-                  explicitChildNodes: true,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _header(describe(bin)),
-                      Semantics(
-                        container: true,
-                        role: SemanticsRole.cell,
-                        label: '${bin.count}',
-                        child: const SizedBox.shrink(),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-
-  Widget _header(String text) => Semantics(
-    container: true,
-    header: true,
-    role: SemanticsRole.columnHeader,
-    label: text,
-    child: const SizedBox.shrink(),
-  );
 }

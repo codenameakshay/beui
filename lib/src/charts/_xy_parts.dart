@@ -469,6 +469,10 @@ class BeuiXYDataTable extends StatelessWidget {
     super.key,
   });
 
+  // Flutter drops a semantics node without an area, so every cell has one. The
+  // whole table overflows an empty box, so it takes no room in the chart.
+  static const Widget _cell = SizedBox.square(dimension: 1);
+
   final String label;
   final List<BeuiXYRow> rows;
   final List<String> categories;
@@ -495,46 +499,53 @@ class BeuiXYDataTable extends StatelessWidget {
       child: Opacity(
         opacity: 0,
         alwaysIncludeSemantics: true,
-        child: Semantics(
-          container: true,
-          explicitChildNodes: true,
-          role: SemanticsRole.table,
-          label: tr('dataCaption', {'label': label}),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                container: true,
-                role: SemanticsRole.row,
-                explicitChildNodes: true,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _header(tr('category')),
-                    for (final row in rows) _header(row.name),
-                  ],
-                ),
-              ),
-              for (var index = 0; index < categories.length; index++)
-                Semantics(
-                  container: true,
-                  role: SemanticsRole.row,
-                  explicitChildNodes: true,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _header(categories[index]),
-                      for (final row in rows)
-                        Semantics(
-                          container: true,
-                          role: SemanticsRole.cell,
-                          label: _value(row, index, tr),
-                          child: const SizedBox.shrink(),
-                        ),
-                    ],
+        child: SizedBox.shrink(
+          child: OverflowBox(
+            alignment: Alignment.topLeft,
+            maxWidth: double.infinity,
+            maxHeight: double.infinity,
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              role: SemanticsRole.table,
+              label: tr('dataCaption', {'label': label}),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    container: true,
+                    role: SemanticsRole.row,
+                    explicitChildNodes: true,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _header(tr('category')),
+                        for (final row in rows) _header(row.name),
+                      ],
+                    ),
                   ),
-                ),
-            ],
+                  for (var index = 0; index < categories.length; index++)
+                    Semantics(
+                      container: true,
+                      role: SemanticsRole.row,
+                      explicitChildNodes: true,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _header(categories[index]),
+                          for (final row in rows)
+                            Semantics(
+                              container: true,
+                              role: SemanticsRole.cell,
+                              label: _value(row, index, tr),
+                              child: _cell,
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -546,7 +557,7 @@ class BeuiXYDataTable extends StatelessWidget {
     header: true,
     role: SemanticsRole.columnHeader,
     label: label,
-    child: const SizedBox.shrink(),
+    child: _cell,
   );
 }
 

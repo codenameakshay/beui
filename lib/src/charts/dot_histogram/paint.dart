@@ -131,7 +131,7 @@ class DotPaintCache {
     if (_cachedInkArgb != ink.toARGB32() ||
         _cachedFontFamily != fontFamily ||
         _cachedFallback != fontFamilyFallback) {
-      _yearPainters.clear();
+      dispose();
       _cachedInkArgb = ink.toARGB32();
       _cachedFontFamily = fontFamily;
       _cachedFallback = fontFamilyFallback;
@@ -151,6 +151,14 @@ class DotPaintCache {
         textDirection: TextDirection.ltr,
       )..layout(),
     );
+  }
+
+  /// Frees the cached labels.
+  void dispose() {
+    for (final painter in _yearPainters.values) {
+      painter.dispose();
+    }
+    _yearPainters.clear();
   }
 
   /// Renders dots, optional dark-theme stream glow, timeline axis, and brush box.
