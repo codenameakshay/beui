@@ -861,9 +861,6 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
                             ),
                           )
                         : null,
-                    // Clip the body so overflowing or late-painted body cells
-                    // can never paint above the sticky header, while keeping
-                    // the header first in tree, focus, and semantics order.
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -878,17 +875,15 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
                           onToggleAll: () => _toggleAll(sortedRows),
                           hasColumnMenu: hasColumnMenu,
                         ),
-                        ClipRect(
-                          child: SizedBox(
-                            height: bodyHeight,
-                            child: _buildBody(
-                              colors: colors,
-                              reduce: reduce,
-                              cols: cols,
-                              resolved: resolved,
-                              sortedRows: sortedRows,
-                              hasRowMenu: hasRowMenu,
-                            ),
+                        SizedBox(
+                          height: bodyHeight,
+                          child: _buildBody(
+                            colors: colors,
+                            reduce: reduce,
+                            cols: cols,
+                            resolved: resolved,
+                            sortedRows: sortedRows,
+                            hasRowMenu: hasRowMenu,
                           ),
                         ),
                       ],
