@@ -1,3 +1,26 @@
+## 4.1.0
+
+This release brings beUI level with the source at commit `a46a947`: four new widgets, and fixes to existing ones.
+
+### New components
+
+* Arc Dock (`BeuiArcDock`): a navigation bar with a raised center button that fans out three quick actions.
+* Volvelle (`BeuiVolvelle`): a radial menu that opens from a button. Drag past an item to reach its actions.
+* Particle Morph (`BeuiParticleMorph`): a word or icon made of dots that fly into the next shape and scatter from the pointer.
+* Dot Histogram (`BeuiDotHistogram`): every event as one dot. Drag to select a range and watch it fly into a timeline by year.
+
+### Improvements
+
+* `BeuiRadioGroup` takes `semanticLabel`, `required`, `invalid` and `error` for screen readers, and `BeuiRadioItem` takes a `focusNode`.
+* `BeuiSelect` keeps its panel 8px inside the screen on every side, moves it sideways near an edge, and follows its trigger when the page scrolls or the window resizes.
+* `BeuiRangeSlider` and `BeuiInlineSlider` outline the whole track when you reach them with the keyboard. A tap or a drag does not show the outline. Update golden images that show a focused slider.
+
+### Fixes
+
+* The Todo List ring no longer jumps when an item starts, stops or gets a percentage, and the check always draws itself after a spin.
+* A label that changes and comes straight back, in Action Swap or a stateful button, goes on from where its letters are.
+* Screen readers can now read the data table of Line and Bar charts. It was missing from the accessibility tree.
+
 ## 4.0.0
 
 This release brings beUI level with the source at commit `2a02046`: more than 40 new widgets, sounds, translations, and an update to almost every existing one.
