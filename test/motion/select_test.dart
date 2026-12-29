@@ -266,7 +266,7 @@ void main() {
 
       final panelRect = _panelRectForOption(tester, 'Apple');
       expect(panelRect.width, 208);
-      expect(panelRect.right, lessThanOrEqualTo(320));
+      expect(panelRect.right, lessThanOrEqualTo(312));
     });
 
     testWidgets('clamps the transformed panel in root-overlay coordinates', (
@@ -453,6 +453,439 @@ void main() {
       expect(tester.getSize(find.byIcon(Icons.star).last), const Size(16, 16));
     },
   );
+
+  group('BeuiSelect panel placement and focus', () {
+    Rect borderedPanelRect(WidgetTester tester, String optionLabel) {
+      final containers = find.ancestor(
+        of: find.text(optionLabel).last,
+        matching: find.byType(Container),
+      );
+      for (final element in containers.evaluate()) {
+        final widget = element.widget as Container;
+        final decoration = widget.decoration;
+        if (decoration is BoxDecoration && decoration.border != null) {
+          final box = element.renderObject! as RenderBox;
+          return box.localToGlobal(Offset.zero) & box.size;
+        }
+      }
+      fail('Could not find bordered select panel for "$optionLabel"');
+    }
+
+    List<BeuiSelectOption> manyOptions(int count) => [
+      for (var i = 0; i < count; i++)
+        BeuiSelectOption(value: 'item-$i', label: 'Item $i'),
+    ];
+
+    testWidgets(
+      'keeps 8px gap to trigger and 8px viewport padding on both sides',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 480);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BeuiTextTheme.trackingNormal(
+              ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+            ),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 200,
+                  child: BeuiSelect(options: _options, placeholder: 'Pick'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final triggerRect = tester.getRect(find.byType(BeuiSelect));
+        await tester.tap(find.text('Pick'));
+        await tester.pumpAndSettle();
+
+        final panelRect = borderedPanelRect(tester, 'Apple');
+        expect(panelRect.top - triggerRect.bottom, closeTo(8, 0.5));
+        expect(panelRect.left, closeTo(8, 0.5));
+        expect(panelRect.bottom, lessThanOrEqualTo(472));
+      },
+    );
+
+    testWidgets(
+      'opens on the roomier side when neither fits and caps height with scroll',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 260);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        final options = manyOptions(16);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BeuiTextTheme.trackingNormal(
+              ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+            ),
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.only(top: 150, left: 20),
+                child: SizedBox(
+                  width: 200,
+                  child: BeuiSelect(options: options, placeholder: 'Pick'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final triggerRect = tester.getRect(find.byType(BeuiSelect));
+        await tester.tap(find.text('Pick'));
+        await tester.pumpAndSettle();
+
+        final panelRect = borderedPanelRect(tester, 'Item 0');
+        // Above has 150 - 8 - 8 = 134px; below has 260 - 190 - 8 - 8 = 54px.
+        expect(triggerRect.top - panelRect.bottom, closeTo(8, 0.5));
+        expect(panelRect.top, greaterThanOrEqualTo(8 - 0.5));
+        expect(panelRect.height, lessThanOrEqualTo(134 + 0.5));
+
+        final scrollable = tester.state<ScrollableState>(
+          find
+              .ancestor(
+                of: find.text('Item 0'),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(scrollable.position.maxScrollExtent, greaterThan(0));
+        scrollable.position.jumpTo(120);
+        await tester.pumpAndSettle();
+        expect(scrollable.position.pixels, closeTo(120, 0.5));
+      },
+    );
+
+    testWidgets(
+      'shifts compact RTL panel and standard LTR panel inside 8px edges',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 480);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        // Compact RTL trigger near left edge: 208px panel must shift right.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BeuiTextTheme.trackingNormal(
+              ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+            ),
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: _compactSelect(options: _options),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pick'));
+        await tester.pumpAndSettle();
+        final rtlRect = borderedPanelRect(tester, 'Apple');
+        expect(rtlRect.left, closeTo(8, 0.5));
+        expect(rtlRect.right, lessThanOrEqualTo(312 + 0.5));
+
+        // Standard LTR trigger partially scrolled past the right edge.
+        final scroll = ScrollController(initialScrollOffset: 80);
+        addTearDown(scroll.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BeuiTextTheme.trackingNormal(
+              ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+            ),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                controller: scroll,
+                scrollDirection: Axis.horizontal,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 240, right: 200),
+                  child: SizedBox(
+                    width: 220,
+                    child: BeuiSelect(options: _options, placeholder: 'Pick'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pick'));
+        await tester.pumpAndSettle();
+        final stdRect = borderedPanelRect(tester, 'Apple');
+        expect(stdRect.right, closeTo(312, 0.5));
+        expect(stdRect.left, greaterThanOrEqualTo(8 - 0.5));
+      },
+    );
+
+    testWidgets(
+      're-anchors, flips, and resizes when page scrolls or window resizes',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 500);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BeuiTextTheme.trackingNormal(
+              ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+            ),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                controller: scroll,
+                child: SizedBox(
+                  height: 1200,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 300, left: 20),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: 200,
+                        child: BeuiSelect(
+                          options: manyOptions(8),
+                          placeholder: 'Pick',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pick'));
+        await tester.pumpAndSettle();
+
+        // Trigger at y=300..340 in 500px window: room below = 144, room above = 284.
+        var triggerRect = tester.getRect(find.byType(BeuiSelect));
+        var panelRect = borderedPanelRect(tester, 'Item 0');
+        expect(panelRect.bottom, closeTo(triggerRect.top - 8, 0.5));
+
+        // Scroll trigger near top so below now has plenty of room.
+        scroll.jumpTo(260);
+        await tester.pumpAndSettle();
+        triggerRect = tester.getRect(find.byType(BeuiSelect));
+        panelRect = borderedPanelRect(tester, 'Item 0');
+        expect(panelRect.top, closeTo(triggerRect.bottom + 8, 0.5));
+
+        // Shrink window height so below is cramped and top is roomier.
+        scroll.jumpTo(120);
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = const Size(360, 260);
+        await tester.pumpAndSettle();
+        triggerRect = tester.getRect(find.byType(BeuiSelect));
+        panelRect = borderedPanelRect(tester, 'Item 0');
+        expect(panelRect.bottom, closeTo(triggerRect.top - 8, 0.5));
+        expect(panelRect.top, greaterThanOrEqualTo(8 - 0.5));
+      },
+    );
+
+    testWidgets('closing panel folds back on the side it opened from', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BeuiTextTheme.trackingNormal(
+            ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              controller: scroll,
+              child: SizedBox(
+                height: 1000,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 300, left: 20),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 200,
+                      child: BeuiSelect(
+                        options: manyOptions(6),
+                        placeholder: 'Pick',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pick'));
+      await tester.pumpAndSettle();
+
+      final openTriggerRect = tester.getRect(find.byType(BeuiSelect));
+      final openPanelRect = borderedPanelRect(tester, 'Item 0');
+      expect(openPanelRect.bottom, closeTo(openTriggerRect.top - 8, 0.5));
+
+      // Start closing via trigger tap, then scroll mid-exit.
+      await tester.tap(find.text('Pick'));
+      await tester.pump(const Duration(milliseconds: 40));
+      scroll.jumpTo(260);
+      await tester.pump(const Duration(milliseconds: 40));
+
+      final closingTriggerRect = tester.getRect(find.byType(BeuiSelect));
+      final closingPanelRect = borderedPanelRect(tester, 'Item 0');
+      // Near-edge gap collapses toward zero while closing, staying on top.
+      expect(
+        closingPanelRect.bottom,
+        lessThanOrEqualTo(closingTriggerRect.top + 0.5),
+      );
+      expect(closingPanelRect.top, lessThan(closingTriggerRect.top));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('respects safe areas and on-screen keyboard insets', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 600);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 40, bottom: 20);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BeuiTextTheme.trackingNormal(
+            ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+          ),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.only(top: 200, left: 20),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 200,
+                  child: BeuiSelect(
+                    options: manyOptions(12),
+                    placeholder: 'Pick',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final triggerRect = tester.getRect(find.byType(BeuiSelect));
+      await tester.tap(find.text('Pick'));
+      await tester.pumpAndSettle();
+
+      // Safe top is 40 -> minTop = 48. Keyboard bottom is 240 -> maxBottom = 352.
+      final panelRect = borderedPanelRect(tester, 'Item 0');
+      expect(panelRect.top, greaterThanOrEqualTo(48 - 0.5));
+      expect(panelRect.bottom, closeTo(triggerRect.top - 8, 0.5));
+    });
+
+    testWidgets(
+      'pointer pick returns focus to trigger without scrolling the page',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        final scroll = ScrollController(initialScrollOffset: 200);
+        addTearDown(scroll.dispose);
+        String? picked;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BeuiTextTheme.trackingNormal(
+              ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+            ),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                controller: scroll,
+                child: SizedBox(
+                  height: 1200,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 220, left: 20),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: 200,
+                        child: BeuiSelect(
+                          options: _options,
+                          placeholder: 'Pick',
+                          onChanged: (v) => picked = v,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(scroll.offset, 200);
+        await tester.tap(find.text('Pick'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Banana'));
+        await tester.pumpAndSettle();
+
+        expect(picked, 'banana');
+        expect(scroll.offset, 200);
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'beui_select_trigger',
+        );
+      },
+    );
+
+    testWidgets('controlled pointer pick restores focus to trigger', (
+      tester,
+    ) async {
+      var open = false;
+      String? value;
+      await tester.pumpWidget(
+        _app(
+          StatefulBuilder(
+            builder: (context, setState) => SizedBox(
+              width: 200,
+              child: BeuiSelect(
+                options: _options,
+                value: value,
+                open: open,
+                placeholder: 'Pick',
+                onOpenChange: (next) => setState(() => open = next),
+                onChanged: (next) => setState(() => value = next),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pick'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Banana'));
+      await tester.pumpAndSettle();
+
+      expect(value, 'banana');
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'beui_select_trigger',
+      );
+    });
+  });
 
   group('BeuiSelect interaction', () {
     testWidgets('tap trigger opens the panel', (tester) async {

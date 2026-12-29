@@ -21,6 +21,7 @@ import '_engine.dart'
         SingleMotionController,
         SpringMotion;
 import '_focusable_detector.dart';
+import '_screen_insets.dart';
 import 'menu/_menu_highlight.dart';
 
 /// One selectable option in a [BeuiSelect] / [BeuiMorphSelect].
@@ -93,6 +94,7 @@ const _morphCloseSpring = SpringMotion(
 );
 
 const double _gap = 8; // source GAP / panel pull-away
+const double _viewportPadding = 8; // source VIEWPORT_PADDING
 const double _lip = 8; // source LIP / initial near-edge reveal
 
 /// The pill trigger: half its h-10 (40px) height. Source `TRIGGER_RADIUS`.
@@ -114,6 +116,32 @@ const int _staggerMs = 35; // source staggerChildren 0.035
 const int _itemDurMs = 300;
 
 enum _Placement { bottom, top }
+
+@immutable
+class _PanelPlacement {
+  const _PanelPlacement({
+    this.side = _Placement.bottom,
+    this.room = double.infinity,
+    this.offsetX = 0,
+    this.maxWidth = double.infinity,
+  });
+
+  final _Placement side;
+  final double room;
+  final double offsetX;
+  final double maxWidth;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _PanelPlacement &&
+      other.side == side &&
+      other.room == room &&
+      other.offsetX == offsetX &&
+      other.maxWidth == maxWidth;
+
+  @override
+  int get hashCode => Object.hash(side, room, offsetX, maxWidth);
+}
 
 class _OpenSelectIntent extends Intent {
   const _OpenSelectIntent();
@@ -328,6 +356,8 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
     });
   }
 
+  void _onSelectCommit({required bool keyboard}) {}
+
   /// Commits option [index]. A pick by the keyboard closes at once.
   void _select(int index, {bool keyboard = false}) {
     if (index < 0 || index >= _options.length) return;
@@ -337,6 +367,7 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
     if (_controlledValue == null) setState(() => _internalValue = opt.value);
     _onChanged?.call(opt.value);
     beuiPlaySound(context, BeuiSounds.select, enabled: _sound);
+    _onSelectCommit(keyboard: keyboard);
     // The pick already made its sound, so the close is quiet.
     _setOpen(false, quiet: true, instant: keyboard);
   }
@@ -397,10 +428,14 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
 class _BeuiSelectState extends State<BeuiSelect>
     with TickerProviderStateMixin, _SelectStateMixin<BeuiSelect> {
   bool _open = false;
-  _Placement _placement = _Placement.bottom;
-
-  /// The tallest the panel can be on the side it opens.
-  double _room = double.infinity;
+  _PanelPlacement _placed = const _PanelPlacement();
+  double _keyboard = 0;
+  double _safeBottom = 0;
+  Object? _lastMetrics;
+  final List<ScrollPosition> _scrollPositions = [];
+  bool _repositionScheduled = false;
+  bool _scrollListenersAttached = false;
+  bool _pendingFocusRestore = false;
   bool _triggerHovered = false; // source hover:border-(--color-border-strong)
   bool _triggerFocused =
       false; // source focus-visible:ring-2 ring-foreground/20
@@ -440,7 +475,14 @@ class _BeuiSelectState extends State<BeuiSelect>
     super.initState();
     _open = widget.defaultOpen;
     _syncActive(reset: true);
-    if (_isOpen) _updateHighlight();
+    if (_isOpen) {
+      _updateHighlight();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_isOpen) return;
+        _attachScrollListeners();
+        _updatePlacement();
+      });
+    }
     _unfold = SingleMotionController(
       vsync: this,
       motion: _unfoldSpring,
@@ -456,6 +498,7 @@ class _BeuiSelectState extends State<BeuiSelect>
 
   @override
   void dispose() {
+    _detachScrollListeners();
     _typeaheadReset?.cancel();
     _triggerFocus.dispose();
     for (final node in _rowFocusNodes.values) {
@@ -471,11 +514,10 @@ class _BeuiSelectState extends State<BeuiSelect>
     super.didUpdateWidget(oldWidget);
     final wasOpen = oldWidget.open ?? _open;
     if (wasOpen != _isOpen) {
-      _animateOpen(
-        _isOpen,
-        setStateNeeded: false,
-        restoreFocus: !_isOpen && _panelFocus.hasFocus,
-      );
+      final restoreFocus =
+          !_isOpen && (_focusInsidePanel || _pendingFocusRestore);
+      _pendingFocusRestore = false;
+      _animateOpen(_isOpen, setStateNeeded: false, restoreFocus: restoreFocus);
     }
     if (oldWidget.options != widget.options) {
       _syncActive();
@@ -503,37 +545,61 @@ class _BeuiSelectState extends State<BeuiSelect>
   }
 
   @override
+  void _onSelectCommit({required bool keyboard}) {
+    if (widget.open != null) _pendingFocusRestore = true;
+  }
+
+  @override
   void _measure() {
     super._measure();
     if (!_isOpen || _triggerSize == Size.zero || _panelHeight <= 0) return;
-    final previous = (_placement, _room);
-    _decidePlacement();
-    if ((_placement, _room) != previous) setState(() {});
+    _updatePlacement();
   }
 
-  void _decidePlacement() {
-    final box = _triggerKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) {
-      _placement = _Placement.bottom;
-      return;
+  void _attachScrollListeners() {
+    _detachScrollListeners();
+    if (!mounted) return;
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is ScrollableState) {
+        final position = (element.state as ScrollableState).position;
+        position.addListener(_scheduleReposition);
+        _scrollPositions.add(position);
+      }
+      return true;
+    });
+    _scrollListenersAttached = true;
+  }
+
+  void _detachScrollListeners() {
+    for (final position in _scrollPositions) {
+      position.removeListener(_scheduleReposition);
     }
-    final top = box.localToGlobal(Offset.zero).dy;
-    final screenH = MediaQuery.sizeOf(context).height;
-    final below = screenH - (top + box.size.height);
-    final needed = _panelHeight + 16;
-    _placement = (below < needed && top > below)
-        ? _Placement.top
-        : _Placement.bottom;
-    // The gap to the trigger, and as much clear of the screen's edge.
-    _room = math.max(
-      0,
-      (_placement == _Placement.top ? top : below) - 2 * _gap,
-    );
+    _scrollPositions.clear();
+    _scrollListenersAttached = false;
   }
 
-  double _compactPanelOffsetX(BuildContext context) {
-    if (widget.variant != BeuiSelectVariant.compact) return 0;
-    if (Directionality.of(context) == TextDirection.rtl) return 0;
+  void _scheduleReposition() {
+    if (_repositionScheduled || !mounted || !_isOpen) return;
+    _repositionScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _repositionScheduled = false;
+      if (!mounted || !_isOpen) return;
+      _updatePlacement();
+    });
+  }
+
+  void _updatePlacement({bool notify = true}) {
+    if (!_isOpen) return;
+    final next = _computePlacement();
+    if (next == _placed) return;
+    if (notify) {
+      setState(() => _placed = next);
+    } else {
+      _placed = next;
+    }
+  }
+
+  _PanelPlacement _computePlacement() {
     final trigger = _triggerKey.currentContext?.findRenderObject();
     final overlay = Overlay.of(
       context,
@@ -543,23 +609,65 @@ class _BeuiSelectState extends State<BeuiSelect>
         overlay is! RenderBox ||
         !trigger.hasSize ||
         !overlay.hasSize) {
-      return 0;
+      return _placed;
     }
 
+    final view = View.of(context);
+    final dpr = view.devicePixelRatio;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final safeTop = math.max(mediaPadding.top, view.padding.top / dpr);
+    final safeLeft = math.max(mediaPadding.left, view.padding.left / dpr);
+    final safeRight = math.max(mediaPadding.right, view.padding.right / dpr);
+    final safeBottomInset = math.max(_keyboard, _safeBottom);
+
+    final overlaySize = overlay.size;
+    final minTop = safeTop + _viewportPadding;
+    final maxBottom = overlaySize.height - safeBottomInset - _viewportPadding;
+    final minLeft = safeLeft + _viewportPadding;
+    final maxRight = overlaySize.width - safeRight - _viewportPadding;
+
+    final triggerRect = MatrixUtils.transformRect(
+      trigger.getTransformTo(overlay),
+      Offset.zero & trigger.size,
+    );
+    final roomBelow = maxBottom - (triggerRect.bottom + _gap);
+    final roomAbove = (triggerRect.top - _gap) - minTop;
+    // Include the panel's 1px top and bottom border in its natural height.
+    final naturalHeight = _panelHeight + 2;
+    final side = (naturalHeight <= roomBelow || roomBelow >= roomAbove)
+        ? _Placement.bottom
+        : _Placement.top;
+    final room = math.max(
+      0.0,
+      side == _Placement.bottom ? roomBelow : roomAbove,
+    );
+
+    final maxWidth = math.max(0.0, maxRight - minLeft);
+    final panelWidth = math.min(_panelWidth, maxWidth);
     final triggerOrigin = trigger.localToGlobal(Offset.zero, ancestor: overlay);
     final transformedPanelRight = trigger
-        .localToGlobal(Offset(_panelWidth, 0), ancestor: overlay)
+        .localToGlobal(Offset(panelWidth, 0), ancestor: overlay)
         .dx;
     final transformedPanelWidth = (transformedPanelRight - triggerOrigin.dx)
         .abs();
-    final left = triggerOrigin.dx
-        .clamp(0.0, math.max(0.0, overlay.size.width - transformedPanelWidth))
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final idealLeft = rtl
+        ? triggerRect.right - transformedPanelWidth
+        : triggerRect.left;
+    final clampedLeft = idealLeft
+        .clamp(minLeft, math.max(minLeft, maxRight - transformedPanelWidth))
         .toDouble();
     final shiftedOrigin = trigger.globalToLocal(
-      triggerOrigin + Offset(left - triggerOrigin.dx, 0),
+      triggerOrigin + Offset(clampedLeft - idealLeft, 0),
       ancestor: overlay,
     );
-    return shiftedOrigin.dx;
+
+    return _PanelPlacement(
+      side: side,
+      room: room,
+      offsetX: shiftedOrigin.dx,
+      maxWidth: maxWidth,
+    );
   }
 
   /// Whether focus is on the panel or one of its options.
@@ -595,16 +703,23 @@ class _BeuiSelectState extends State<BeuiSelect>
     bool instant = false,
   }) {
     _instant = instant;
-    if (!next) _spacePressedValue = null;
+    if (!next) {
+      _spacePressedValue = null;
+      _detachScrollListeners();
+    }
     if (next) {
+      _pendingFocusRestore = false;
       _highlight = null;
-      _decidePlacement();
+      _updatePlacement(notify: false);
       _syncActive(reset: true);
       _updateHighlight();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _isOpen) _focusActiveAfterFrame();
+        if (!mounted || !_isOpen) return;
+        if (!_scrollListenersAttached) _attachScrollListeners();
+        _focusActiveAfterFrame();
       });
     } else if (restoreFocus) {
+      // FocusNode.requestFocus avoids Scrollable.ensureVisible on pointer pick.
       _triggerFocus.requestFocus();
     }
     final reduce = MediaQuery.disableAnimationsOf(context);
@@ -785,54 +900,80 @@ class _BeuiSelectState extends State<BeuiSelect>
     });
     final colors = BeuiColors.resolve(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
-    return AnimatedBuilder(
-      animation: _motion,
-      builder: (context, _) {
-        final progress = _unfold.value.clamp(0.0, 1.0);
-        return BeuiOverlay(
-          open: _isOpen,
-          barrier: true,
-          barrierColor: const Color(0x00000000),
-          barrierDismissible: true,
-          trapFocus: false,
-          onDismiss: () => _setOpen(false, restoreFocus: _focusInsidePanel),
-          enterDuration: Duration(milliseconds: reduced ? 120 : 200),
-          exitDuration: Duration(milliseconds: reduced ? 120 : 200),
-          overlayBuilder: (context, animation, link) =>
-              _buildPanel(context, animation, link, progress),
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              // Keep content laid out for measurement; it is not animated.
-              Positioned(
-                left: 0,
-                top: 0,
-                child: Offstage(
-                  child: _Unbounded(
-                    width: _panelWidth,
-                    child: KeyedSubtree(
-                      key: _measureKey,
-                      child: _OptionColumn(
-                        options: widget.options,
-                        value: _value,
-                        active: -1,
-                        colors: colors,
-                        clock: null,
-                        reduce: true,
-                        togetherReveal: true,
-                        onHover: (_) {},
-                        onTap: (_) {},
+    final mediaSize = MediaQuery.sizeOf(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final direction = Directionality.of(context);
+    return BeuiScreenInsets(
+      builder: (context, keyboard, safeBottom) {
+        final view = View.of(context);
+        final metrics = (
+          keyboard,
+          safeBottom,
+          mediaSize,
+          mediaPadding,
+          direction,
+          view.physicalSize,
+          view.devicePixelRatio,
+          view.padding.top,
+          view.padding.left,
+          view.padding.right,
+        );
+        if (metrics != _lastMetrics) {
+          _lastMetrics = metrics;
+          _keyboard = keyboard;
+          _safeBottom = safeBottom;
+          if (_isOpen) _scheduleReposition();
+        }
+        return AnimatedBuilder(
+          animation: _motion,
+          builder: (context, _) {
+            final progress = _unfold.value.clamp(0.0, 1.0);
+            return BeuiOverlay(
+              open: _isOpen,
+              barrier: true,
+              barrierColor: const Color(0x00000000),
+              barrierDismissible: true,
+              trapFocus: false,
+              onDismiss: () => _setOpen(false, restoreFocus: _focusInsidePanel),
+              enterDuration: Duration(milliseconds: reduced ? 120 : 200),
+              exitDuration: Duration(milliseconds: reduced ? 120 : 200),
+              overlayBuilder: (context, animation, link) =>
+                  _buildPanel(context, animation, link, progress),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // Keep content laid out for measurement; it is not animated.
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    child: Offstage(
+                      child: _Unbounded(
+                        width: _panelWidth,
+                        child: KeyedSubtree(
+                          key: _measureKey,
+                          child: _OptionColumn(
+                            options: widget.options,
+                            value: _value,
+                            active: -1,
+                            colors: colors,
+                            clock: null,
+                            reduce: true,
+                            togetherReveal: true,
+                            onHover: (_) {},
+                            onTap: (_) {},
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                  KeyedSubtree(
+                    key: _triggerKey,
+                    child: _buildTrigger(colors, progress),
+                  ),
+                ],
               ),
-              KeyedSubtree(
-                key: _triggerKey,
-                child: _buildTrigger(colors, progress),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -1013,7 +1154,7 @@ class _BeuiSelectState extends State<BeuiSelect>
   BorderRadius _triggerCorners(double near, double radius) {
     final r = Radius.circular(radius);
     final n = Radius.circular(near);
-    return _placement == _Placement.top
+    return _placed.side == _Placement.top
         ? BorderRadius.only(
             topLeft: n,
             topRight: n,
@@ -1042,9 +1183,11 @@ class _BeuiSelectState extends State<BeuiSelect>
     double progress,
   ) {
     final colors = BeuiColors.resolve(context);
-    final isTop = _placement == _Placement.top;
-    final width = _panelWidth;
-    final offsetX = _compactPanelOffsetX(context);
+    final isTop = _placed.side == _Placement.top;
+    final width = _placed.maxWidth.isFinite
+        ? math.min(_panelWidth, _placed.maxWidth)
+        : _panelWidth;
+    final offsetX = _placed.offsetX;
     // The panel hangs off the trigger's leading edge: left in LTR, right in RTL.
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final targetAnchor = isTop
@@ -1151,7 +1294,10 @@ class _BeuiSelectState extends State<BeuiSelect>
           constraints: BoxConstraints(
             minWidth: width,
             maxWidth: width,
-            maxHeight: _room,
+            // Reserve 2px for the panel's top and bottom border.
+            maxHeight: _placed.room.isFinite
+                ? math.max(0.0, _placed.room - 2)
+                : double.infinity,
           ),
           child: _ListScroll(child: content),
         ),
