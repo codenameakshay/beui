@@ -106,7 +106,6 @@ Widget beuiSliderFocusRing({
 mixin BeuiSliderFocusRingMixin<W extends StatefulWidget>
     on State<W>, BeuiInputModalityAware<W> {
   bool _showFocusRing = false;
-  bool _pendingPointerFocus = false;
 
   /// True while the keyboard focus outline should paint.
   bool get showSliderFocusRing => _showFocusRing;
@@ -116,18 +115,13 @@ mixin BeuiSliderFocusRingMixin<W extends StatefulWidget>
   /// Clears the ring even when [focusNode] already had focus, matching
   /// upstream's `focusFromPointer`.
   void focusSliderFromPointer(FocusNode focusNode) {
-    if (!focusNode.hasFocus) {
-      _pendingPointerFocus = true;
-      focusNode.requestFocus();
-    }
+    focusNode.requestFocus();
     if (_showFocusRing) setState(() => _showFocusRing = false);
   }
 
   /// Wires `Focus.onFocusChange`.
   void handleSliderFocusChange(bool hasFocus) {
-    final suppressed = _pendingPointerFocus;
-    _pendingPointerFocus = false;
-    final next = hasFocus && !suppressed && focusFromKeyboard;
+    final next = hasFocus && focusFromKeyboard;
     if (next != _showFocusRing) setState(() => _showFocusRing = next);
   }
 

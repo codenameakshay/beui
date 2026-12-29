@@ -1231,9 +1231,19 @@ class _TodoStatusIcon extends StatefulWidget {
 
 class _TodoStatusIconState extends State<_TodoStatusIcon>
     with TickerProviderStateMixin {
-  AnimationController? _spin;
-  SingleMotionController? _settle;
-  bool _settling = false;
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: _spinPeriod,
+  );
+  // Takes the ring back to rest when it stops spinning.
+  late final SingleMotionController _settle = SingleMotionController(
+    vsync: this,
+    motion: beuiSpringLayout,
+    initialValue: 0,
+  );
+
+  /// How far the ring has turned from its resting -90 degrees.
+  double get _turns => _spin.isAnimating ? _spin.value : _settle.value;
 
   bool get _shouldSpin =>
       widget.status == BeuiTodoItemStatus.inProgress &&
@@ -1257,63 +1267,32 @@ class _TodoStatusIconState extends State<_TodoStatusIcon>
   }
 
   void _startSpin() {
-    final start = _settling
-        ? (_settle!.value % 1.0)
-        : ((_spin?.value ?? 0.0) % 1.0);
-    _settle?.stop();
-    _settling = false;
-    _spin ??= AnimationController(vsync: this, duration: _spinPeriod);
-    if (!_spin!.isAnimating) {
-      _spin!
-        ..value = start
-        ..repeat();
-    }
+    if (_spin.isAnimating) return;
+    // From where the ring is, so an item that comes straight back never jumps.
+    final from = _settle.value % 1.0;
+    _settle.stop();
+    _spin
+      ..value = from
+      ..repeat();
   }
 
   void _stopSpin() {
-    final spin = _spin;
-    if (spin == null && !_settling) return;
+    if (_spin.isAnimating) {
+      _settle.value = _spin.value;
+      _spin.stop();
+      if (!widget.reduce) _settle.animateTo(0);
+    }
     if (widget.reduce) {
-      _settle?.stop();
-      _settling = false;
-      spin?.stop();
-      spin?.value = 0;
-      return;
+      _settle
+        ..stop()
+        ..value = 0;
     }
-    final from = _settling
-        ? (_settle!.value % 1.0)
-        : ((spin?.value ?? 0.0) % 1.0);
-    spin?.stop();
-    if (from <= 0.001 || from >= 0.999) {
-      _settle?.stop();
-      _settling = false;
-      spin?.value = 0;
-      return;
-    }
-    // Spring the ring back to the resting -90° angle (0.0 or 1.0 turns) the
-    // short way around instead of snapping straight back on progress change or
-    // exit from in-progress.
-    final target = from > 0.5 ? 1.0 : 0.0;
-    _settle ??= SingleMotionController(
-      vsync: this,
-      motion: beuiSpringLayout,
-      initialValue: from,
-    );
-    _settling = true;
-    _settle!.value = from;
-    _settle!.animateTo(target).then((_) {
-      if (!mounted || _shouldSpin) return;
-      setState(() {
-        _settling = false;
-        _spin?.value = 0;
-      });
-    }, onError: (_) {});
   }
 
   @override
   void dispose() {
-    _spin?.dispose();
-    _settle?.dispose();
+    _spin.dispose();
+    _settle.dispose();
     super.dispose();
   }
 
@@ -1412,17 +1391,12 @@ class _TodoStatusIconState extends State<_TodoStatusIcon>
     // Margin mx-0.5 → 2px horizontal padding.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: _spin != null && _shouldSpin
-          ? AnimatedBuilder(
-              animation: _spin!,
-              builder: (context, _) => animated(_spin!.value),
-            )
-          : _settle != null && _settling
-          ? AnimatedBuilder(
-              animation: _settle!,
-              builder: (context, _) => animated(_settle!.value),
-            )
-          : animated(0),
+      // One tree whether it spins or not: swapping it would restart the check
+      // and the arc half way through.
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_spin, _settle]),
+        builder: (context, _) => animated(_turns),
+      ),
     );
   }
 }

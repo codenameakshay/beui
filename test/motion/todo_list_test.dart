@@ -928,6 +928,39 @@ void main() {
       },
     );
 
+    testWidgets('a spinning item draws its check, not all at once', (
+      tester,
+    ) async {
+      double check() {
+        for (final paint in tester.widgetList<CustomPaint>(
+          find.descendant(
+            of: find.byType(BeuiTodoList),
+            matching: find.byType(CustomPaint),
+          ),
+        )) {
+          try {
+            return (paint.painter as dynamic).checkProgress as double;
+          } on NoSuchMethodError {
+            continue;
+          }
+        }
+        fail('no status icon');
+      }
+
+      await tester.pumpWidget(
+        _host(items: _sample(a: BeuiTodoItemStatus.inProgress)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpWidget(
+        _host(items: _sample(a: BeuiTodoItemStatus.completed)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(check(), lessThan(0.9));
+      await tester.pumpAndSettle();
+      expect(check(), 1);
+    });
+
     testWidgets('leaving and re-entering inProgress does not jump on exit', (
       tester,
     ) async {

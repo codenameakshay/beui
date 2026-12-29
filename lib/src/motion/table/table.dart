@@ -823,15 +823,14 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
           builder: (context, constraints) {
             Widget buildTable(_ResolvedTableLayout resolved) {
               final contentWidth = resolved.tableWidth;
-              final headerHeight =
-                  widget.rowHeight +
-                  (widget.sizing == BeuiTableSizing.intrinsic
-                      ? _tableRuleWidth / 2
-                      : 0);
               // A parent with less room than `height` gets a shorter body.
               final bodyHeight = math.max(
                 0.0,
-                math.min(widget.height, constraints.maxHeight) - headerHeight,
+                math.min(widget.height, constraints.maxHeight) -
+                    widget.rowHeight -
+                    (widget.sizing == BeuiTableSizing.intrinsic
+                        ? _tableRuleWidth / 2
+                        : 0),
               );
 
               return SingleChildScrollView(
