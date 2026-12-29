@@ -246,6 +246,8 @@ const List<ExploreEntry> kComponents = [
     blurb:
         'A four-button navigation bar with a raised center button that fans out three quick actions.',
     builder: arcDockDemo,
+  ),
+  ExploreEntry(
     title: 'Volvelle',
     slug: 'volvelle',
     section: ExploreSection.components,
