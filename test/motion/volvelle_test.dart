@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:beui/beui.dart';
 import 'package:beui/src/motion/_volvelle_geometry.dart';
+import 'package:beui/src/motion/_volvelle_wheel.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -624,6 +625,72 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Space held, aimed with the mouse, chooses on release', (
+    tester,
+  ) async {
+    final chosen = <String>[];
+    await tester.pumpWidget(
+      _app(items: _sampleItems(), onChoose: (item, _) => chosen.add(item.name)),
+    );
+    final box = tester.getRect(find.byType(BeuiVolvelle));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    // The middle of the third of four pieces.
+    await mouse.moveTo(
+      _polar(box.center, box.width, 115, 2.5 / 4 * 2 * math.pi),
+    );
+    await tester.pump();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+    await _settle(tester);
+    expect(chosen, ['Tasks']);
+  });
+
+  testWidgets('measures its words again when a font arrives', (tester) async {
+    await tester.pumpWidget(_app(items: _sampleItems()));
+    await _settle(tester);
+    VolvelleWheel wheel() => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.painter)
+        .whereType<VolvellePainter>()
+        .single
+        .wheel;
+    var repaints = 0;
+    void count() => repaints++;
+    wheel().addListener(count);
+    await tester.binding.handleSystemMessage({'type': 'fontsChange'});
+    wheel().removeListener(count);
+    expect(repaints, greaterThan(0));
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'every choice reaches a screen reader, with the focus on the menu',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(_app(items: _sampleItems()));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      final nodes = tester.semantics.simulatedAccessibilityTraversal().toList();
+      final labels = [for (final node in nodes) node.label];
+      expect(
+        labels,
+        containsAll(['Mail. 3 unread messages', 'Book. 30m next free slot']),
+      );
+      final focused = find.semantics
+          .byPredicate((n) => n.flagsCollection.isFocused == Tristate.isTrue)
+          .evaluate();
+      expect(focused.single.label, 'Choose a destination');
+      handle.dispose();
     },
   );
 }

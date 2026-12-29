@@ -198,6 +198,7 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
     super.initState();
     _selectedId = widget.defaultValue;
     WidgetsBinding.instance.addObserver(this);
+    PaintingBinding.instance.systemFonts.addListener(_onFontsChanged);
     _buttonFocusNode.addListener(_onButtonFocusChanged);
     _menuFocusNode.addListener(_onMenuFocusChanged);
   }
@@ -265,6 +266,11 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
       wheel.hide(null);
       wheel.heldBy = '';
     }
+  }
+
+  /// Letters are placed by measured widths, and a font can arrive late.
+  void _onFontsChanged() {
+    if (mounted) _wheel?.remeasure();
   }
 
   void _onButtonFocusChanged() {
@@ -391,7 +397,10 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
       wheel.update(_makeConfig(context));
     }
     if (wheel.open) {
-      wheel.pointAt(e.localPosition, _lastSize);
+      // Counts as a move for Space too: held, it chooses what the mouse aims at.
+      if (wheel.pointAt(e.localPosition, _lastSize) > volvelleHub * 0.72) {
+        wheel.heldMoved = true;
+      }
     } else {
       wheel.setHover(wheel.hitsPill(e.localPosition, _lastSize));
     }
@@ -523,6 +532,7 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    PaintingBinding.instance.systemFonts.removeListener(_onFontsChanged);
     _buttonFocusNode
       ..removeListener(_onButtonFocusChanged)
       ..dispose();
@@ -659,13 +669,22 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
                             height: 1,
                             child: Focus(
                               focusNode: _menuFocusNode,
-                              child: Semantics(
-                                container: true,
-                                explicitChildNodes: true,
-                                label: t('menu'),
-                                // Read out as the arrow keys move through it.
-                                value: _aimLabel(wheel),
-                                hint: t('instructions'),
+                              // The menu says itself that it has the focus:
+                              // Focus would say so on a node without a name.
+                              includeSemantics: false,
+                              child: ListenableBuilder(
+                                listenable: _menuFocusNode,
+                                builder: (context, child) => Semantics(
+                                  container: true,
+                                  explicitChildNodes: true,
+                                  focusable: true,
+                                  focused: _menuFocusNode.hasPrimaryFocus,
+                                  label: t('menu'),
+                                  // Read out as the arrow keys move through it.
+                                  value: _aimLabel(wheel),
+                                  hint: t('instructions'),
+                                  child: child,
+                                ),
                                 child: OverflowBox(
                                   alignment: Alignment.topLeft,
                                   minWidth: 0,

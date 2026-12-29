@@ -844,6 +844,9 @@ class VolvelleWheel extends ChangeNotifier {
     select(next.value, duringBuild: duringBuild);
   }
 
+  /// Measures every word again, once a font has arrived.
+  void remeasure() => _rebuild(_config.items);
+
   static Object _computeSignature(VolvelleWheelConfig c) => (
     Object.hashAll(
       c.items.map(
