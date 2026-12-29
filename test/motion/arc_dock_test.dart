@@ -72,9 +72,9 @@ void main() {
 
         final plus = _findSemantics(tester, 'Create');
         expect(plus.flagsCollection.isExpanded, Tristate.isFalse);
-        expect(find.bySemanticsLabel('Draft'), findsNothing);
-        expect(find.bySemanticsLabel('Capture'), findsNothing);
-        expect(find.bySemanticsLabel('Voice'), findsNothing);
+        expect(find.semantics.byLabel('Draft'), findsNothing);
+        expect(find.semantics.byLabel('Capture'), findsNothing);
+        expect(find.semantics.byLabel('Voice'), findsNothing);
 
         final discover = _findSemantics(tester, 'Discover');
         expect(discover.flagsCollection.isSelected, Tristate.isTrue);
@@ -103,7 +103,7 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
 
-        expect(find.bySemanticsLabel('Draft'), findsNothing);
+        expect(find.semantics.byLabel('Draft'), findsNothing);
         expect(
           tester
               .getSemantics(find.bySemanticsLabel('Create').last)
@@ -201,7 +201,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.bySemanticsLabel('Close'));
         await tester.pumpAndSettle();
-        expect(find.bySemanticsLabel('Draft'), findsNothing);
+        expect(find.semantics.byLabel('Draft'), findsNothing);
       } finally {
         handle.dispose();
       }
@@ -240,7 +240,7 @@ void main() {
 
       await tester.tap(find.bySemanticsLabel('Voice'));
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Voice'), findsNothing);
+      expect(find.semantics.byLabel('Voice'), findsNothing);
     } finally {
       handle.dispose();
     }
@@ -266,7 +266,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(actions.length, 1);
-        expect(find.bySemanticsLabel('Capture'), findsNothing);
+        expect(find.semantics.byLabel('Capture'), findsNothing);
       } finally {
         handle.dispose();
       }
@@ -285,7 +285,7 @@ void main() {
 
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Draft'), findsNothing);
+      expect(find.semantics.byLabel('Draft'), findsNothing);
     } finally {
       handle.dispose();
     }
@@ -295,13 +295,13 @@ void main() {
     final handle = tester.ensureSemantics();
     try {
       await tester.pumpWidget(_wrap(const BeuiArcDock(items: [])));
-      expect(find.bySemanticsLabel('Dock'), findsNothing);
+      expect(find.semantics.byLabel('Dock'), findsNothing);
 
       final actions = _customActions();
       await tester.pumpWidget(
         _wrap(BeuiArcDock(actions: [actions[0], actions[0], actions[1]])),
       );
-      expect(find.bySemanticsLabel('Dock'), findsNothing);
+      expect(find.semantics.byLabel('Dock'), findsNothing);
 
       await tester.pumpWidget(
         _wrap(BeuiArcDock(items: _customItems(), actions: actions)),
@@ -520,4 +520,88 @@ void main() {
       await gesture.removePointer();
     },
   );
+
+  testWidgets('a screen reader can choose a tool, in the order it sees', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final chosen = <String>[];
+    await tester.pumpWidget(_wrap(BeuiArcDock(onAction: chosen.add)));
+    await tester.pumpAndSettle();
+    tester.semantics.tap(find.semantics.byLabel('Create'));
+    await tester.pumpAndSettle();
+    final names = [
+      for (final node in tester.semantics.simulatedAccessibilityTraversal())
+        if (node.label.isNotEmpty) node.label,
+    ];
+    expect(names.where((name) => name != 'Dock' && name != 'Create'), [
+      'Discover',
+      'Layers',
+      'Close',
+      'Draft',
+      'Capture',
+      'Voice',
+      'Messages',
+      'Studio',
+    ]);
+    tester.semantics.tap(find.semantics.byLabel('Voice'));
+    await tester.pumpAndSettle();
+    expect(chosen, ['voice']);
+    handle.dispose();
+  });
+
+  testWidgets('a press dragged off a tool is forgotten', (tester) async {
+    final chosen = <String>[];
+    await tester.pumpWidget(_wrap(BeuiArcDock(onAction: chosen.add)));
+    await tester.pumpAndSettle();
+    final dock = tester.getRect(find.byType(BeuiArcDock));
+    // The middle of the button, and the first tool up and left of it.
+    final center = Offset(dock.center.dx, dock.top + 85);
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    final press = await tester.startGesture(center + const Offset(-50, -25));
+    await press.moveBy(const Offset(0, -120));
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(chosen, isEmpty);
+    _findFocusNode(tester, 'ArcDockTool(voice)').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(chosen, ['voice']);
+  });
+
+  testWidgets('Escape closes a fan that a press opened', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_wrap(const BeuiArcDock()));
+    await tester.pumpAndSettle();
+    final dock = tester.getRect(find.byType(BeuiArcDock));
+    await tester.tapAt(Offset(dock.center.dx, dock.top + 85));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Draft'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.semantics.byLabel('Draft'), findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('Tab goes left to right, through the tools', (tester) async {
+    await tester.pumpWidget(_wrap(const BeuiArcDock()));
+    await tester.pumpAndSettle();
+    final dock = tester.getRect(find.byType(BeuiArcDock));
+    await tester.tapAt(Offset(dock.center.dx, dock.top + 85));
+    await tester.pumpAndSettle();
+    final visited = <String?>[];
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      visited.add(FocusManager.instance.primaryFocus?.debugLabel);
+    }
+    expect(visited, [
+      'ArcDockTool(draft)',
+      'ArcDockTool(capture)',
+      'ArcDockTool(voice)',
+      'ArcDockTab(messages)',
+    ]);
+  });
 }

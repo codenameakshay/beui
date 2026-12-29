@@ -8,6 +8,8 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -15,8 +17,8 @@ import 'package:flutter/scheduler.dart';
 import '../theme/beui_colors.dart';
 import '_arc_dock_geometry.dart';
 import '_arc_dock_icons.dart';
+import '_oklab.dart';
 import '_solved_spring.dart';
-import '_stopwatch.dart';
 
 /// A spring's period in seconds, as the time [BeuiSolvedSpring.to] takes.
 double _period(double seconds) => (seconds * 5.2) / (2 * math.pi);
@@ -37,65 +39,6 @@ final double _kPressUp = _period(0.4);
 final double _kHoldDown = _period(0.12);
 final double _kHoldUp = _period(0.5);
 
-// ---------------------------------------------------------------------------
-// OKLab colour mixing (premultiplied, matching CSS `color-mix(in oklab, ...)`).
-// ---------------------------------------------------------------------------
-
-double _toLinear(double c) =>
-    c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
-
-double _toSrgb(double c) => c <= 0.0031308
-    ? c * 12.92
-    : 1.055 * math.pow(c, 1 / 2.4).toDouble() - 0.055;
-
-(double, double, double) _toOklab(Color color) {
-  final r = _toLinear(color.r);
-  final g = _toLinear(color.g);
-  final b = _toLinear(color.b);
-  double cbrt(double c) => math.pow(math.max(0, c), 1 / 3).toDouble();
-  final l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  final m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  final s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return (
-    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
-  );
-}
-
-Color _fromOklab(double lightness, double a, double b, double alpha) {
-  double cube(double c) => c * c * c;
-  final l = cube(lightness + 0.3963377774 * a + 0.2158037573 * b);
-  final m = cube(lightness - 0.1055613458 * a - 0.0638541728 * b);
-  final s = cube(lightness - 0.0894841775 * a - 1.2914855480 * b);
-  double channel(double c) => _toSrgb(c.clamp(0.0, 1.0)).clamp(0.0, 1.0);
-  return Color.from(
-    alpha: alpha.clamp(0.0, 1.0),
-    red: channel(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
-    green: channel(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-    blue: channel(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s),
-  );
-}
-
-/// Premultiplied `color-mix(in oklab, a wa, b)`, matching CSS Color 4.
-Color _mixOklab(Color a, double wa, Color b) {
-  final wb = 1 - wa;
-  final alpha = a.a * wa + b.a * wb;
-  if (alpha <= 0) return Colors.transparent;
-  if (b.a <= 0) return a.withValues(alpha: alpha);
-  if (a.a <= 0) return b.withValues(alpha: alpha);
-  final la = _toOklab(a);
-  final lb = _toOklab(b);
-  final ka = a.a * wa / alpha;
-  final kb = b.a * wb / alpha;
-  return _fromOklab(
-    la.$1 * ka + lb.$1 * kb,
-    la.$2 * ka + lb.$2 * kb,
-    la.$3 * ka + lb.$3 * kb,
-    alpha,
-  );
-}
-
 /// Resolved colours for one brightness and theme from `styles.ts`.
 @immutable
 class ArcDockPalette {
@@ -108,25 +51,25 @@ class ArcDockPalette {
     final foreground = colors.foreground;
 
     final base = dark
-        ? _mixOklab(primary, 0.05, card)
-        : _mixOklab(primary, 0.09, background);
+        ? beuiMixOklab(primary, 0.05, card)
+        : beuiMixOklab(primary, 0.09, background);
     final rim = dark
-        ? _mixOklab(primary, 0.16, card)
-        : _mixOklab(primary, 0.21, background);
+        ? beuiMixOklab(primary, 0.16, card)
+        : beuiMixOklab(primary, 0.21, background);
     final glint = dark
-        ? _mixOklab(foreground, 0.22, card)
-        : _mixOklab(background, 0.88, Colors.white);
+        ? beuiMixOklab(foreground, 0.22, card)
+        : beuiMixOklab(background, 0.88, Colors.white);
     final glass = dark
-        ? _mixOklab(primary, 0.23, card)
-        : _mixOklab(primary, 0.06, glint);
+        ? beuiMixOklab(primary, 0.23, card)
+        : beuiMixOklab(primary, 0.06, glint);
     final ice = dark
-        ? _mixOklab(primary, 0.67, card)
-        : _mixOklab(primary, 0.40, background);
+        ? beuiMixOklab(primary, 0.67, card)
+        : beuiMixOklab(primary, 0.40, background);
     final shadow = dark
         ? const Color.fromRGBO(0, 0, 0, 0.48)
-        : _mixOklab(primary, 0.18, Colors.transparent);
-    final glowCenter = _mixOklab(primary, 0.75, Colors.transparent);
-    final plusTop = _mixOklab(primary, 0.77, Colors.white);
+        : beuiMixOklab(primary, 0.18, Colors.transparent);
+    final glowCenter = beuiMixOklab(primary, 0.75, Colors.transparent);
+    final plusTop = beuiMixOklab(primary, 0.77, Colors.white);
 
     return ArcDockPalette._(
       dark: dark,
@@ -326,14 +269,12 @@ class ArcDockMachine extends ChangeNotifier {
        highlight = BeuiSolvedSpring(0),
        pressSpring = BeuiSolvedSpring(0) {
     _ticker = vsync.createTicker(_onTick);
-    _stopwatch = beuiStopwatch();
     if (initialCurrent >= 0 && initialCurrent < tabs.length) {
       tabs[initialCurrent].fill.set(1);
     }
   }
 
   late final Ticker _ticker;
-  late final Stopwatch _stopwatch;
 
   /// The three sheet reveal springs.
   final List<BeuiSolvedSpring> sheets;
@@ -461,7 +402,6 @@ class ArcDockMachine extends ChangeNotifier {
     notifyListeners();
     if (!busy && _ticker.isActive) {
       _ticker.stop();
-      _stopwatch.stop();
     }
   }
 
@@ -476,9 +416,6 @@ class ArcDockMachine extends ChangeNotifier {
   void _start() {
     if (_disposed || _ticker.isActive) return;
     _lastElapsed = Duration.zero;
-    _stopwatch
-      ..reset()
-      ..start();
     _ticker.start();
   }
 
@@ -486,7 +423,6 @@ class ArcDockMachine extends ChangeNotifier {
     if (_disposed) return;
     if (_ticker.isActive) {
       _ticker.stop();
-      _stopwatch.stop();
     }
     _stepAndNotify(0);
   }
@@ -701,7 +637,6 @@ class ArcDockMachine extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _ticker.dispose();
-    _stopwatch.stop();
     for (final tab in tabs) {
       tab.dispose();
     }
@@ -875,14 +810,14 @@ class ArcDockSurfacePainter extends CustomPainter {
         canvas.rotate(angleRad);
         canvas.scale(scale, scale);
 
-        final iceRadius = 1.05 + machine.pressSpring.x * 0.6;
-        final iceCenter = Alignment(0, (0.96 - 0.5) * 2);
-        final iceShader = RadialGradient(
-          center: iceCenter,
-          radius: iceRadius,
-          colors: [palette.lit, palette.ice, palette.glass, palette.glint],
-          stops: const [0.0, 0.55, 0.93, 1.0],
-        ).createShader(_coneBounds);
+        final iceShader = ui.Gradient.radial(
+          const Offset(0.5, 0.96),
+          1.05 + machine.pressSpring.x * 0.6,
+          [palette.lit, palette.ice, palette.glass, palette.glint],
+          const [0.0, 0.55, 0.93, 1.0],
+          TileMode.clamp,
+          _boxUnits(_coneBounds),
+        );
 
         final lipShader = LinearGradient(
           begin: Alignment.topCenter,
@@ -921,15 +856,25 @@ class ArcDockSurfacePainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// Stretches a gradient set out in a unit square over [box], as SVG does.
+  static Float64List _boxUnits(Rect box) => Float64List.fromList([
+    box.width, 0, 0, 0, //
+    0, box.height, 0, 0, //
+    0, 0, 1, 0, //
+    box.left, box.top, 0, 1, //
+  ]);
+
   void _paintSheet(Canvas canvas, Path path, {required double opacity}) {
     final bounds = path.getBounds();
     if (bounds.isEmpty) return;
-    final sheetShader = LinearGradient(
-      begin: const Alignment(-1, -1),
-      end: const Alignment(1, -0.2),
-      colors: [palette.base, palette.lit, palette.glint],
-      stops: const [0.0, 0.8, 1.0],
-    ).createShader(bounds);
+    final sheetShader = ui.Gradient.linear(
+      Offset.zero,
+      const Offset(1, 0.4),
+      [palette.base, palette.lit, palette.glint],
+      const [0.0, 0.8, 1.0],
+      TileMode.clamp,
+      _boxUnits(bounds),
+    );
 
     if (opacity < 0.999) {
       canvas.saveLayer(

@@ -6,7 +6,9 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart';
 
 import '../locale/beui_locale.dart';
@@ -358,6 +360,8 @@ class _ArcDockInnerState extends State<_ArcDockInner>
     } else {
       setState(() => _open = true);
       _machine.setOpen(true, reduced: _reduced);
+      // A press focuses the button too, so Escape closes what it opened.
+      _plusFocus.requestFocus();
     }
   }
 
@@ -375,12 +379,18 @@ class _ArcDockInnerState extends State<_ArcDockInner>
     widget.onChanged?.call(id);
   }
 
-  void _selectTool(int fallbackIndex) {
-    final toolIndex = _pressedTool ?? fallbackIndex;
+  void _selectTool(int index) {
     _pressedTool = null;
-    final id = _actionIds[toolIndex];
+    final id = _actionIds[index];
     _close();
     widget.onAction?.call(id);
+  }
+
+  /// Ends a press that did not become a tap.
+  void _dropTool() {
+    _pressedTool = null;
+    _machine.point(-1);
+    _machine.setPress(false);
   }
 
   void _moveAlong(List<String> ids, int index, int delta, bool isTool) {
@@ -493,18 +503,20 @@ class _ArcDockInnerState extends State<_ArcDockInner>
               child: Semantics(
                 container: true,
                 explicitChildNodes: true,
+                sortKey: const OrdinalSortKey(3),
                 label: _open ? t('create') : null,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
                     for (var i = 0; i < kArcDockTools.length; i++)
-                      _buildToolSlice(
+                      _buildToolTarget(
                         index: i,
                         id: actionIds[i],
-                        palette: palette,
                         t: t,
                         actionIds: actionIds,
                       ),
+                    for (var i = 0; i < kArcDockTools.length; i++)
+                      _buildToolSlice(index: i),
                     for (var i = 0; i < kArcDockTools.length; i++)
                       _buildToolRider(
                         index: i,
@@ -529,91 +541,94 @@ class _ArcDockInnerState extends State<_ArcDockInner>
       child: _buildPlusButton(palette: palette, t: t),
     );
 
-    return SizedBox(
-      width: kArcDockBarWidth,
-      height: kArcDockHeight,
-      child: MouseRegion(
-        hitTestBehavior: HitTestBehavior.deferToChild,
-        onHover: (event) {
-          if (event.kind.name == 'mouse') {
-            final local = _toDockLocal(event.position);
-            if (local != null) _machine.look(local);
-          }
-        },
-        onExit: (_) => _machine.look(null),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            surface,
-            Positioned(
-              left: 0,
-              right: 0,
-              top: barTop,
-              height: kArcDockBarHeight,
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                child: SizedBox(
-                  key: _dockKey,
-                  width: kArcDockBarWidth,
-                  height: kArcDockBarHeight,
-                  child: Padding(
-                    padding: const EdgeInsets.all(kArcDockPad),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildTab(
-                              index: 0,
-                              id: pageIds[0],
-                              selected: current == 0,
-                              palette: palette,
-                              t: t,
-                              pageIds: pageIds,
-                            ),
-                            const SizedBox(width: kArcDockGap),
-                            _buildTab(
-                              index: 1,
-                              id: pageIds[1],
-                              selected: current == 1,
-                              palette: palette,
-                              t: t,
-                              pageIds: pageIds,
-                            ),
-                          ],
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildTab(
-                              index: 2,
-                              id: pageIds[2],
-                              selected: current == 2,
-                              palette: palette,
-                              t: t,
-                              pageIds: pageIds,
-                            ),
-                            const SizedBox(width: kArcDockGap),
-                            _buildTab(
-                              index: 3,
-                              id: pageIds[3],
-                              selected: current == 3,
-                              palette: palette,
-                              t: t,
-                              pageIds: pageIds,
-                            ),
-                          ],
-                        ),
-                      ],
+    return FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: SizedBox(
+        width: kArcDockBarWidth,
+        height: kArcDockHeight,
+        child: MouseRegion(
+          hitTestBehavior: HitTestBehavior.deferToChild,
+          onHover: (event) {
+            if (event.kind == PointerDeviceKind.mouse) {
+              final local = _toDockLocal(event.position);
+              if (local != null) _machine.look(local);
+            }
+          },
+          onExit: (_) => _machine.look(null),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              surface,
+              Positioned(
+                left: 0,
+                right: 0,
+                top: barTop,
+                height: kArcDockBarHeight,
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  child: SizedBox(
+                    key: _dockKey,
+                    width: kArcDockBarWidth,
+                    height: kArcDockBarHeight,
+                    child: Padding(
+                      padding: const EdgeInsets.all(kArcDockPad),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildTab(
+                                index: 0,
+                                id: pageIds[0],
+                                selected: current == 0,
+                                palette: palette,
+                                t: t,
+                                pageIds: pageIds,
+                              ),
+                              const SizedBox(width: kArcDockGap),
+                              _buildTab(
+                                index: 1,
+                                id: pageIds[1],
+                                selected: current == 1,
+                                palette: palette,
+                                t: t,
+                                pageIds: pageIds,
+                              ),
+                            ],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildTab(
+                                index: 2,
+                                id: pageIds[2],
+                                selected: current == 2,
+                                palette: palette,
+                                t: t,
+                                pageIds: pageIds,
+                              ),
+                              const SizedBox(width: kArcDockGap),
+                              _buildTab(
+                                index: 3,
+                                id: pageIds[3],
+                                selected: current == 3,
+                                palette: palette,
+                                t: t,
+                                pageIds: pageIds,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            toolsGroup,
-            plusButton,
-          ],
+              toolsGroup,
+              plusButton,
+            ],
+          ),
         ),
       ),
     );
@@ -635,99 +650,109 @@ class _ArcDockInnerState extends State<_ArcDockInner>
     final targetColor = active ? palette.inkOn : palette.ink;
     final radius = BorderRadius.circular(kArcDockCorner);
 
+    // Left tiles, button, tools, right tiles: the source's order.
+    final order = index < 2 ? index : index + 4;
     return KeyedSubtree(
       key: ValueKey('tab-$id'),
-      child: BeuiFocusableDetector(
-        focusNode: focusNode,
-        mouseCursor: SystemMouseCursors.click,
-        onShowFocusHighlight: (show) {
-          final changed = show ? _focusedTabs.add(id) : _focusedTabs.remove(id);
-          if (changed) setState(() {});
-        },
-        onShowHoverHighlight: (show) {
-          final changed = show ? _hoveredTabs.add(id) : _hoveredTabs.remove(id);
-          if (changed) setState(() {});
-        },
-        onFocusChange: (focused) {
-          if (focused) {
-            _focusedTabId = id;
-          } else if (_focusedTabId == id) {
-            _focusedTabId = null;
-          }
-        },
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.arrowRight): _NextIntent(),
-          SingleActivator(LogicalKeyboardKey.arrowLeft): _PrevIntent(),
-          SingleActivator(LogicalKeyboardKey.escape): _CloseIntent(),
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: {
-          _NextIntent: CallbackAction<_NextIntent>(
-            onInvoke: (_) {
-              _pressedTool = null;
-              _moveAlong(pageIds, index, 1, false);
-              return null;
-            },
-          ),
-          _PrevIntent: CallbackAction<_PrevIntent>(
-            onInvoke: (_) {
-              _pressedTool = null;
-              _moveAlong(pageIds, index, -1, false);
-              return null;
-            },
-          ),
-          _CloseIntent: CallbackAction<_CloseIntent>(
-            onInvoke: (_) {
-              if (_open) _close();
-              return null;
-            },
-          ),
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _selectTab(index, fromPointer: false);
-              return null;
-            },
-          ),
-        },
+      child: FocusTraversalOrder(
+        order: NumericFocusOrder(order.toDouble()),
         child: Semantics(
+          container: true,
+          sortKey: OrdinalSortKey(order.toDouble()),
           button: true,
           selected: selected,
           label: label,
           onTap: () => _selectTab(index, fromPointer: false),
-          child: BeuiFocusRing(
-            focused: _focusedTabs.contains(id),
-            color: palette.focus,
-            offset: 2,
-            borderRadius: radius,
-            child: Listener(
-              onPointerDown: (e) {
-                final local = e.localPosition;
-                _machine.hold(
-                  index,
-                  tip: Offset(
-                    local.dx - kArcDockTile / 2,
-                    local.dy - kArcDockTile / 2,
-                  ),
-                );
-              },
-              onPointerUp: (_) => _machine.hold(index),
-              onPointerCancel: (_) => _machine.hold(index),
-              child: MouseRegion(
-                onExit: (_) => _machine.hold(index),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _selectTab(index, fromPointer: true),
-                  child: SizedBox(
-                    width: kArcDockTile,
-                    height: kArcDockTile,
-                    child: _TileSurface(
-                      iconState: iconState,
-                      palette: palette,
-                      radius: radius,
-                      targetColor: targetColor,
-                      icon: item?.icon,
-                      builtInId: item == null ? kArcDockTabIds[index] : null,
+          child: BeuiFocusableDetector(
+            focusNode: focusNode,
+            mouseCursor: SystemMouseCursors.click,
+            onShowFocusHighlight: (show) {
+              final changed = show
+                  ? _focusedTabs.add(id)
+                  : _focusedTabs.remove(id);
+              if (changed) setState(() {});
+            },
+            onShowHoverHighlight: (show) {
+              final changed = show
+                  ? _hoveredTabs.add(id)
+                  : _hoveredTabs.remove(id);
+              if (changed) setState(() {});
+            },
+            onFocusChange: (focused) {
+              if (focused) {
+                _focusedTabId = id;
+              } else if (_focusedTabId == id) {
+                _focusedTabId = null;
+              }
+            },
+            shortcuts: const {
+              SingleActivator(LogicalKeyboardKey.arrowRight): _NextIntent(),
+              SingleActivator(LogicalKeyboardKey.arrowLeft): _PrevIntent(),
+              SingleActivator(LogicalKeyboardKey.escape): _CloseIntent(),
+              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            },
+            actions: {
+              _NextIntent: CallbackAction<_NextIntent>(
+                onInvoke: (_) {
+                  _moveAlong(pageIds, index, 1, false);
+                  return null;
+                },
+              ),
+              _PrevIntent: CallbackAction<_PrevIntent>(
+                onInvoke: (_) {
+                  _moveAlong(pageIds, index, -1, false);
+                  return null;
+                },
+              ),
+              _CloseIntent: CallbackAction<_CloseIntent>(
+                onInvoke: (_) {
+                  if (_open) _close();
+                  return null;
+                },
+              ),
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) {
+                  _selectTab(index, fromPointer: false);
+                  return null;
+                },
+              ),
+            },
+            child: BeuiFocusRing(
+              focused: _focusedTabs.contains(id),
+              color: palette.focus,
+              offset: 2,
+              borderRadius: radius,
+              child: Listener(
+                onPointerDown: (e) {
+                  final local = e.localPosition;
+                  _machine.hold(
+                    index,
+                    tip: Offset(
+                      local.dx - kArcDockTile / 2,
+                      local.dy - kArcDockTile / 2,
+                    ),
+                  );
+                },
+                onPointerUp: (_) => _machine.hold(index),
+                onPointerCancel: (_) => _machine.hold(index),
+                child: MouseRegion(
+                  onExit: (_) => _machine.hold(index),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    onTap: () => _selectTab(index, fromPointer: true),
+                    child: SizedBox(
+                      width: kArcDockTile,
+                      height: kArcDockTile,
+                      child: _TileSurface(
+                        iconState: iconState,
+                        palette: palette,
+                        radius: radius,
+                        targetColor: targetColor,
+                        icon: item?.icon,
+                        builtInId: item == null ? kArcDockTabIds[index] : null,
+                      ),
                     ),
                   ),
                 ),
@@ -746,143 +771,149 @@ class _ArcDockInnerState extends State<_ArcDockInner>
     final label = t(_open ? 'close' : 'create');
     final radius = BorderRadius.circular(kArcDockPlus);
 
-    return Semantics(
-      button: true,
-      expanded: _open,
-      label: label,
-      onTap: _toggleOpen,
-      child: BeuiFocusableDetector(
-        focusNode: _plusFocus,
-        mouseCursor: SystemMouseCursors.click,
-        onShowFocusHighlight: (show) {
-          if (_plusFocused != show) setState(() => _plusFocused = show);
-        },
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.escape): _CloseIntent(),
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: {
-          _CloseIntent: CallbackAction<_CloseIntent>(
-            onInvoke: (_) {
-              if (_open) _close();
-              return null;
-            },
-          ),
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _toggleOpen();
-              return null;
-            },
-          ),
-        },
-        child: BeuiFocusRing(
-          focused: _plusFocused,
-          color: palette.focus,
-          offset: 2,
-          borderRadius: radius,
-          child: Listener(
-            onPointerDown: (_) {
-              if (!_plusPressed) setState(() => _plusPressed = true);
-            },
-            onPointerUp: (_) {
-              if (_plusPressed) setState(() => _plusPressed = false);
-            },
-            onPointerCancel: (_) {
-              if (_plusPressed) setState(() => _plusPressed = false);
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggleOpen,
-              child: Container(
-                width: 2 * kArcDockPlus,
-                height: 2 * kArcDockPlus,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [palette.plusTop, palette.lit],
-                    stops: const [0.0, 0.88],
+    return FocusTraversalOrder(
+      order: const NumericFocusOrder(2),
+      child: Semantics(
+        container: true,
+        sortKey: const OrdinalSortKey(2),
+        button: true,
+        expanded: _open,
+        label: label,
+        onTap: _toggleOpen,
+        child: BeuiFocusableDetector(
+          focusNode: _plusFocus,
+          mouseCursor: SystemMouseCursors.click,
+          onShowFocusHighlight: (show) {
+            if (_plusFocused != show) setState(() => _plusFocused = show);
+          },
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.escape): _CloseIntent(),
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: {
+            _CloseIntent: CallbackAction<_CloseIntent>(
+              onInvoke: (_) {
+                if (_open) _close();
+                return null;
+              },
+            ),
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _toggleOpen();
+                return null;
+              },
+            ),
+          },
+          child: BeuiFocusRing(
+            focused: _plusFocused,
+            color: palette.focus,
+            offset: 2,
+            borderRadius: radius,
+            child: Listener(
+              onPointerDown: (_) {
+                if (!_plusPressed) setState(() => _plusPressed = true);
+              },
+              onPointerUp: (_) {
+                if (_plusPressed) setState(() => _plusPressed = false);
+              },
+              onPointerCancel: (_) {
+                if (_plusPressed) setState(() => _plusPressed = false);
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: _toggleOpen,
+                child: Container(
+                  width: 2 * kArcDockPlus,
+                  height: 2 * kArcDockPlus,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [palette.plusTop, palette.lit],
+                      stops: const [0.0, 0.88],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.shadow,
+                        offset: const Offset(0, 6),
+                        blurRadius: 10,
+                        spreadRadius: -2,
+                      ),
+                      BoxShadow(
+                        color: palette.shadow,
+                        offset: const Offset(0, 1),
+                        blurRadius: 2,
+                      ),
+                    ],
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadow,
-                      offset: const Offset(0, 6),
-                      blurRadius: 10,
-                      spreadRadius: -2,
-                    ),
-                    BoxShadow(
-                      color: palette.shadow,
-                      offset: const Offset(0, 1),
-                      blurRadius: 2,
-                    ),
-                  ],
-                ),
-                child: ClipOval(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (!_reduced)
-                        IgnorePointer(
-                          child: AnimatedSlide(
-                            offset: _plusPressed
-                                ? Offset.zero
-                                : const Offset(0, 1),
-                            duration: Duration(
-                              milliseconds: _plusPressed ? 160 : 240,
+                  child: ClipOval(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (!_reduced)
+                          IgnorePointer(
+                            child: AnimatedSlide(
+                              offset: _plusPressed
+                                  ? Offset.zero
+                                  : const Offset(0, 1),
+                              duration: Duration(
+                                milliseconds: _plusPressed ? 160 : 240,
+                              ),
+                              curve: beuiEaseOut,
+                              child: const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Color(0x00FFFFFF),
+                                      Color(0x38FFFFFF),
+                                      Color(0x99FFFFFF),
+                                    ],
+                                    stops: [0.0, 0.45, 1.0],
+                                  ),
+                                ),
+                              ),
                             ),
-                            curve: beuiEaseOut,
-                            child: const DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Color(0x00FFFFFF),
-                                    Color(0x38FFFFFF),
-                                    Color(0x99FFFFFF),
-                                  ],
-                                  stops: [0.0, 0.45, 1.0],
+                          ),
+                        IgnorePointer(
+                          child: CustomPaint(
+                            painter: ArcDockInsetShadowPainter(
+                              borderRadius: radius,
+                              shadows: const [
+                                (
+                                  offset: Offset.zero,
+                                  blur: 5,
+                                  spread: 2,
+                                  color: Color(0x42FFFFFF),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Center(
+                          child: AnimatedBuilder(
+                            animation: _machine,
+                            builder: (_, child) => Transform.rotate(
+                              angle: _machine.plusRotationRad,
+                              child: child,
+                            ),
+                            child: SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: CustomPaint(
+                                painter: _PlusGlyphPainter(
+                                  color: palette.primaryForeground,
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      IgnorePointer(
-                        child: CustomPaint(
-                          painter: ArcDockInsetShadowPainter(
-                            borderRadius: radius,
-                            shadows: const [
-                              (
-                                offset: Offset.zero,
-                                blur: 5,
-                                spread: 2,
-                                color: Color(0x42FFFFFF),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Center(
-                        child: AnimatedBuilder(
-                          animation: _machine,
-                          builder: (_, child) => Transform.rotate(
-                            angle: _machine.plusRotationRad,
-                            child: child,
-                          ),
-                          child: SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CustomPaint(
-                              painter: _PlusGlyphPainter(
-                                color: palette.primaryForeground,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -893,144 +924,139 @@ class _ArcDockInnerState extends State<_ArcDockInner>
     );
   }
 
-  Widget _buildToolSlice({
+  /// Where a screen reader and the keyboard find tool [index]. It lies under the
+  /// slices, which take every press.
+  Widget _buildToolTarget({
     required int index,
     required String id,
-    required ArcDockPalette palette,
     required BeuiTranslator t,
     required List<String> actionIds,
   }) {
-    final action = widget.actions?[index];
-    final label = action?.label ?? t(kArcDockTools[index].id);
+    final label = widget.actions?[index].label ?? t(kArcDockTools[index].id);
     final focusNode = _focusForTool(id);
     final at = kArcDockTools[index].at;
     final restX = kArcDockArc + kArcDockOrbit * math.cos(at);
     final restY = kArcDockArc - kArcDockOrbit * math.sin(at);
     const semanticSize = 48.0;
-
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // Full pie-sector hit area matching CSS `clip-path: third(at)`.
-        Positioned(
-          left: 0,
-          top: 0,
-          width: 2 * kArcDockArc,
-          height: kArcDockArc,
-          child: ClipPath(
-            clipper: _ThirdClipper(at),
-            child: ExcludeSemantics(
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                onEnter: (_) {
-                  if (_open) _machine.point(index);
-                },
-                onExit: (_) {
-                  if (!_open) return;
-                  _machine.point(-1);
-                  _machine.setPress(false);
-                },
-                child: Listener(
-                  onPointerDown: (e) {
-                    final local = _toDockLocal(e.position);
-                    final tool = local == null
-                        ? index
-                        : _machine.toolAt(local, index);
-                    _pressedTool = tool;
-                    _machine.point(tool);
-                    _machine.setPress(true);
-                  },
-                  onPointerCancel: (_) {
-                    _pressedTool = null;
-                    _machine.point(-1);
-                    _machine.setPress(false);
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _selectTool(index),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        // Accessible & focusable target positioned at the tool's resting icon.
-        Positioned(
-          left: restX - semanticSize / 2,
-          top: restY - semanticSize / 2,
-          width: semanticSize,
-          height: semanticSize,
-          child: IgnorePointer(
-            child: KeyedSubtree(
-              key: ValueKey('tool-$id'),
-              child: BeuiFocusableDetector(
-                enabled: _open,
-                focusNode: focusNode,
-                onShowFocusHighlight: (show) {
-                  final changed = show
-                      ? _focusedTools.add(id)
-                      : _focusedTools.remove(id);
-                  if (changed) setState(() {});
-                },
-                onFocusChange: (focused) {
-                  if (focused) {
-                    _focusedToolId = id;
-                    // Keyboard focus lands the tools at once; a press leaves sweep.
-                    if (_pressedTool == null) {
-                      _machine.point(index, fromKeys: true);
-                    }
-                  } else {
-                    if (_focusedToolId == id) _focusedToolId = null;
-                    _machine.point(-1);
+    return Positioned(
+      left: restX - semanticSize / 2,
+      top: restY - semanticSize / 2,
+      width: semanticSize,
+      height: semanticSize,
+      child: FocusTraversalOrder(
+        order: NumericFocusOrder(3 + index.toDouble()),
+        child: KeyedSubtree(
+          key: ValueKey('tool-$id'),
+          child: Semantics(
+            container: true,
+            sortKey: OrdinalSortKey(index.toDouble()),
+            button: true,
+            label: _open ? label : null,
+            onTap: () => _selectTool(index),
+            child: BeuiFocusableDetector(
+              enabled: _open,
+              focusNode: focusNode,
+              onShowFocusHighlight: (show) {
+                final changed = show
+                    ? _focusedTools.add(id)
+                    : _focusedTools.remove(id);
+                if (changed) setState(() {});
+              },
+              onFocusChange: (focused) {
+                if (focused) {
+                  _focusedToolId = id;
+                  // Keyboard focus lands the tools at once; a press leaves sweep.
+                  if (_pressedTool == null) {
+                    _machine.point(index, fromKeys: true);
                   }
-                },
-                shortcuts: const {
-                  SingleActivator(LogicalKeyboardKey.arrowRight): _NextIntent(),
-                  SingleActivator(LogicalKeyboardKey.arrowLeft): _PrevIntent(),
-                  SingleActivator(LogicalKeyboardKey.escape): _CloseIntent(),
-                  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-                },
-                actions: {
-                  _NextIntent: CallbackAction<_NextIntent>(
-                    onInvoke: (_) {
-                      _pressedTool = null;
-                      _moveAlong(actionIds, index, 1, true);
-                      return null;
-                    },
-                  ),
-                  _PrevIntent: CallbackAction<_PrevIntent>(
-                    onInvoke: (_) {
-                      _pressedTool = null;
-                      _moveAlong(actionIds, index, -1, true);
-                      return null;
-                    },
-                  ),
-                  _CloseIntent: CallbackAction<_CloseIntent>(
-                    onInvoke: (_) {
-                      if (_open) _close();
-                      return null;
-                    },
-                  ),
-                  ActivateIntent: CallbackAction<ActivateIntent>(
-                    onInvoke: (_) {
-                      _selectTool(index);
-                      return null;
-                    },
-                  ),
-                },
-                child: Semantics(
-                  button: true,
-                  label: _open ? label : null,
-                  onTap: () => _selectTool(index),
-                  child: const SizedBox.expand(),
+                } else {
+                  if (_focusedToolId == id) _focusedToolId = null;
+                  _machine.point(-1);
+                }
+              },
+              shortcuts: const {
+                SingleActivator(LogicalKeyboardKey.arrowRight): _NextIntent(),
+                SingleActivator(LogicalKeyboardKey.arrowLeft): _PrevIntent(),
+                SingleActivator(LogicalKeyboardKey.escape): _CloseIntent(),
+                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+              },
+              actions: {
+                _NextIntent: CallbackAction<_NextIntent>(
+                  onInvoke: (_) {
+                    _moveAlong(actionIds, index, 1, true);
+                    return null;
+                  },
                 ),
+                _PrevIntent: CallbackAction<_PrevIntent>(
+                  onInvoke: (_) {
+                    _moveAlong(actionIds, index, -1, true);
+                    return null;
+                  },
+                ),
+                _CloseIntent: CallbackAction<_CloseIntent>(
+                  onInvoke: (_) {
+                    if (_open) _close();
+                    return null;
+                  },
+                ),
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    _selectTool(index);
+                    return null;
+                  },
+                ),
+              },
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToolSlice({required int index}) {
+    final at = kArcDockTools[index].at;
+    // Full pie-sector hit area matching CSS `clip-path: third(at)`.
+    return Positioned(
+      left: 0,
+      top: 0,
+      width: 2 * kArcDockArc,
+      height: kArcDockArc,
+      child: ClipPath(
+        clipper: _ThirdClipper(at),
+        child: ExcludeSemantics(
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) {
+              if (_open) _machine.point(index);
+            },
+            onExit: (_) {
+              if (!_open) return;
+              _machine.point(-1);
+              _machine.setPress(false);
+            },
+            child: Listener(
+              onPointerDown: (e) {
+                final local = _toDockLocal(e.position);
+                final tool = local == null
+                    ? index
+                    : _machine.toolAt(local, index);
+                _pressedTool = tool;
+                _machine.point(tool);
+                _machine.setPress(true);
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                // The tool that was under the press, which may have moved.
+                onTap: () => _selectTool(_pressedTool ?? index),
+                onTapCancel: _dropTool,
+                child: const SizedBox.expand(),
               ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -1067,7 +1093,7 @@ class _ArcDockInnerState extends State<_ArcDockInner>
               child: Center(
                 child: action != null
                     ? IconTheme.merge(
-                        data: IconThemeData(color: palette.ink, size: 22),
+                        data: IconThemeData(color: palette.ink, size: 26),
                         child: action.icon,
                       )
                     : SizedBox(
@@ -1313,8 +1339,8 @@ class _TileSurface extends StatelessWidget {
               final resolved = color ?? targetColor;
               if (icon != null) {
                 return IconTheme.merge(
-                  data: IconThemeData(color: resolved, size: 26),
-                  child: icon!,
+                  data: IconThemeData(color: resolved, size: 30),
+                  child: ExcludeSemantics(child: icon!),
                 );
               }
               return SizedBox(
