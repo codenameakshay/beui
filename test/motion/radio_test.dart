@@ -169,7 +169,7 @@ void main() {
             .getSemantics(find.byKey(const ValueKey('valid')))
             .getSemanticsData();
         expect(validData.label, 'Valid');
-        expect(validData.flagsCollection.isRequired, Tristate.isFalse);
+        expect(validData.flagsCollection.isRequired, Tristate.none);
         expect(validData.validationResult, SemanticsValidationResult.none);
         expect(validData.hint, isEmpty);
       } finally {

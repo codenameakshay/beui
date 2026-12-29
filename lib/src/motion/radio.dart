@@ -187,7 +187,8 @@ class _BeuiRadioGroupState<T> extends State<BeuiRadioGroup<T>> {
         explicitChildNodes: true,
         label: widget.semanticLabel,
         hint: errorHint,
-        isRequired: widget.required,
+        // Null, not false, which would announce every group as optional.
+        isRequired: widget.required ? true : null,
         validationResult: widget.invalid
             ? SemanticsValidationResult.invalid
             : SemanticsValidationResult.none,

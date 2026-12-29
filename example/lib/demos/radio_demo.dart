@@ -148,13 +148,10 @@ class _RadioRequiredExampleState extends State<_RadioRequiredExample> {
           ),
           if (_missing) ...[
             const SizedBox(height: 8),
-            Semantics(
-              liveRegion: true,
-              container: true,
-              child: Text(
-                'Choose a plan.',
-                style: TextStyle(fontSize: 12, color: colors.destructive),
-              ),
+            // Not a live region: the group already announces it as focus lands.
+            Text(
+              'Choose a plan.',
+              style: TextStyle(fontSize: 12, color: colors.destructive),
             ),
           ],
           const SizedBox(height: 16),

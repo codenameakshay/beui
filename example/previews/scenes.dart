@@ -352,8 +352,10 @@ final Map<String, Scene> kScenes = {
   'radio': Scene((s) async {
     await s.wait(300);
     await s.tap(find.textContaining('Team'), then: 700);
-    await s.tap(find.textContaining('Starter'), then: 800);
-  }, width: 320),
+    await s.tap(find.text('Continue'), then: 1000);
+    await s.tap(find.text('Pro'), then: 700);
+    await s.tap(find.text('Continue'), then: 900);
+  }, width: 560),
   'bottom-sheet': Scene((s) async {
     await s.wait(300);
     await s.tap('Open bottom sheet', then: 1100);

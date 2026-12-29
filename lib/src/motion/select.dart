@@ -356,8 +356,6 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
     });
   }
 
-  void _onSelectCommit({required bool keyboard}) {}
-
   /// Commits option [index]. A pick by the keyboard closes at once.
   void _select(int index, {bool keyboard = false}) {
     if (index < 0 || index >= _options.length) return;
@@ -367,7 +365,6 @@ mixin _SelectStateMixin<W extends StatefulWidget> on State<W> {
     if (_controlledValue == null) setState(() => _internalValue = opt.value);
     _onChanged?.call(opt.value);
     beuiPlaySound(context, BeuiSounds.select, enabled: _sound);
-    _onSelectCommit(keyboard: keyboard);
     // The pick already made its sound, so the close is quiet.
     _setOpen(false, quiet: true, instant: keyboard);
   }
@@ -435,7 +432,6 @@ class _BeuiSelectState extends State<BeuiSelect>
   final List<ScrollPosition> _scrollPositions = [];
   bool _repositionScheduled = false;
   bool _scrollListenersAttached = false;
-  bool _pendingFocusRestore = false;
   bool _triggerHovered = false; // source hover:border-(--color-border-strong)
   bool _triggerFocused =
       false; // source focus-visible:ring-2 ring-foreground/20
@@ -514,10 +510,11 @@ class _BeuiSelectState extends State<BeuiSelect>
     super.didUpdateWidget(oldWidget);
     final wasOpen = oldWidget.open ?? _open;
     if (wasOpen != _isOpen) {
-      final restoreFocus =
-          !_isOpen && (_focusInsidePanel || _pendingFocusRestore);
-      _pendingFocusRestore = false;
-      _animateOpen(_isOpen, setStateNeeded: false, restoreFocus: restoreFocus);
+      _animateOpen(
+        _isOpen,
+        setStateNeeded: false,
+        restoreFocus: !_isOpen && _focusInsidePanel,
+      );
     }
     if (oldWidget.options != widget.options) {
       _syncActive();
@@ -542,11 +539,6 @@ class _BeuiSelectState extends State<BeuiSelect>
       _rows.value = _isOpen ? 1 : 0;
     }
     _lastReduce = reduce;
-  }
-
-  @override
-  void _onSelectCommit({required bool keyboard}) {
-    if (widget.open != null) _pendingFocusRestore = true;
   }
 
   @override
@@ -708,7 +700,6 @@ class _BeuiSelectState extends State<BeuiSelect>
       _detachScrollListeners();
     }
     if (next) {
-      _pendingFocusRestore = false;
       _highlight = null;
       _updatePlacement(notify: false);
       _syncActive(reset: true);
