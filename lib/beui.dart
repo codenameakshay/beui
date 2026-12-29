@@ -301,6 +301,12 @@ export 'src/motion/smooth_scroll.dart'
         BeuiSmoothScrollApi,
         BeuiSmoothScrollOrientation,
         beuiEaseScroll;
+export 'src/motion/particle_morph.dart'
+    show
+        BeuiParticleIcon,
+        BeuiParticleMorph,
+        BeuiParticleShape,
+        BeuiParticleWord;
 export 'src/motion/split_flap.dart'
     show BeuiSplitFlap, BeuiSplitFlapAlign, beuiSplitFlapCharacters;
 export 'src/motion/flight_seat_map.dart'

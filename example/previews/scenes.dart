@@ -84,6 +84,23 @@ final Map<String, Scene> kScenes = {
     await s.tap('Ripple', then: 2000);
   }, width: 680),
   'split-flap': Scene((s) => s.wait(4200), width: 440),
+  'particle-morph': Scene((s) async {
+    await s.wait(600);
+    await s.tap('Heart', then: 1200);
+    await s.tap('Bolt', then: 1200);
+    await s.move(
+      find.byType(BeuiParticleMorph),
+      nudge: const Offset(-120, -20),
+      ms: 200,
+    );
+    await s.move(
+      find.byType(BeuiParticleMorph),
+      nudge: const Offset(120, 20),
+      ms: 700,
+    );
+    await s.leave();
+    await s.wait(700);
+  }, width: 560),
   'dropdown-menu': Scene(
     (s) async {
       await s.wait(300);

@@ -9,6 +9,7 @@ import '../demos/flight_seat_map_demo.dart';
 import '../demos/bookshelf_demo.dart';
 import '../demos/context_meter_demo.dart';
 import '../demos/split_flap_demo.dart';
+import '../demos/particle_morph_demo.dart';
 import '../demos/liquid_action_menu_demo.dart';
 import '../demos/swipe_deck_demo.dart';
 import '../demos/wave_reveal_demo.dart';
@@ -276,6 +277,15 @@ const List<ExploreEntry> kComponents = [
     blurb:
         'An old departure board: every tile flips forward to its next letter.',
     builder: splitFlapDemo,
+  ),
+  ExploreEntry(
+    title: 'Particle Morph',
+    slug: 'particle-morph',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A word or icon made of dots that fly into the next shape and scatter from the pointer.',
+    builder: particleMorphDemo,
   ),
   ExploreEntry(
     title: 'Dropdown Menu',
