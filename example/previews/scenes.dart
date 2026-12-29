@@ -968,6 +968,20 @@ final Map<String, Scene> kScenes = {
   }, width: 1000),
 
   // Charts ----------------------------------------------------------------
+  'dot-histogram': Scene((s) async {
+    await s.wait(1400);
+    final plot = s.tester.getRect(
+      find
+          .descendant(
+            of: find.byType(BeuiDotHistogram),
+            matching: find.byType(CustomPaint),
+          )
+          .first,
+    );
+    final start = Offset(plot.left + plot.width * 0.14, plot.bottom - 40);
+    await s.drag(start, Offset(plot.width * 0.24, 0), ms: 650, then: 2200);
+    await s.tap('Put back', then: 1700);
+  }, width: 640),
   'line-chart': _chart<BeuiLineChart>(y: 30),
   'bar-chart': _chart<BeuiBarChartPlot>(),
   'sparkline': Scene((s) async {

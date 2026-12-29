@@ -869,6 +869,7 @@ export 'src/charts/_shared.dart'
         beuiChartToTooltipSide;
 export 'src/charts/_xy.dart' show beuiXYChartMessages;
 export 'src/charts/line_chart.dart';
+export 'src/charts/dot_histogram.dart';
 export 'src/charts/bar_chart.dart';
 export 'src/charts/sparkline.dart';
 export 'src/charts/treemap.dart';
