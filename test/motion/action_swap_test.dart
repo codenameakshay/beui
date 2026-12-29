@@ -362,5 +362,25 @@ void main() {
         );
       },
     );
+
+    testWidgets('a label that had already left comes back from below', (
+      tester,
+    ) async {
+      Widget app(String t) => beuiTestApp(BeuiCascadeText(t));
+      await tester.pumpWidget(app('Alpha'));
+      await tester.pumpWidget(app('Bravo!'));
+      await tester.pump();
+      // The exit takes 210ms, and the new letters take 485ms.
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpWidget(app('Alpha'));
+      final letter = tester.widget<Transform>(
+        find
+            .ancestor(of: find.text('A'), matching: find.byType(Transform))
+            .first,
+      );
+      expect(letter.transform.getTranslation().y, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+    });
   });
 }

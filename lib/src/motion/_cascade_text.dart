@@ -93,7 +93,9 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
       List<_Pose> all(String text, _Pose pose) =>
           List.filled(text.characters.length, pose);
       final swapping = _previous != null;
-      final enter = swapping && widget.text == _previous
+      // One that has left altogether comes in from below, like any other.
+      final leaving = swapping && _exitNow.any((pose) => pose.opacity > 0);
+      final enter = leaving && widget.text == _previous
           ? _exitNow
           : all(widget.text, _below);
       _exitFrom = swapping ? _enterNow : all(_current, _rest);
