@@ -6,7 +6,7 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart';
@@ -685,12 +685,19 @@ class _ArcDockInnerState extends State<_ArcDockInner>
                 _focusedTabId = null;
               }
             },
-            shortcuts: const {
-              SingleActivator(LogicalKeyboardKey.arrowRight): _NextIntent(),
-              SingleActivator(LogicalKeyboardKey.arrowLeft): _PrevIntent(),
-              SingleActivator(LogicalKeyboardKey.escape): _CloseIntent(),
-              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            shortcuts: {
+              const SingleActivator(LogicalKeyboardKey.arrowRight):
+                  const _NextIntent(),
+              const SingleActivator(LogicalKeyboardKey.arrowLeft):
+                  const _PrevIntent(),
+              // Closed, Escape is for whatever is round the dock.
+              if (_open)
+                const SingleActivator(LogicalKeyboardKey.escape):
+                    const _CloseIntent(),
+              const SingleActivator(LogicalKeyboardKey.enter):
+                  const ActivateIntent(),
+              const SingleActivator(LogicalKeyboardKey.space):
+                  const ActivateIntent(),
             },
             actions: {
               _NextIntent: CallbackAction<_NextIntent>(
@@ -786,10 +793,14 @@ class _ArcDockInnerState extends State<_ArcDockInner>
           onShowFocusHighlight: (show) {
             if (_plusFocused != show) setState(() => _plusFocused = show);
           },
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.escape): _CloseIntent(),
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          shortcuts: {
+            if (_open)
+              const SingleActivator(LogicalKeyboardKey.escape):
+                  const _CloseIntent(),
+            const SingleActivator(LogicalKeyboardKey.enter):
+                const ActivateIntent(),
+            const SingleActivator(LogicalKeyboardKey.space):
+                const ActivateIntent(),
           },
           actions: {
             _CloseIntent: CallbackAction<_CloseIntent>(
@@ -1038,6 +1049,8 @@ class _ArcDockInnerState extends State<_ArcDockInner>
             },
             child: Listener(
               onPointerDown: (e) {
+                // Another button never taps, so nothing would end the press.
+                if (e.buttons != kPrimaryButton) return;
                 final local = _toDockLocal(e.position);
                 final tool = local == null
                     ? index

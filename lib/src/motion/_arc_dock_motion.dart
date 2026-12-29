@@ -183,7 +183,8 @@ class ArcDockPalette {
       paper == other.paper &&
       focus == other.focus &&
       primaryForeground == other.primaryForeground &&
-      border == other.border;
+      border == other.border &&
+      base == other.base;
 
   @override
   int get hashCode => Object.hash(
@@ -195,6 +196,7 @@ class ArcDockPalette {
     focus,
     primaryForeground,
     border,
+    base,
   );
 }
 
@@ -386,7 +388,7 @@ class ArcDockMachine extends ChangeNotifier {
     return busy || _ripple < 1;
   }
 
-  void _stepAndNotify(double dt) {
+  bool _stepAndNotify(double dt) {
     var busy = _sweep(dt);
     if (angle.step(dt, snap: _reduced)) busy = true;
     if (highlight.step(dt, snap: _reduced)) busy = true;
@@ -403,6 +405,7 @@ class ArcDockMachine extends ChangeNotifier {
     if (!busy && _ticker.isActive) {
       _ticker.stop();
     }
+    return busy;
   }
 
   void _onTick(Duration elapsed) {
@@ -424,7 +427,7 @@ class ArcDockMachine extends ChangeNotifier {
     if (_ticker.isActive) {
       _ticker.stop();
     }
-    _stepAndNotify(0);
+    if (_stepAndNotify(0)) _start();
   }
 
   void _touchIcon(ArcDockIconState icon, {required bool isDiscover}) {

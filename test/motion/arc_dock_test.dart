@@ -1,6 +1,7 @@
 import 'dart:ui' show Tristate;
 
 import 'package:beui/beui.dart';
+import 'package:beui/src/motion/_arc_dock_motion.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -603,5 +604,76 @@ void main() {
       'ArcDockTool(voice)',
       'ArcDockTab(messages)',
     ]);
+  });
+
+  ArcDockMachine machineOf(WidgetTester tester) => tester
+      .widgetList<CustomPaint>(find.byType(CustomPaint))
+      .map((paint) => paint.painter)
+      .whereType<ArcDockSurfacePainter>()
+      .single
+      .machine;
+
+  testWidgets('a tool focused during the sweep still lights up', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(const BeuiArcDock()));
+    _findFocusNode(tester, 'ArcDockPlus').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final machine = machineOf(tester);
+    expect(machine.sheets[2].x, lessThan(1));
+
+    _findFocusNode(tester, 'ArcDockTool(capture)').requestFocus();
+    await tester.pump();
+    expect(machine.sheets[2].x, 1);
+    await tester.pumpAndSettle();
+    expect(machine.highlight.x, 1);
+    expect(machine.tools[1].fill.x, 1);
+  });
+
+  testWidgets('Escape goes past a closed dock', (tester) async {
+    final passed = <LogicalKeyboardKey>[];
+    await tester.pumpWidget(
+      _wrap(
+        Focus(
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent) passed.add(event.logicalKey);
+            return KeyEventResult.ignored;
+          },
+          child: const BeuiArcDock(),
+        ),
+      ),
+    );
+    for (final name in ['ArcDockPlus', 'ArcDockTab(discover)']) {
+      _findFocusNode(tester, name).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    }
+    expect(passed, [LogicalKeyboardKey.escape, LogicalKeyboardKey.escape]);
+  });
+
+  testWidgets('a right click on a tool is not a press', (tester) async {
+    await tester.pumpWidget(_wrap(const BeuiArcDock()));
+    await tester.tap(find.bySemanticsLabel('Create'));
+    await tester.pumpAndSettle();
+    final machine = machineOf(tester);
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('tool-capture'))),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(machine.pressSpring.x, 0);
+  });
+
+  test('a palette with another card colour is another palette', () {
+    final colors = BeuiColors.dark();
+    expect(
+      ArcDockPalette.from(colors),
+      isNot(
+        ArcDockPalette.from(colors.copyWith(card: const Color(0xFF223344))),
+      ),
+    );
   });
 }
