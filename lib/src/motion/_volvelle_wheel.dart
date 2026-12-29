@@ -675,12 +675,14 @@ TextStyle _textStyle(
   fontSize: fontSize,
   color: color,
   height: 1.0,
-  letterSpacing: letterSpacing == 0 ? null : letterSpacing * fontSize,
-  fontWeight: weight >= 600
+  // Set even when it is 0: Material's own tracking would spread the letters.
+  letterSpacing: letterSpacing * fontSize,
+  // A font without the axis gets the next heavier weight, as in CSS.
+  fontWeight: weight > 600
+      ? FontWeight.w700
+      : weight > 500
       ? FontWeight.w600
-      : weight >= 500
-      ? FontWeight.w500
-      : FontWeight.w400,
+      : FontWeight.w500,
   fontVariations: [ui.FontVariation('wght', weight.toDouble())],
 );
 
@@ -710,26 +712,24 @@ void _paintIconLayers(
   List<BeuiVolvelleLayer> layers, {
   required Color mark,
   required Color behind,
-  double opacity = 1.0,
 }) {
   final fill = Paint()
     ..style = PaintingStyle.fill
-    ..color = mark.withValues(alpha: mark.a * opacity);
+    ..color = mark;
   final line = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round
-    ..color = mark.withValues(alpha: mark.a * opacity);
+    ..color = mark;
   final cut = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round
-    ..color = behind.withValues(alpha: behind.a * opacity);
+    ..color = behind;
 
   for (final layer in layers) {
-    if (layer.path.getBounds().isEmpty) continue;
     switch (layer.kind) {
       case BeuiVolvelleLayerKind.ink:
         canvas.drawPath(layer.path, fill);
@@ -1056,13 +1056,8 @@ class VolvelleWheel extends ChangeNotifier {
     if (!duringBuild) {
       _notifySemantics();
       notifyListeners();
-      _wake();
-    } else if (_config.reduced) {
-      _stepAll(0, snap: true);
-    } else if (!_ticker.isActive) {
-      _lastElapsed = Duration.zero;
-      _ticker.start();
     }
+    _wake(duringBuild: duringBuild);
   }
 
   /// Selects [index] when closed (updating the pill).
@@ -1072,16 +1067,7 @@ class VolvelleWheel extends ChangeNotifier {
     if (!open) {
       _showPill();
       width.to(pillW, time: 0.34, damp: 0.9);
-      if (duringBuild) {
-        if (_config.reduced) {
-          _stepAll(0, snap: true);
-        } else if (!_ticker.isActive) {
-          _lastElapsed = Duration.zero;
-          _ticker.start();
-        }
-      } else {
-        _wake();
-      }
+      _wake(duringBuild: duringBuild);
     }
     if (!duringBuild) _notifySemantics();
   }
@@ -1465,9 +1451,10 @@ class VolvelleWheel extends ChangeNotifier {
 
   // ————— animation loop —————
 
-  void _wake() {
+  void _wake({bool duringBuild = false}) {
     if (_disposed) return;
-    if (_config.reduced) {
+    // A build cannot repaint from here, so there the ticker snaps instead.
+    if (_config.reduced && !duringBuild) {
       _stepAll(0, snap: true);
       notifyListeners();
       return;
@@ -1676,13 +1663,20 @@ class VolvelleWheel extends ChangeNotifier {
         canvas.save();
         canvas.translate(iconPos.dx - 12 * k, iconPos.dy - 12 * k);
         canvas.scale(k);
+        // Faded as one picture: the layers lie on top of each other.
+        if (grow < 0.999) {
+          canvas.saveLayer(
+            const Rect.fromLTWH(-2, -2, 28, 28),
+            Paint()..color = Color.fromRGBO(0, 0, 0, grow),
+          );
+        }
         _paintIconLayers(
           canvas,
           p.layers,
           mark: over ? palette.onActive : palette.text,
           behind: over ? palette.active : palette.ring,
-          opacity: grow,
         );
+        if (grow < 0.999) canvas.restore();
         canvas.restore();
       }
 

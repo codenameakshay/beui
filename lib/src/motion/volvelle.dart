@@ -143,8 +143,12 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
   final FocusNode _buttonFocusNode = FocusNode(
     debugLabel: 'BeuiVolvelleButton',
   );
-  final FocusNode _menuFocusNode = FocusNode(debugLabel: 'BeuiVolvelleMenu');
-  final Object _tapGroup = Object();
+  // Skipped by Tab, so leaving the wheel goes on from the button.
+  final FocusNode _menuFocusNode = FocusNode(
+    debugLabel: 'BeuiVolvelleMenu',
+    skipTraversal: true,
+  );
+  final GlobalKey _boxKey = GlobalKey();
 
   VolvelleWheel? _wheel;
   String? _selectedId;
@@ -182,7 +186,8 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
       hover: _isHoverCapable(context),
       palette: VolvellePalette.fromColors(colors),
       textStyle: DefaultTextStyle.of(context).style,
-      textScaler: MediaQuery.textScalerOf(context),
+      // The wheel does not grow with its text, so larger text stops fitting.
+      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
       textDirection: Directionality.of(context),
       t: t.call,
     );
@@ -299,8 +304,17 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
     }
   }
 
+  String? _aimLabel(VolvelleWheel wheel) {
+    final VolvelleChoice(:item, :action) = wheel.aim;
+    if (item < 0 || item >= widget.items.length) return null;
+    final it = widget.items[item];
+    if (action < 0) return '${it.name}. ${it.value} ${it.note}';
+    final a = it.actions[action];
+    return '${a.name}. ${a.value} ${a.note}';
+  }
+
   Offset _toLocal(Offset globalPosition) {
-    final box = context.findRenderObject() as RenderBox?;
+    final box = _boxKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return globalPosition;
     return box.globalToLocal(globalPosition);
   }
@@ -432,7 +446,9 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
     }
 
     if (key == LogicalKeyboardKey.tab) {
-      wheel.hide(null, returnFocus: false);
+      wheel.hide(null);
+      // Tab moves on from the button once focus is really there.
+      FocusManager.instance.applyFocusChangesIfNeeded();
       return KeyEventResult.ignored;
     }
     if (key == LogicalKeyboardKey.escape) {
@@ -500,14 +516,8 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
   bool _shouldClaimPointer(PointerDownEvent e) {
     final wheel = _wheel;
     if (wheel == null || e.buttons != kPrimaryButton) return false;
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return false;
-    final local = box.globalToLocal(e.position);
-    if (wheel.open) {
-      final (:r, a: _) = wheel.locate(local, box.size);
-      return r <= volvelleReach;
-    }
-    return wheel.hitsPill(local, box.size);
+    // Open, a press in a corner counts too: it closes the wheel.
+    return wheel.open || wheel.hitsPill(_toLocal(e.position), _lastSize);
   }
 
   @override
@@ -540,7 +550,6 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
     final current = widget.items[wheel.value.clamp(0, widget.items.length - 1)];
 
     return TapRegion(
-      groupId: _tapGroup,
       onTapOutside: (_) {
         if (wheel.open) wheel.hide(null);
       },
@@ -566,106 +575,114 @@ class _BeuiVolvelleState extends State<BeuiVolvelle>
           final pillW = math.max(1.0, wheel.pillW * 2 * scale);
           final pillH = math.max(1.0, wheel.currentPillHalfH * 2 * scale);
 
-          return SizedBox(
-            width: side,
-            height: side,
-            child: Focus(
-              canRequestFocus: false,
-              onKeyEvent: _onKeyEvent,
-              child: MouseRegion(
-                cursor: wheel.open
-                    ? SystemMouseCursors.click
-                    : MouseCursor.defer,
-                onHover: _onPointerHover,
-                onExit: _onPointerExit,
-                child: RawGestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  gestures: {
-                    _WheelGestureRecognizer:
-                        GestureRecognizerFactoryWithHandlers<
-                          _WheelGestureRecognizer
-                        >(
-                          () => _WheelGestureRecognizer(
-                            shouldClaim: _shouldClaimPointer,
-                            onDown: _onPointerDown,
-                            onMove: _onPointerMove,
-                            onUp: _onPointerUp,
-                            onCancel: _onPointerCancel,
-                          ),
-                          (instance) {
-                            instance
-                              ..shouldClaim = _shouldClaimPointer
-                              ..onDown = _onPointerDown
-                              ..onMove = _onPointerMove
-                              ..onUp = _onPointerUp
-                              ..onCancel = _onPointerCancel;
-                          },
-                        ),
-                  },
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    alignment: Alignment.center,
-                    children: [
-                      ExcludeSemantics(
-                        child: CustomPaint(
-                          size: boxSize,
-                          painter: VolvellePainter(wheel),
-                        ),
-                      ),
-                      // Trigger button positioned directly on the closed pill.
-                      SizedBox(
-                        width: pillW,
-                        height: pillH,
-                        child: Semantics(
-                          container: true,
-                          button: true,
-                          expanded: wheel.open,
-                          label: t('trigger', {'name': current.name}),
-                          onTap: () {
-                            if (!wheel.open) {
-                              _buttonFocusNode.requestFocus();
-                              wheel.show(keyboard: true);
-                            }
-                          },
-                          child: Focus(
-                            focusNode: _buttonFocusNode,
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              child: const SizedBox.expand(),
+          // Centered, so a parent that stretches it does not stretch the wheel.
+          return Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: SizedBox(
+              key: _boxKey,
+              width: side,
+              height: side,
+              child: Focus(
+                canRequestFocus: false,
+                onKeyEvent: _onKeyEvent,
+                child: MouseRegion(
+                  cursor: wheel.open
+                      ? SystemMouseCursors.click
+                      : MouseCursor.defer,
+                  onHover: _onPointerHover,
+                  onExit: _onPointerExit,
+                  child: RawGestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    gestures: {
+                      _WheelGestureRecognizer:
+                          GestureRecognizerFactoryWithHandlers<
+                            _WheelGestureRecognizer
+                          >(
+                            () => _WheelGestureRecognizer(
+                              shouldClaim: _shouldClaimPointer,
+                              onDown: _onPointerDown,
+                              onMove: _onPointerMove,
+                              onUp: _onPointerUp,
+                              onCancel: _onPointerCancel,
                             ),
+                            (instance) {
+                              instance
+                                ..shouldClaim = _shouldClaimPointer
+                                ..onDown = _onPointerDown
+                                ..onMove = _onPointerMove
+                                ..onUp = _onPointerUp
+                                ..onCancel = _onPointerCancel;
+                            },
+                          ),
+                    },
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
+                      children: [
+                        ExcludeSemantics(
+                          child: CustomPaint(
+                            size: boxSize,
+                            painter: VolvellePainter(wheel),
                           ),
                         ),
-                      ),
-                      // Screen-reader menu and focus target when open.
-                      if (wheel.open)
-                        Positioned(
-                          left: 0,
-                          top: 0,
-                          width: 1,
-                          height: 1,
-                          child: Focus(
-                            focusNode: _menuFocusNode,
-                            child: Semantics(
-                              container: true,
-                              explicitChildNodes: true,
-                              label: t('menu'),
-                              hint: t('instructions'),
-                              child: OverflowBox(
-                                alignment: Alignment.topLeft,
-                                minWidth: 0,
-                                maxWidth: 1,
-                                minHeight: 0,
-                                maxHeight: double.infinity,
-                                child: _MenuSemantics(
-                                  items: widget.items,
-                                  aim: wheel.aim,
-                                  onSelect: (choice) => wheel.hide(choice),
-                                ),
+                        // Trigger button positioned directly on the closed pill.
+                        SizedBox(
+                          width: pillW,
+                          height: pillH,
+                          child: Semantics(
+                            container: true,
+                            button: true,
+                            expanded: wheel.open,
+                            label: t('trigger', {'name': current.name}),
+                            onTap: () {
+                              if (!wheel.open) {
+                                _buttonFocusNode.requestFocus();
+                                wheel.show(keyboard: true);
+                              }
+                            },
+                            child: Focus(
+                              focusNode: _buttonFocusNode,
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: const SizedBox.expand(),
                               ),
                             ),
                           ),
                         ),
-                    ],
+                        // Screen-reader menu and focus target when open.
+                        if (wheel.open)
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            width: 1,
+                            height: 1,
+                            child: Focus(
+                              focusNode: _menuFocusNode,
+                              child: Semantics(
+                                container: true,
+                                explicitChildNodes: true,
+                                label: t('menu'),
+                                // Read out as the arrow keys move through it.
+                                value: _aimLabel(wheel),
+                                hint: t('instructions'),
+                                child: OverflowBox(
+                                  alignment: Alignment.topLeft,
+                                  minWidth: 0,
+                                  maxWidth: 1,
+                                  minHeight: 0,
+                                  maxHeight: double.infinity,
+                                  child: _MenuSemantics(
+                                    items: widget.items,
+                                    aim: wheel.aim,
+                                    onSelect: (choice) => wheel.hide(choice),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),

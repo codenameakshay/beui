@@ -495,7 +495,89 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await _settle(tester);
     expect(find.bySemanticsLabel('Choose a destination'), findsNothing);
+    expect(nextFocus.hasFocus, isTrue);
     handle.dispose();
+  });
+
+  testWidgets('a press lands where it looks when a parent stretches it', (
+    tester,
+  ) async {
+    final chosen = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(extensions: [BeuiColors.light()]),
+        home: Scaffold(
+          body: SizedBox(
+            width: 760,
+            height: 560,
+            child: BeuiVolvelle(
+              size: 400,
+              items: _sampleItems(),
+              onChoose: (item, _) => chosen.add(item.name),
+            ),
+          ),
+        ),
+      ),
+    );
+    const center = Offset(380, 280);
+    await tester.tapAt(center);
+    await _settle(tester);
+    // Four items, so the second one is in the lower right.
+    await tester.tapAt(_polar(center, 400, 115, math.pi * 0.75));
+    await _settle(tester);
+    expect(chosen, ['Calendar']);
+  });
+
+  testWidgets('a press in the corner closes the open wheel', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_app(items: _sampleItems()));
+    final box = tester.getRect(find.byType(CustomPaint).last);
+    await tester.tapAt(box.center);
+    await _settle(tester);
+    expect(find.bySemanticsLabel('Choose a destination'), findsOneWidget);
+    await tester.tapAt(
+      tester.getCenter(find.byType(BeuiVolvelle)) + const Offset(-250, -250),
+    );
+    await _settle(tester);
+    expect(find.bySemanticsLabel('Choose a destination'), findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('straight icon lines are drawn', (tester) async {
+    // A level line has no height, which must not count as empty.
+    List<BeuiVolvelleLayer> rule(double _) => [
+      BeuiVolvelleLayer.line(
+        Path()
+          ..moveTo(4, 12)
+          ..lineTo(20, 12),
+      ),
+    ];
+    await tester.pumpWidget(
+      _app(
+        items: [
+          BeuiVolvelleItem(
+            id: 'a',
+            name: 'A',
+            key: 'A',
+            icon: rule,
+            value: '1',
+            note: 'one',
+          ),
+        ],
+      ),
+    );
+    final wheel = find.descendant(
+      of: find.byType(BeuiVolvelle),
+      matching: find.byType(CustomPaint),
+    );
+    expect(
+      wheel,
+      paints..something((method, arguments) {
+        if (method != #drawPath) return false;
+        final bounds = (arguments[0] as Path).getBounds();
+        return bounds.height == 0 && bounds.width == 16;
+      }),
+    );
   });
 
   testWidgets('mouse hover swells only with a real mouse', (tester) async {
