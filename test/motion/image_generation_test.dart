@@ -2,6 +2,7 @@ import 'package:beui/beui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support.dart';
 
 /// Hosts a [BeuiImageGeneration] in a 320px-wide, light-themed [MaterialApp].
@@ -693,5 +694,93 @@ void main() {
         findsWidgets,
       );
     });
+  });
+
+  group('BeuiImageGeneration loop on mount', () {
+    testWidgets('dither mark spins on mount inside AnimatedSwitcher', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        beuiTestApp(
+          const AnimatedSwitcher(
+            duration: Duration(milliseconds: 200),
+            child: BeuiImageGeneration(
+              key: ValueKey('gen'),
+              status: BeuiImageGenerationStatus.generating,
+            ),
+          ),
+          width: 320,
+        ),
+      );
+      await tester.pump();
+      double? spinAngle() {
+        for (final t in tester.widgetList<Transform>(
+          find.descendant(
+            of: find.byType(BeuiImageGeneration),
+            matching: find.byType(Transform),
+          ),
+        )) {
+          final sin = t.transform.entry(0, 1);
+          if (sin.abs() > 0.0001) return sin;
+        }
+        return null;
+      }
+
+      final a0 = spinAngle() ?? 0.0;
+      await tester.pump(const Duration(milliseconds: 600));
+      final a1 = spinAngle();
+      expect(a1, isNotNull);
+      expect(a1, isNot(closeTo(a0, 0.001)));
+    });
+
+    testWidgets(
+      'toggling reduced motion while mounted stops and resumes spin',
+      (tester) async {
+        bool hasRotation() => tester
+            .widgetList<Transform>(
+              find.descendant(
+                of: find.byType(BeuiImageGeneration),
+                matching: find.byType(Transform),
+              ),
+            )
+            .any((t) => t.transform.entry(0, 1).abs() > 0.001);
+
+        Widget app(bool reduce) => MaterialApp(
+          theme: BeuiTextTheme.trackingNormal(
+            ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: reduce),
+                child: const SizedBox(
+                  width: 320,
+                  child: BeuiImageGeneration(
+                    status: BeuiImageGenerationStatus.generating,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(app(true));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(hasRotation(), isFalse);
+
+        await tester.pumpWidget(app(false));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(hasRotation(), isTrue);
+
+        await tester.pumpWidget(app(true));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(hasRotation(), isFalse);
+      },
+    );
   });
 }

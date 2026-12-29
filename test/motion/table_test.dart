@@ -1,6 +1,9 @@
+import 'dart:ui' as ui;
+
 import 'package:beui/beui.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 
 typedef _Row = Map<String, String>;
@@ -454,4 +457,85 @@ void main() {
       matchesGoldenFile('goldens/beui_table.png'),
     );
   });
+
+  testWidgets(
+    'sticky header stays above overflowing cell badge and table clips to bounds',
+    (tester) async {
+      const boundaryKey = ValueKey('table-stack-boundary');
+      const badgeRed = Color(0xFFFF0000);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BeuiTextTheme.trackingNormal(
+            ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+          ),
+          home: Scaffold(
+            backgroundColor: const Color(0xFFFFFFFF),
+            body: Center(
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: Padding(
+                  padding: const EdgeInsets.all(40),
+                  child: SizedBox(
+                    width: 300,
+                    child: BeuiTable<_Row>(
+                      data: _people,
+                      rowHeight: 48,
+                      height: 160,
+                      columns: [
+                        BeuiTableColumn(
+                          key: 'badge',
+                          header: 'Badge',
+                          cell: (r) => r['id'] == '1'
+                              ? Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    const Text('ok'),
+                                    Positioned(
+                                      left: -60,
+                                      top: -40,
+                                      child: Container(
+                                        width: 120,
+                                        height: 50,
+                                        color: badgeRed,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Text(r['name'] ?? ''),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundaryKey),
+      );
+      final image = (await tester.runAsync(() => boundary.toImage()))!;
+      final bytes = (await tester.runAsync(
+        () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+      ))!;
+      Color pixelAt(int x, int y) {
+        final i = (y * image.width + x) * 4;
+        return Color.fromARGB(
+          bytes.getUint8(i + 3),
+          bytes.getUint8(i),
+          bytes.getUint8(i + 1),
+          bytes.getUint8(i + 2),
+        );
+      }
+
+      // Header interior (inside padding=40, y=64) must not be painted red.
+      expect(pixelAt(60, 64).r, lessThan(0.99));
+      // Outside the table's left edge (x=20 < 40) must remain transparent.
+      expect(pixelAt(20, 96).a, 0);
+      image.dispose();
+    },
+  );
 }

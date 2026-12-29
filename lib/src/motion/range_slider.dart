@@ -126,12 +126,10 @@ class BeuiRangeSlider extends StatefulWidget {
 }
 
 class _BeuiRangeSliderState extends State<BeuiRangeSlider>
-    with BeuiInputModalityAware, BeuiSliderStateMixin<BeuiRangeSlider> {
-  @override
-  void onModalityChanged() {
-    if (mounted && _focus.hasFocus) setState(() {});
-  }
-
+    with
+        BeuiInputModalityAware,
+        BeuiSliderFocusRingMixin,
+        BeuiSliderStateMixin<BeuiRangeSlider> {
   late final FocusNode _focus = FocusNode(debugLabel: 'beui_range_slider');
 
   bool _grabbed = false;
@@ -163,7 +161,7 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
 
   void _onPanStart(Offset position, double trackWidth) {
     if (!widget.enabled) return;
-    _focus.requestFocus();
+    focusSliderFromPointer(_focus);
     setState(() => _grabbed = true);
     commitValue(sliderValueFromDx(position.dx, trackWidth));
   }
@@ -205,7 +203,6 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
 
         Widget thumb() {
           final grow = _grabbed && enabled && !reduce;
-          final isFocused = _focus.hasFocus && focusFromKeyboard;
           return SingleMotionBuilder(
             value: grow ? 1.35 : 1.0,
             motion: motionFor(context, _grabSpring, isMovement: true),
@@ -220,19 +217,12 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
                 borderRadius: BorderRadius.circular(
                   2,
                 ), // `rounded-sm` (0.125rem)
-                boxShadow: [
-                  const BoxShadow(
+                boxShadow: const [
+                  BoxShadow(
                     color: Color(0x1A000000),
                     blurRadius: 4,
                     offset: Offset(0, 1),
                   ),
-                  // focus-visible:ring-4 ring-foreground/30 — a 4px ring hugging
-                  // the thumb (Tailwind rings paint OUTSIDE the box).
-                  if (isFocused)
-                    BoxShadow(
-                      color: colors.primary.withValues(alpha: 0.3),
-                      spreadRadius: 4,
-                    ),
                 ],
               ),
             ),
@@ -321,6 +311,15 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
                 top: (_trackHeight - _thumbHeight) / 2,
                 child: thumbWidget,
               ),
+              // Keyboard focus outlines the whole track flush inside its edge
+              // (`outline-solid outline-2 -outline-offset-2 outline-muted-foreground`).
+              if (showSliderFocusRing)
+                beuiSliderFocusRing(
+                  radius: 8,
+                  color: colors.mutedForeground,
+                  inset: true,
+                  width: 2,
+                ),
             ],
           );
         }
@@ -383,8 +382,11 @@ class _BeuiRangeSliderState extends State<BeuiRangeSlider>
             child: Focus(
               focusNode: _focus,
               canRequestFocus: enabled,
-              onKeyEvent: (_, event) => handleSliderKey(event),
-              onFocusChange: (_) => setState(() {}),
+              onKeyEvent: (_, event) {
+                revealSliderFocusRingForKey(event, _focus);
+                return handleSliderKey(event);
+              },
+              onFocusChange: handleSliderFocusChange,
               child: slider,
             ),
           ),

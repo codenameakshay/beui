@@ -836,6 +836,168 @@ void main() {
       );
     });
   });
+
+  group('BeuiTodoList indeterminate ring loop and transitions', () {
+    double? spinTurnsOf(WidgetTester tester) {
+      for (final paint in tester.widgetList<CustomPaint>(
+        find.descendant(
+          of: find.byType(BeuiTodoList),
+          matching: find.byType(CustomPaint),
+        ),
+      )) {
+        final painter = paint.painter;
+        if (painter == null) continue;
+        try {
+          return (painter as dynamic).spinTurns as double;
+        } on NoSuchMethodError {
+          continue;
+        }
+      }
+      return null;
+    }
+
+    testWidgets(
+      'spins from -90° (0 turns) linearly over 1.1s on mount inside AnimatedSwitcher',
+      (tester) async {
+        await tester.pumpWidget(
+          beuiTestApp(
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: BeuiTodoList(
+                key: const ValueKey('live'),
+                items: _sample(a: BeuiTodoItemStatus.inProgress),
+              ),
+            ),
+            width: 360,
+          ),
+        );
+        await tester.pump();
+        expect(spinTurnsOf(tester), closeTo(0.0, 0.01));
+
+        await tester.pump(const Duration(milliseconds: 275)); // 1/4 of 1.1s
+        final q1 = spinTurnsOf(tester)!;
+        expect(q1, closeTo(0.25, 0.03));
+
+        await tester.pump(const Duration(milliseconds: 275)); // 1/2 of 1.1s
+        final q2 = spinTurnsOf(tester)!;
+        expect(q2, closeTo(0.50, 0.03));
+
+        // Wrap around 1.1s back to 0 (270° == -90°, continuous).
+        await tester.pump(const Duration(milliseconds: 550));
+        final wrapped = spinTurnsOf(tester)!;
+        expect(wrapped < 0.1 || wrapped > 0.9, isTrue);
+      },
+    );
+
+    testWidgets(
+      'changing progress null -> number -> null does not jump the angle',
+      (tester) async {
+        await tester.pumpWidget(
+          _host(items: _sample(a: BeuiTodoItemStatus.inProgress)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        final beforeSwitch = spinTurnsOf(tester)!;
+        expect(beforeSwitch, greaterThan(0.15));
+
+        // Switching to determinate must spring smoothly instead of snapping to 0.
+        await tester.pumpWidget(
+          _host(
+            items: _sample(a: BeuiTodoItemStatus.inProgress, aProgress: 50),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        final rightAfter = spinTurnsOf(tester)!;
+        expect(
+          (rightAfter - beforeSwitch).abs(),
+          lessThan(0.12),
+          reason: 'must not snap to -90° on the first frame',
+        );
+
+        await tester.pumpAndSettle();
+        expect(spinTurnsOf(tester), closeTo(0.0, 0.001));
+
+        // Switching back to indeterminate resumes cleanly from 0.
+        await tester.pumpWidget(
+          _host(items: _sample(a: BeuiTodoItemStatus.inProgress)),
+        );
+        await tester.pump();
+        expect(spinTurnsOf(tester), closeTo(0.0, 0.02));
+        await tester.pump(const Duration(milliseconds: 275));
+        expect(spinTurnsOf(tester), greaterThan(0.15));
+      },
+    );
+
+    testWidgets('leaving and re-entering inProgress does not jump on exit', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(items: _sample(a: BeuiTodoItemStatus.inProgress)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final spinningAt = spinTurnsOf(tester)!;
+      expect(spinningAt, greaterThan(0.15));
+
+      await tester.pumpWidget(
+        _host(items: _sample(a: BeuiTodoItemStatus.pending)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      final firstExit = spinTurnsOf(tester)!;
+      expect((firstExit - spinningAt).abs(), lessThan(0.12));
+
+      await tester.pumpAndSettle();
+      expect(spinTurnsOf(tester), closeTo(0.0, 0.001));
+
+      await tester.pumpWidget(
+        _host(items: _sample(a: BeuiTodoItemStatus.inProgress)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 275));
+      expect(spinTurnsOf(tester), greaterThan(0.15));
+    });
+
+    testWidgets(
+      'toggling reduced motion while mounted stops and resumes spin',
+      (tester) async {
+        final list = BeuiTodoList(
+          items: _sample(a: BeuiTodoItemStatus.inProgress),
+        );
+        Widget app(bool reduce) => MaterialApp(
+          theme: BeuiTextTheme.trackingNormal(
+            ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: reduce),
+                child: SizedBox(width: 360, child: list),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(app(false));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 275));
+        expect(spinTurnsOf(tester)!, greaterThan(0.15));
+
+        // Turn reduced motion on: spinner stops at 0 (-90°).
+        await tester.pumpWidget(app(true));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(spinTurnsOf(tester), closeTo(0.0, 0.001));
+
+        // Turn reduced motion back off: spinner resumes.
+        await tester.pumpWidget(app(false));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 275));
+        expect(spinTurnsOf(tester)!, greaterThan(0.15));
+      },
+    );
+  });
 }
 
 /// The golden subject: one list showing every row state at once.

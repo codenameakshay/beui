@@ -1180,4 +1180,105 @@ void main() {
       expect(_readoutText(tester), '50');
     });
   });
+
+  group('BeuiRangeSlider track focus outline', () {
+    List<BoxDecoration> trackOutlines(WidgetTester tester) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(BeuiRangeSlider),
+            matching: find.byType(DecoratedBox),
+          ),
+        )
+        .map((d) => d.decoration)
+        .whereType<BoxDecoration>()
+        .where(
+          (d) =>
+              d.border?.top.color == BeuiColors.light().mutedForeground &&
+              d.border?.top.width == 2,
+        )
+        .toList();
+
+    List<BoxShadow> thumbSpreadRings(WidgetTester tester) {
+      final thumb = tester.widget<Container>(find.byKey(_thumb));
+      final deco = thumb.decoration as BoxDecoration;
+      return (deco.boxShadow ?? const [])
+          .where((s) => s.spreadRadius > 0)
+          .toList();
+    }
+
+    testWidgets(
+      'keyboard focus outlines the track (2px inset mutedForeground) and removes thumb ring',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(child: const BeuiRangeSlider(defaultValue: 20)),
+        );
+        await tester.pumpAndSettle();
+        expect(trackOutlines(tester), isEmpty);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+
+        final outlines = trackOutlines(tester);
+        expect(outlines, hasLength(1));
+        expect(outlines.single.borderRadius, BorderRadius.circular(8));
+        expect(thumbSpreadRings(tester), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'tap on track keeps focus for arrow keys without showing outline until a plain key is pressed',
+      (tester) async {
+        double? changed;
+        await tester.pumpWidget(
+          _app(
+            child: BeuiRangeSlider(
+              defaultValue: 20,
+              step: 5,
+              onChanged: (v) => changed = v,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(BeuiRangeSlider));
+        await tester.pumpAndSettle();
+        expect(trackOutlines(tester), isEmpty);
+
+        // Modified shortcuts (Alt, Ctrl, Meta) must not show the outline.
+        for (final modifier in const [
+          LogicalKeyboardKey.altLeft,
+          LogicalKeyboardKey.controlLeft,
+          LogicalKeyboardKey.metaLeft,
+        ]) {
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+          await tester.sendKeyUpEvent(modifier);
+          await tester.pump();
+          expect(
+            trackOutlines(tester),
+            isEmpty,
+            reason: 'shortcut with $modifier must not show focus outline',
+          );
+        }
+
+        // Plain arrow key works right after the tap and reveals the outline.
+        final before = changed ?? 20;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(changed, before + 5);
+        expect(trackOutlines(tester), hasLength(1));
+
+        // Tapping the track again hides the outline while keeping focus.
+        await tester.tap(find.byType(BeuiRangeSlider));
+        await tester.pumpAndSettle();
+        expect(trackOutlines(tester), isEmpty);
+
+        final afterRetap = changed!;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(changed, afterRetap - 5);
+        expect(trackOutlines(tester), hasLength(1));
+      },
+    );
+  });
 }

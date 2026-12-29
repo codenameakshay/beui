@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '_engine.dart';
+import '_input_modality.dart';
 
 /// `SPRING_GLIDE` — the slider family's **position** spring (source
 /// `lib/ease.ts`).
@@ -95,6 +96,63 @@ Widget beuiSliderFocusRing({
     bottom: -width,
     child: ring,
   );
+}
+
+/// Tracks whether a slider's track outline should be visible — the Flutter port
+/// of the focus-ring state in `lib/hooks/use-slider.ts`.
+///
+/// Shown after keyboard focus, or once a plain key (no Alt, Ctrl or Meta) is
+/// pressed on the focused slider. Cleared on pointer focus (tap/drag) and blur.
+mixin BeuiSliderFocusRingMixin<W extends StatefulWidget>
+    on State<W>, BeuiInputModalityAware<W> {
+  bool _showFocusRing = false;
+  bool _pendingPointerFocus = false;
+
+  /// True while the keyboard focus outline should paint.
+  bool get showSliderFocusRing => _showFocusRing;
+
+  /// Focuses [focusNode] from a pointer press without showing the ring.
+  ///
+  /// Clears the ring even when [focusNode] already had focus, matching
+  /// upstream's `focusFromPointer`.
+  void focusSliderFromPointer(FocusNode focusNode) {
+    if (!focusNode.hasFocus) {
+      _pendingPointerFocus = true;
+      focusNode.requestFocus();
+    }
+    if (_showFocusRing) setState(() => _showFocusRing = false);
+  }
+
+  /// Wires `Focus.onFocusChange`.
+  void handleSliderFocusChange(bool hasFocus) {
+    final suppressed = _pendingPointerFocus;
+    _pendingPointerFocus = false;
+    final next = hasFocus && !suppressed && focusFromKeyboard;
+    if (next != _showFocusRing) setState(() => _showFocusRing = next);
+  }
+
+  /// Shows the ring when a plain key (no Alt, Ctrl or Meta) is pressed on the
+  /// focused slider. Call from `Focus.onKeyEvent` before key handling.
+  void revealSliderFocusRingForKey(KeyEvent event, FocusNode focusNode) {
+    if (event is! KeyDownEvent) return;
+    final hw = HardwareKeyboard.instance;
+    if (hw.isAltPressed || hw.isControlPressed || hw.isMetaPressed) return;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.alt ||
+        key == LogicalKeyboardKey.altLeft ||
+        key == LogicalKeyboardKey.altRight ||
+        key == LogicalKeyboardKey.control ||
+        key == LogicalKeyboardKey.controlLeft ||
+        key == LogicalKeyboardKey.controlRight ||
+        key == LogicalKeyboardKey.meta ||
+        key == LogicalKeyboardKey.metaLeft ||
+        key == LogicalKeyboardKey.metaRight) {
+      return;
+    }
+    if (focusNode.hasFocus && !_showFocusRing) {
+      setState(() => _showFocusRing = true);
+    }
+  }
 }
 
 /// The value / keyboard / a11y half of the source's `useSlider` hook.

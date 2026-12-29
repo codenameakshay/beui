@@ -823,14 +823,15 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
           builder: (context, constraints) {
             Widget buildTable(_ResolvedTableLayout resolved) {
               final contentWidth = resolved.tableWidth;
+              final headerHeight =
+                  widget.rowHeight +
+                  (widget.sizing == BeuiTableSizing.intrinsic
+                      ? _tableRuleWidth / 2
+                      : 0);
               // A parent with less room than `height` gets a shorter body.
               final bodyHeight = math.max(
                 0.0,
-                math.min(widget.height, constraints.maxHeight) -
-                    widget.rowHeight -
-                    (widget.sizing == BeuiTableSizing.intrinsic
-                        ? _tableRuleWidth / 2
-                        : 0),
+                math.min(widget.height, constraints.maxHeight) - headerHeight,
               );
 
               return SingleChildScrollView(
@@ -861,6 +862,9 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
                             ),
                           )
                         : null,
+                    // Clip the body so overflowing or late-painted body cells
+                    // can never paint above the sticky header, while keeping
+                    // the header first in tree, focus, and semantics order.
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -875,15 +879,17 @@ class _BeuiTableState<T> extends State<BeuiTable<T>> {
                           onToggleAll: () => _toggleAll(sortedRows),
                           hasColumnMenu: hasColumnMenu,
                         ),
-                        SizedBox(
-                          height: bodyHeight,
-                          child: _buildBody(
-                            colors: colors,
-                            reduce: reduce,
-                            cols: cols,
-                            resolved: resolved,
-                            sortedRows: sortedRows,
-                            hasRowMenu: hasRowMenu,
+                        ClipRect(
+                          child: SizedBox(
+                            height: bodyHeight,
+                            child: _buildBody(
+                              colors: colors,
+                              reduce: reduce,
+                              cols: cols,
+                              resolved: resolved,
+                              sortedRows: sortedRows,
+                              hasRowMenu: hasRowMenu,
+                            ),
                           ),
                         ),
                       ],

@@ -94,6 +94,89 @@ void main() {
       matchesGoldenFile('goldens/beui_loader.png'),
     );
   });
+
+  group('BeuiLoader loops on mount inside AnimatedSwitcher', () {
+    for (final variant in BeuiLoaderVariant.values) {
+      testWidgets('$variant animates when mounted already active', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          beuiTestApp(
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: BeuiLoader(
+                key: ValueKey(variant),
+                variant: variant,
+                size: 40,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final builder = tester.widget<AnimatedBuilder>(
+          find
+              .descendant(
+                of: find.byType(BeuiLoader),
+                matching: find.byType(AnimatedBuilder),
+              )
+              .first,
+        );
+        final ctrl = builder.listenable as AnimationController;
+        expect(ctrl.isAnimating, isTrue, reason: '$variant must loop on mount');
+        final t0 = ctrl.value;
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(ctrl.value, isNot(closeTo(t0, 0.001)));
+      });
+    }
+
+    testWidgets('spinner stays still under reduced motion and toggles live', (
+      tester,
+    ) async {
+      double spinnerTurns() {
+        final paint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(BeuiLoader),
+            matching: find.byType(CustomPaint),
+          ),
+        );
+        return (paint.painter as dynamic).turns as double;
+      }
+
+      Widget app(bool reduce) => MaterialApp(
+        theme: BeuiTextTheme.trackingNormal(
+          ThemeData.light().copyWith(extensions: [BeuiColors.light()]),
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+              child: const BeuiLoader(
+                variant: BeuiLoaderVariant.spinner,
+                size: 40,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(app(true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(spinnerTurns(), 0.0);
+
+      // Turn reduced motion off while mounted: spinner starts turning.
+      await tester.pumpWidget(app(false));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(spinnerTurns(), greaterThan(0.05));
+
+      // Turn reduced motion back on while mounted: spinner stops at 0.
+      await tester.pumpWidget(app(true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(spinnerTurns(), 0.0);
+    });
+  });
 }
 
 /// A compact grid of every variant at rest, for the golden.

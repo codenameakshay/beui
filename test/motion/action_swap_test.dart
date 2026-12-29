@@ -1,7 +1,9 @@
 import 'package:beui/beui.dart';
+import 'package:beui/src/motion/_cascade_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support.dart';
 
 const _items = [
@@ -40,9 +42,8 @@ void main() {
     testWidgets('label inherits the ambient font family', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(
-            fontFamily: 'HostFace',
-          ).copyWith(extensions: [BeuiColors.light()]),
+          theme: ThemeData(fontFamily: 'HostFace')
+              .copyWith(extensions: [BeuiColors.light()]),
           home: const Scaffold(
             body: Center(child: BeuiActionSwapButton(items: _items)),
           ),
@@ -250,5 +251,114 @@ void main() {
     testWidgets('cascade: crossfade only', (tester) async {
       await checkNoMovement(tester, BeuiActionSwapVariant.cascade);
     });
+  });
+
+  group('rapid A -> B -> A reversal within 100ms', () {
+    for (final variant in BeuiActionSwapVariant.values) {
+      testWidgets('$variant ends fully visible at zero blur/offset and width', (
+        tester,
+      ) async {
+        Widget app(String v, String t) => beuiTestApp(
+          BeuiActionSwapText(value: v, text: t, variant: variant),
+        );
+
+        await tester.pumpWidget(app('a', 'Save'));
+        await tester.pumpAndSettle();
+        final restWidth = tester.getSize(find.byType(BeuiActionSwapText)).width;
+
+        await tester.pumpWidget(app('b', 'Saving changes'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        await tester.pumpWidget(app('a', 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Save'), findsOneWidget);
+        expect(maxBlurSigma(tester), 0);
+        final offsets = tester
+            .widgetList<Transform>(
+              find.descendant(
+                of: find.byType(BeuiActionSwapText),
+                matching: find.byType(Transform),
+              ),
+            )
+            .where((t) => t.transform.getTranslation().y.abs() > 0.01);
+        expect(offsets, isEmpty);
+        final opacities = tester.widgetList<Opacity>(
+          find.descendant(
+            of: find.byType(BeuiActionSwapText),
+            matching: find.byType(Opacity),
+          ),
+        );
+        for (final o in opacities) {
+          expect(o.opacity, closeTo(1.0, 0.001));
+        }
+        expect(
+          tester.getSize(find.byType(BeuiActionSwapText)).width,
+          closeTo(restWidth, 0.5),
+        );
+      });
+    }
+
+    testWidgets(
+      'BeuiCascadeText restarts entering spring and avoids exit jump on reversal',
+      (tester) async {
+        Widget app(String t) => beuiTestApp(
+          DefaultTextStyle(
+            style: const TextStyle(fontSize: 20),
+            child: BeuiCascadeText(t),
+          ),
+        );
+
+        await tester.pumpWidget(app('Alpha'));
+        await tester.pumpAndSettle();
+        final restWidth = tester.getSize(find.byType(BeuiCascadeText)).width;
+
+        await tester.pumpWidget(app('Bravo!'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+
+        // Reverse back while 'Bravo!' is still entering.
+        await tester.pumpWidget(app('Alpha'));
+        await tester.pump();
+
+        // Letter 0 ('A') must restart from the bottom (positive y), not stay
+        // stuck at 0 from the previous swap.
+        final enteringA = find
+            .descendant(
+              of: find.byType(BeuiCascadeText),
+              matching: find.text('A'),
+            )
+            .first;
+        final aY = tester
+            .widgetList<Transform>(
+              find.ancestor(of: enteringA, matching: find.byType(Transform)),
+            )
+            .first
+            .transform
+            .getTranslation()
+            .y;
+        expect(aY, greaterThan(10));
+
+        // Unentered letter '!' of 'Bravo!' must stay invisible when reversed.
+        final bang = find.text('!');
+        expect(bang, findsOneWidget);
+        final bangOpacity = tester
+            .widgetList<Opacity>(
+              find.ancestor(of: bang, matching: find.byType(Opacity)),
+            )
+            .map((o) => o.opacity)
+            .fold<double>(1, (a, b) => a * b);
+        expect(bangOpacity, lessThan(0.05));
+
+        await tester.pumpAndSettle();
+        expect(find.text('Alpha'), findsOneWidget);
+        expect(maxBlurSigma(tester), 0);
+        expect(
+          tester.getSize(find.byType(BeuiCascadeText)).width,
+          closeTo(restWidth, 0.5),
+        );
+      },
+    );
   });
 }

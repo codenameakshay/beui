@@ -2,7 +2,7 @@
 /// `StatefulButton`'s label roll (source `CASCADE_LETTER_VARIANTS`).
 library;
 
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/material.dart';
 
@@ -44,6 +44,12 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
   late final AnimationController _controller;
   late String _current = widget.text;
   String? _previous;
+  int _swap = 0;
+  late List<double> _enterProgress = List<double>.filled(
+    _current.characters.length,
+    1,
+  );
+  List<double>? _exitStartP;
 
   int _durationMs(String t) =>
       _enterMs + _staggerMs * (t.characters.length - 1).clamp(0, 80);
@@ -58,7 +64,10 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
           value: 1,
         )..addStatusListener((status) {
           if (status == AnimationStatus.completed && _previous != null) {
-            setState(() => _previous = null);
+            setState(() {
+              _previous = null;
+              _exitStartP = null;
+            });
           }
         });
   }
@@ -67,8 +76,13 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
   void didUpdateWidget(BeuiCascadeText old) {
     super.didUpdateWidget(old);
     if (widget.text != _current) {
+      // Snapshot in-flight enter progress so a reversal exits from where the
+      // letters actually are instead of jumping to resting opacity/offset.
+      _exitStartP = _previous != null ? List<double>.of(_enterProgress) : null;
       _previous = _current;
       _current = widget.text;
+      _swap++;
+      _enterProgress = List<double>.filled(_current.characters.length, 0);
       _controller
         ..duration = Duration(milliseconds: _durationMs(_current))
         ..forward(from: 0);
@@ -153,29 +167,37 @@ class _BeuiCascadeTextState extends State<BeuiCascadeText>
   }) {
     if (exiting) {
       // Exit: 160ms EASE_OUT tween at half the enter stagger (source
-      // `delay * 0.5`) — rolls up and out, fading and blurring.
+      // `delay * 0.5`) — rolls up and out, fading and blurring. When reversing
+      // mid-swap, start from the snapped enter progress so nothing jumps.
       final start = (i * _staggerMs * 0.5) / totalMs;
       final p = ((t - start) / (_exitMs / totalMs)).clamp(0.0, 1.0);
       final e = beuiEaseOut.transform(p);
+      final startP = _exitStartP != null && i < _exitStartP!.length
+          ? _exitStartP![i]
+          : 1.0;
+      final startDy = (1 - startP) * roll;
       return _glyph(
         char,
         style,
-        dy: -e * roll, // roll up and out
-        opacity: 1 - e,
-        blur: e * _blur,
+        dy: lerpDouble(startDy, -roll, e)!, // roll up and out
+        opacity: startP * (1 - e),
+        blur: lerpDouble((1 - startP) * _blur, _blur, e)!,
       );
     }
 
     // Enter: the SPRING_SWAP token (source CASCADE_LETTER_VARIANTS), released
     // once the shared clock crosses the letter's `index × 25ms` stagger —
-    // opacity and blur ride the spring's own progress.
+    // opacity and blur ride the spring's own progress. Keyed by swap so a
+    // quick reversal restarts every letter's spring from `roll`.
     final released = t * totalMs >= i * _staggerMs;
     return SingleMotionBuilder(
+      key: ValueKey<String>('in-$_swap-$i'),
       value: released ? 0.0 : roll,
       from: roll,
       motion: beuiSpringSwap,
       builder: (context, dy, child) {
         final p = (1 - dy / roll).clamp(0.0, 1.0);
+        if (i < _enterProgress.length) _enterProgress[i] = p;
         Widget glyph = child!;
         final sigma = (1 - p) * _blur;
         if (sigma > 0.05) {

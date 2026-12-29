@@ -1230,8 +1230,10 @@ class _TodoStatusIcon extends StatefulWidget {
 }
 
 class _TodoStatusIconState extends State<_TodoStatusIcon>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   AnimationController? _spin;
+  SingleMotionController? _settle;
+  bool _settling = false;
 
   bool get _shouldSpin =>
       widget.status == BeuiTodoItemStatus.inProgress &&
@@ -1255,18 +1257,63 @@ class _TodoStatusIconState extends State<_TodoStatusIcon>
   }
 
   void _startSpin() {
-    _spin ??= AnimationController(vsync: this, duration: _spinPeriod)..repeat();
-    if (!_spin!.isAnimating) _spin!.repeat();
+    final start = _settling
+        ? (_settle!.value % 1.0)
+        : ((_spin?.value ?? 0.0) % 1.0);
+    _settle?.stop();
+    _settling = false;
+    _spin ??= AnimationController(vsync: this, duration: _spinPeriod);
+    if (!_spin!.isAnimating) {
+      _spin!
+        ..value = start
+        ..repeat();
+    }
   }
 
   void _stopSpin() {
-    _spin?.stop();
-    _spin?.value = 0;
+    final spin = _spin;
+    if (spin == null && !_settling) return;
+    if (widget.reduce) {
+      _settle?.stop();
+      _settling = false;
+      spin?.stop();
+      spin?.value = 0;
+      return;
+    }
+    final from = _settling
+        ? (_settle!.value % 1.0)
+        : ((spin?.value ?? 0.0) % 1.0);
+    spin?.stop();
+    if (from <= 0.001 || from >= 0.999) {
+      _settle?.stop();
+      _settling = false;
+      spin?.value = 0;
+      return;
+    }
+    // Spring the ring back to the resting -90° angle (0.0 or 1.0 turns) the
+    // short way around instead of snapping straight back on progress change or
+    // exit from in-progress.
+    final target = from > 0.5 ? 1.0 : 0.0;
+    _settle ??= SingleMotionController(
+      vsync: this,
+      motion: beuiSpringLayout,
+      initialValue: from,
+    );
+    _settling = true;
+    _settle!.value = from;
+    _settle!.animateTo(target).then((_) {
+      if (!mounted || _shouldSpin) return;
+      setState(() {
+        _settling = false;
+        _spin?.value = 0;
+      });
+    }, onError: (_) {});
   }
 
   @override
   void dispose() {
     _spin?.dispose();
+    _settle?.dispose();
     super.dispose();
   }
 
@@ -1370,6 +1417,11 @@ class _TodoStatusIconState extends State<_TodoStatusIcon>
               animation: _spin!,
               builder: (context, _) => animated(_spin!.value),
             )
+          : _settle != null && _settling
+          ? AnimatedBuilder(
+              animation: _settle!,
+              builder: (context, _) => animated(_settle!.value),
+            )
           : animated(0),
     );
   }
@@ -1431,8 +1483,8 @@ class _StatusPainter extends CustomPainter {
     // In-progress arc (starts at top, -90°).
     if (ringOpacity > 0 && ringProgress > 0) {
       canvas.save();
-      // Source: rotate -90 resting, or continuous 360 when indeterminate.
-      final deg = spinTurns > 0 ? spinTurns * 360.0 - 90.0 : -90.0;
+      // Source: rotate -90 resting, or continuous -90 -> 270 when indeterminate.
+      final deg = spinTurns * 360.0 - 90.0;
       canvas.translate(center.dx, center.dy);
       canvas.rotate(deg * math.pi / 180.0);
       canvas.translate(-center.dx, -center.dy);
