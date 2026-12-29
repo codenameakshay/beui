@@ -1,5 +1,4 @@
 import 'dart:ui' as ui;
-import 'dart:ui' show SemanticsFlag;
 
 import 'package:beui/beui.dart';
 import 'package:flutter/gestures.dart';
