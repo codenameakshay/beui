@@ -55,6 +55,35 @@ Finder _icon(IconData icon) => find.byIcon(icon);
 /// Every recorded entry.
 final Map<String, Scene> kScenes = {
   // Components -------------------------------------------------------------
+  'volvelle': Scene(
+    (s) async {
+      final wheel = find.byType(BeuiVolvelle);
+      final center = s.at(wheel);
+      final side = s.tester.getSize(wheel).width;
+      final k = side / (234 * 2);
+      // Open with a click and let the ring unfold.
+      await s.wait(350);
+      await s.tap(wheel, then: 650);
+      // Sweep across Mail, Calendar, and Tasks, then back to Calendar.
+      await s.move(center + const Offset(36, -108) * k, ms: 420);
+      await s.wait(260);
+      await s.move(center + Offset(112 * k, -42 * k), ms: 420);
+      await s.wait(260);
+      await s.move(center + Offset(102 * k, 58 * k), ms: 360);
+      await s.wait(260);
+      await s.move(center + Offset(112 * k, -42 * k), ms: 360);
+      await s.wait(260);
+      // Move past Calendar into its outer action band and choose an action.
+      await s.move(center + Offset(175 * k, -78 * k), ms: 420);
+      await s.wait(420);
+      await s.down();
+      await s.wait(80);
+      await s.up();
+      await s.wait(700);
+    },
+    width: 780,
+    pad: 12,
+  ),
   'bookshelf': Scene((s) async {
     await s.wait(700);
     await s.tap('Moby-Dick', then: 1100);

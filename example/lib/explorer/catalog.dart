@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../demos/flight_seat_map_demo.dart';
 import '../demos/bookshelf_demo.dart';
+import '../demos/volvelle_demo.dart';
 import '../demos/context_meter_demo.dart';
 import '../demos/split_flap_demo.dart';
 import '../demos/particle_morph_demo.dart';
@@ -236,6 +237,15 @@ class _StackedDemos extends StatelessWidget {
 
 /// Components ("motion") — same order as beui.dev/components/motion (All).
 const List<ExploreEntry> kComponents = [
+  ExploreEntry(
+    title: 'Volvelle',
+    slug: 'volvelle',
+    section: ExploreSection.components,
+    isNew: true,
+    blurb:
+        'A radial menu that opens from a button. Drag to a destination or move past it to reveal its actions.',
+    builder: volvelleDemo,
+  ),
   ExploreEntry(
     title: 'Bookshelf',
     slug: 'bookshelf',

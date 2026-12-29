@@ -150,6 +150,16 @@ export 'src/motion/availability_scheduler/availability_scheduler.dart'
         beuiAvailabilitySchedulerMessages;
 export 'src/motion/bookshelf.dart'
     show BeuiBookshelf, BeuiBookshelfBook, beuiBookshelfMessages;
+export 'src/motion/volvelle.dart'
+    show
+        BeuiVolvelle,
+        BeuiVolvelleAction,
+        BeuiVolvelleIcon,
+        BeuiVolvelleIcons,
+        BeuiVolvelleItem,
+        BeuiVolvelleLayer,
+        BeuiVolvelleLayerKind,
+        beuiVolvelleMessages;
 export 'src/motion/before_after_slider.dart'
     show BeuiBeforeAfterSlider, beuiBeforeAfterSliderMessages;
 export 'src/motion/bloom_menu.dart'
